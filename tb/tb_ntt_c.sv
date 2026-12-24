@@ -72,7 +72,7 @@ module tb_ntt_c;
             t = 0;
             repeat (200000) begin
                 c_read(8'h04, st);
-                if (st[1] == 1'b1) return;
+                if (st[1] == 1'b1) disable c_wait_done;
                 t = t + 1;
             end
             $display("[%0t] FAIL: timeout waiting NTT done", $time);

@@ -70,7 +70,7 @@ module tb_trng;
                 bus_read(8'h04, st);
                 if (st[idx] == want) begin
                     ok = 1'b1;
-                    return;
+                    disable wait_health_bit;
                 end
                 t = t + 1;
             end

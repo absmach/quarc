@@ -204,6 +204,7 @@ module mlkem (
 
     reg [5:0]  st;
     reg [7:0]  i, j;
+    integer    lp;           // for-loop variable only
     reg        busy_q, done_q;
     reg        abs_started;
     reg        poll_setup;
@@ -363,15 +364,15 @@ module mlkem (
                 end
 
                 S_GSPLIT: begin
-                    for (j = 0; j < 8; j = j + 1) begin
-                        rho_b[4*j]   <= g_out[4*j];
-                        rho_b[4*j+1] <= g_out[4*j+1];
-                        rho_b[4*j+2] <= g_out[4*j+2];
-                        rho_b[4*j+3] <= g_out[4*j+3];
-                        sigma_b[4*j]   <= g_out[32+4*j];
-                        sigma_b[4*j+1] <= g_out[32+4*j+1];
-                        sigma_b[4*j+2] <= g_out[32+4*j+2];
-                        sigma_b[4*j+3] <= g_out[32+4*j+3];
+                    for (lp = 0; lp < 8; lp = lp + 1) begin
+                        rho_b[4*lp]   <= g_out[4*lp];
+                        rho_b[4*lp+1] <= g_out[4*lp+1];
+                        rho_b[4*lp+2] <= g_out[4*lp+2];
+                        rho_b[4*lp+3] <= g_out[4*lp+3];
+                        sigma_b[4*lp]   <= g_out[32+4*lp];
+                        sigma_b[4*lp+1] <= g_out[32+4*lp+1];
+                        sigma_b[4*lp+2] <= g_out[32+4*lp+2];
+                        sigma_b[4*lp+3] <= g_out[32+4*lp+3];
                     end
                     st <= S_AG;
                 end

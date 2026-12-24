@@ -66,7 +66,7 @@ module tb_ntt;
             t = 0;
             repeat (200000) begin
                 bus_read(8'h04, st);
-                if (st[1] == 1'b1) return;   // done
+                if (st[1] == 1'b1) disable wait_done;   // done
                 t = t + 1;
             end
             $display("[%0t] FAIL: timeout waiting NTT done", $time);

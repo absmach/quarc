@@ -61,14 +61,16 @@ module tb_keccak;
         start    = 1'b0;
 
         cyc = 0;
+        begin : wait1
         while (!done) begin
             @(posedge clk);
             if (dut.busy) cyc = cyc + 1;   // count busy (round) edges
             if (cyc > 30) begin
                 $display("[%0t] FAIL (test 1): timeout waiting for done", $time);
                 failures = failures + 1;
-                break;
+                disable wait1;
             end
+        end
         end
         if (cyc != 24) begin
             $display("[%0t] FAIL (test 1): done after %0d rounds, expected 24", $time, cyc);
@@ -98,14 +100,16 @@ module tb_keccak;
         start    = 1'b0;
 
         cyc = 0;
+        begin : wait2
         while (!done) begin
             @(posedge clk);
             if (dut.busy) cyc = cyc + 1;
             if (cyc > 30) begin
                 $display("[%0t] FAIL (test 2): timeout waiting for done", $time);
                 failures = failures + 1;
-                break;
+                disable wait2;
             end
+        end
         end
         if (cyc != 24) begin
             $display("[%0t] FAIL (test 2): done after %0d rounds, expected 24", $time, cyc);

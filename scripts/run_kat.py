@@ -177,7 +177,7 @@ module tb_kat;
             t = 0;
             repeat (500000) begin
                 bus_read(8'h04, st);
-                if (st[bit_idx] == want) return;
+                if (st[bit_idx] == want) disable wait_status;
                 t = t + 1;
             end
             $display("FAIL: timeout waiting STATUS[%0d]=%0d", bit_idx, want);

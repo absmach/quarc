@@ -97,7 +97,7 @@ module tb_sha3;
             t = 0;
             repeat (200000) begin
                 bus_read(8'h04, st);
-                if (st[bit_idx] == want) return;
+                if (st[bit_idx] == want) disable wait_status;
                 t = t + 1;
             end
             $display("[%0t] FAIL: timeout waiting STATUS[%0d]=%0d", $time, bit_idx, want);

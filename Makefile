@@ -243,7 +243,7 @@ LINT_TOPS  := quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue key
               lifecycle rollback spi_slave
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
-		verilator --lint-only -Wall $(LINT_WAIVE) -Irtl \
+		verilator --lint-only -Wall $(LINT_WAIVE) -Irtl scripts/lint.vlt \
 			$(filter-out rtl/top.v,$(wildcard rtl/*.v)) --top-module $$t || exit 1; done
 
 clean:

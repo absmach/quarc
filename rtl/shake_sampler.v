@@ -91,6 +91,7 @@ module shake_sampler (
 
     reg [3:0]  st;
     reg [3:0]  sub;
+    integer    lp;           // for-loop variable only
     reg [1:0]  sq_go;
     reg [31:0] msgw [0:8];       // 9 message words (little-endian)
     reg [10:0] sqlen;            // squeeze byte count
@@ -139,7 +140,7 @@ module shake_sampler (
             case (st)
                 S_IDLE: begin
                     if (start_i) begin
-                        for (sub = 0; sub < 8; sub = sub + 1) msgw[sub] <= seed_w[sub];
+                        for (lp = 0; lp < 8; lp = lp + 1) msgw[lp] <= seed_w[lp];
                         if (mode_i) begin
                             msgw[8] <= {24'h0, x0_i};
                             sqlen   <= {3'b0, eta_i, 6'd0};      // 64*eta
