@@ -99,10 +99,18 @@ module timer #(
     end
 
     // ── Bus read mux ─────────────────────────────────────────────────────────
+    // The response comes one cycle after the request, when the master may
+    // already drive another address, so decode reads from a registered copy.
+    reg [7:0] raddr_q;
+    always @(posedge clk) begin
+        if (!rst_n)       raddr_q <= 8'h0;
+        else if (bus_req) raddr_q <= bus_addr;
+    end
+
     always @(*) begin
         bus_ack   = bus_req;
         bus_rdata = 32'h0;
-        case (bus_addr[7:0])
+        case (raddr_q)
             8'h00: bus_rdata = mtime[31:0];
             8'h04: bus_rdata = mtime[63:32];
             8'h08: bus_rdata = mtimecmp[31:0];

@@ -100,7 +100,19 @@ module ntt
     .host_rdata_o (rdata)
   );
 
-  // Masters hold their address through the response cycle.
+  // The response comes one cycle after the request, when the master may already
+  // drive another address, so reads are decoded from registered copies.
+  logic [7:0] bus_raddr_q, c_raddr_q;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      bus_raddr_q <= '0;
+      c_raddr_q   <= '0;
+    end else begin
+      if (bus_req) bus_raddr_q <= bus_addr;
+      if (c_req)   c_raddr_q   <= c_addr;
+    end
+  end
+
   function automatic logic [31:0] read_mux(logic [7:0] a, logic [1:0] status, coeff_t coeff);
     unique case (a)
       RegStatus: return {30'b0, status};
@@ -109,8 +121,8 @@ module ntt
     endcase
   endfunction
 
-  assign bus_rdata = read_mux(bus_addr, {done_q, busy}, rdata);
-  assign c_rdata   = read_mux(c_addr,   {done_q, busy}, rdata);
+  assign bus_rdata = read_mux(bus_raddr_q, {done_q, busy}, rdata);
+  assign c_rdata   = read_mux(c_raddr_q,   {done_q, busy}, rdata);
   assign bus_ack   = bus_req;
   assign c_ack     = c_req;
   assign irq_done  = done_q;

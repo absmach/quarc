@@ -134,9 +134,17 @@ module sha3 #(
     // ------------------------------------------------------------------
     // Bus interface
     // ------------------------------------------------------------------
+    // The response comes one cycle after the request, when the master may
+    // already drive another address, so decode reads from a registered copy.
+    reg [7:0] raddr_q;
+    always @(posedge clk) begin
+        if (!rst_n)       raddr_q <= 8'h0;
+        else if (bus_req) raddr_q <= bus_addr;
+    end
+
     always @(*) begin
         bus_rdata = 32'h0;
-        case (bus_addr[7:0])
+        case (raddr_q)
             8'h04: bus_rdata = {28'b0, error, squeeze_done, absorb_done, ready};
             8'h10: bus_rdata = out_wrd_q;
             default: bus_rdata = 32'h0;
