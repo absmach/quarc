@@ -17,9 +17,13 @@ TB_SRCS    := $(wildcard tb/*.sv)
 
 FW_HEX     := fw/boot.hex
 
-.PHONY: all sim synth synth-step1 pnr bitstream prog formal clean fw
+.PHONY: all sim synth synth-step1 pnr bitstream prog formal clean fw \
+        test test-host lint check-cape-sync
 
 all: bitstream
+
+build:
+	mkdir -p build
 
 $(IBEX_V): $(IBEX_SV)
 	mkdir -p build
@@ -43,8 +47,8 @@ sim: $(IBEX_V) $(FW_HEX)
 	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim.vvp $(ALL_SRCS) $(TB_SRCS) -s tb_top
 	vvp build/sim.vvp
 
-sim-%: $(IBEX_V)
-	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_$*.vvp $(IBEX_V) \
+sim-%: | build
+	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_$*.vvp \
 		$(if $(filter keccak,$*),,rtl/keccak.v rtl/keccak_engine.v) rtl/$*.v tb/tb_$*.sv -s tb_$*
 	vvp build/sim_$*.vvp
 
@@ -55,29 +59,32 @@ KAT_VEC := kat/keccak_f1600_zero.dat kat/keccak_f1600_count.dat \
            kat/ntt_in1.txt kat/ntt_in2.txt kat/ntt_fwd1.txt kat/ntt_fwd2.txt \
            kat/ntt_inv1.txt kat/ntt_mul.txt rtl/ntt_zetas.vh \
            kat/mlkem_pk.txt kat/mlkem_dk.txt kat/mlkem_ct.txt kat/mlkem_ss.txt kat/mlkem_seed.txt \
+           kat/mlkem_pk.mem kat/mlkem_dk.mem \
+           $(foreach d,12 10 4 1,kat/codec_c_$(d).mem kat/codec_b_$(d).mem) \
            kat/samp_ntt_in.txt kat/samp_ntt_out.txt kat/samp_cbd_in.txt kat/samp_cbd_out.txt
 
-$(KAT_VEC): scripts/gen_kat.py scripts/gen_ntt_kat.py scripts/gen_mlkem_kat.py
+# grouped target (&:, GNU make >= 4.3): one generator run, safe under -j
+$(KAT_VEC) &: scripts/gen_kat.py scripts/gen_ntt_kat.py scripts/gen_mlkem_kat.py
 	python3 scripts/gen_kat.py
 	python3 scripts/gen_ntt_kat.py
 	python3 scripts/gen_mlkem_kat.py
 
 sim-keccak: $(KAT_VEC)
 
-# 3-client Keccak engine arbitration (SHA-3 / DRBG / ML-KEM)
-sim-keccak-c2: $(KAT_VEC)
+# 2-client Keccak engine arbitration
+sim-keccak-c2: $(KAT_VEC) | build
 	iverilog -g2012 -D QUARC_SIM -o build/sim_keccak_c2.vvp \
 		rtl/keccak.v rtl/keccak_engine.v tb/tb_keccak_c2.sv -s tb_keccak_c2
 	vvp build/sim_keccak_c2.vvp
-sim-mlkem: $(KAT_VEC)
+sim-mlkem: $(KAT_VEC) | build
 	iverilog -g2012 -D QUARC_SIM -o build/sim_mlkem.vvp \
 		rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v rtl/ntt.v \
 		rtl/mlkem.v tb/tb_mlkem.v -s tb_mlkem -I rtl
 	vvp build/sim_mlkem.vvp
-sim-mlkem-codec: $(KAT_VEC)
+sim-mlkem-codec: $(KAT_VEC) | build
 	iverilog -g2012 -o build/sim_mlkem_codec.vvp rtl/mlkem_codec.v tb/tb_mlkem_codec.sv -s tb_mlkem_codec
 	vvp build/sim_mlkem_codec.vvp
-sim-mlkem-util: $(KAT_VEC)
+sim-mlkem-util: $(KAT_VEC) | build
 	iverilog -g2012 -o build/sim_mlkem_util.vvp rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv -s tb_mlkem_util
 	vvp build/sim_mlkem_util.vvp
 sim-sha3: $(KAT_VEC)
@@ -85,28 +92,28 @@ sim-drbg: $(KAT_VEC)
 sim-ntt: $(KAT_VEC)
 kat-ntt: sim-ntt
 
-# ML-KEM polynomial generation (SHAKE -> SampleNTT/CBD), keccak c2 client
-sim-shake-sampler: $(KAT_VEC)
+# ML-KEM polynomial generation (SHAKE -> SampleNTT/CBD), keccak c1 client
+sim-shake-sampler: $(KAT_VEC) | build
 	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_shake_sampler.vvp \
 		rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v rtl/sampling.v rtl/shake_sampler.v \
 		tb/tb_shake_sampler.sv -s tb_shake_sampler
 	vvp build/sim_shake_sampler.vvp
 
 # ML-KEM sampling datapath (SampleNTT + CBD)
-sim-sampling: $(KAT_VEC)
+sim-sampling: $(KAT_VEC) | build
 	iverilog -g2012 -D QUARC_SIM -o build/sim_sampling.vvp rtl/sampling.v tb/tb_sampling.sv -s tb_sampling
 	vvp build/sim_sampling.vvp
 
 # NTT engine client port (driven by the ML-KEM controller)
-sim-ntt-c: $(KAT_VEC)
+sim-ntt-c: $(KAT_VEC) | build
 	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_ntt_c.vvp \
 		rtl/keccak.v rtl/keccak_engine.v rtl/ntt.v tb/tb_ntt_c.sv -s tb_ntt_c
 	vvp build/sim_ntt_c.vvp
 kat-drbg: sim-drbg
 
 # collect a long DRBG bit stream for the SP 800-22 statistical suite
-drbg-collect: $(IBEX_V) $(KAT_VEC)
-	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_drbg_collect.vvp $(IBEX_V) \
+drbg-collect: $(KAT_VEC) | build
+	iverilog -g2012 -D QUARC_SIM -I rtl -o build/sim_drbg_collect.vvp \
 		rtl/keccak.v rtl/keccak_engine.v rtl/drbg.v tb/tb_drbg_collect.sv -s tb_drbg_collect
 	vvp build/sim_drbg_collect.vvp
 	@echo "collected -> build/drbg_bits.txt"
@@ -182,19 +189,62 @@ bitstream: pnr
 prog: build/quarc.bit
 	openFPGALoader -b ulx3s build/quarc.bit
 
+# bus_decoder, pmp_config, kue_policy and lifecycle_fsm proofs are planned for
+# Phase 6; add them here once they exist.
 formal:
-	sby -f formal/bus_decoder.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
-	sby -f formal/pmp_config.sby
-	sby -f formal/kue_policy.sby
-	sby -f formal/lifecycle_fsm.sby
 
 formal-%:
 	sby -f formal/$*.sby
 
 kat: $(KAT_VEC)
 	python3 scripts/run_kat.py
+
+# ---------------------------------------------------------------------------
+# Regression: everything that needs only iverilog, python3 and a C compiler
+# (no Ibex submodule, sv2v or RISC-V toolchain). Testbenches always exit 0, so
+# scripts/check_sim.sh decides pass/fail from their output.
+# ---------------------------------------------------------------------------
+UNIT_TESTS := keccak keccak-c2 sha3 drbg trng ntt ntt-c sampling shake-sampler \
+              mlkem-codec mlkem-util mlkem
+CAPE_GW    := boards/beaglev-fire/gateware
+CAPE_HDL   := $(CAPE_GW)/sources/FPGA-design/script_support/components/CAPE/QUARC/HDL
+
+test: check-cape-sync test-host $(addprefix test-,$(UNIT_TESTS)) test-cape kat
+	@echo "ALL TESTS PASSED"
+
+$(addprefix test-,$(UNIT_TESTS)): test-%: $(KAT_VEC)
+	@scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
+
+test-cape: $(KAT_VEC) | build
+	@scripts/check_sim.sh cape $(MAKE) --no-print-directory sim-cape
+
+sim-cape: | build
+	iverilog -g2012 -I $(CAPE_HDL) -o build/sim_cape.vvp $(CAPE_HDL)/apb_quarc.v \
+		$(CAPE_HDL)/sha3.v $(CAPE_HDL)/keccak.v $(CAPE_HDL)/keccak_engine.v \
+		$(CAPE_HDL)/ntt.v $(CAPE_GW)/tb_apb_quarc.sv
+	vvp build/sim_cape.vvp
+
+test-host:
+	$(MAKE) -C tools/host_test run
+
+# The cape carries copies of the shared RTL; they must not drift.
+check-cape-sync:
+	@for f in keccak.v keccak_engine.v sha3.v ntt.v ntt_zetas.vh; do \
+		cmp rtl/$$f $(CAPE_HDL)/$$f || exit 1; done
+	@echo "cape RTL in sync"
+
+# Existing width/unused/style warnings are waived for now; everything else
+# (latches, multiple drivers, missing pins, ...) is an error.
+LINT_WAIVE := -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+              -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-CASEINCOMPLETE -Wno-SYNCASYNCNET
+LINT_TOPS  := quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
+              lifecycle rollback spi_slave
+lint:
+	@for t in $(LINT_TOPS); do echo "lint $$t"; \
+		verilator --lint-only --quiet-stats -Wall $(LINT_WAIVE) -Irtl \
+			$(filter-out rtl/top.v,$(wildcard rtl/*.v)) --top-module $$t || exit 1; done
 
 clean:
 	rm -rf build/

@@ -1,6 +1,6 @@
 // tb_shake_sampler.sv - ML-KEM polynomial generation (SHAKE -> SampleNTT / CBD)
 //
-// Drives shake_sampler (keccak c2 + sha3 + sampling) to generate one
+// Drives shake_sampler (keccak c1 + sha3 + sampling) to generate one
 // polynomial per call and checks the 256 coefficients against the KAT:
 //   mode 0 (XOF):  SampleNTT(rho, 0, 0)
 //   mode 1 (PRF):  CBD(SHAKE256(sigma || 0), eta=2)
@@ -37,9 +37,8 @@ module tb_shake_sampler;
     keccak_engine u_keccak (
         .clk(clk), .rst_n(rst_n),
         .c0_req(1'b0), .c0_state_in(1600'b0), .c0_done(), .c0_state_out(),
-        .c1_req(1'b0), .c1_state_in(1600'b0), .c1_done(), .c1_state_out(),
-        .c2_req(perm_req), .c2_state_in(perm_state_in),
-        .c2_done(perm_done), .c2_state_out(perm_state_out)
+        .c1_req(perm_req), .c1_state_in(perm_state_in),
+        .c1_done(perm_done), .c1_state_out(perm_state_out)
     );
 
     reg [11:0] ntt_exp [0:255];
