@@ -42,13 +42,13 @@ module sha3 #(
     // ------------------------------------------------------------------
     // Constants
     // ------------------------------------------------------------------
-    localparam [2:0] IDLE            = 3'd0;
-    localparam [2:0] ABSORB          = 3'd1;
-    localparam [2:0] ABSORB_REQ      = 3'd2;
-    localparam [2:0] ABSORB_PERMUTE  = 3'd3;
-    localparam [2:0] SQUEEZE         = 3'd4;
-    localparam [2:0] SQUEEZE_PERMUTE = 3'd5;
+    localparam [2:0] IDLE    = 3'd0;
+    localparam [2:0] ABSORB  = 3'd1;
+    localparam [2:0] REQ     = 3'd2;
+    localparam [2:0] PERMUTE = 3'd3;
+    localparam [2:0] SQUEEZE = 3'd4;
 
+    localparam [5:0] LAST_WORD = 6'd49;       // 1600 bits = 50 words
 
     // ------------------------------------------------------------------
     // Registers / signals
@@ -59,20 +59,31 @@ module sha3 #(
     reg [11:0]  squeeze_len;
     reg [1:0]   irq_en;
 
-    reg [11:0]  b;              // block index during absorb
-    reg [8:0]   j;              // byte index within current block
-    reg [11:0]  nblocks;
-    reg [11:0]  out_pos;        // squeeze byte counter
+    reg [11:0]  out_pos;        // squeeze write pointer (bytes)
     reg [11:0]  msg_wr;         // DATA_IN buffer write pointer (bytes)
     reg [11:0]  out_rd;         // DATA_OUT buffer read pointer (bytes)
 
+    // The state rotates by one 32-bit word per cycle, so absorb and squeeze
+    // only touch word 0. A full turn is 50 cycles for every rate, after which
+    // the state is aligned again for the permutation.
     reg [1599:0] state;
-    assign perm_state_in = state;   // shared engine captures at request
+    assign perm_state_in = state;   // held stable until perm_done
 
-    // Message and output buffers as word-addressed RAMs with synchronous
-    // reads so yosys maps them to ECP5 block RAM (EBR) instead of thousands
-    // of flip-flops and wide muxes (which congested place-and-route).
-    reg [31:0]  msg_mem [0:MSG_MAX/4 - 1];   // 128 x 32 = 512 bytes
+    // absorb pipeline: 0 = read buffer, 1 = pad, 2 = XOR into state
+    reg [5:0]   idx;            // word index in the current turn
+    reg         issue;          // stage 0 active
+    reg [9:0]   msg_rd;         // buffer read pointer (words)
+    reg         s1_valid, s1_in_rate, s1_rate_end, s1_end;
+    reg         s2_valid, s2_end;
+    reg [31:0]  s2_word;
+    reg [11:0]  msg_left;       // message bytes not yet absorbed
+    reg         pad_done;       // domain/pad byte already absorbed
+    reg         final_block;
+    reg         squeezing;      // PERMUTE returns to SQUEEZE, not ABSORB
+    reg [10:0]  out_left;       // output words still to write
+
+    // Message and output buffers: word-addressed, synchronous-read RAMs
+    reg [31:0]  msg_mem [0:MSG_MAX/4 - 1];
     reg [31:0]  out_mem [0:OUT_MAX/4 - 1];   // output buffer
     reg [31:0]  msg_wrd_q;                   // pre-read absorb word
     reg [31:0]  out_wrd_q;                   // registered DATA_OUT word
@@ -90,41 +101,31 @@ module sha3 #(
     reg         read_data_out_q;
 
     // ------------------------------------------------------------------
-    // Rate (bytes per permutation) and domain-separation pad byte
+    // Rate in 32-bit words and domain-separation pad byte
     // ------------------------------------------------------------------
-    wire [8:0] rate = (mode == 2'd1) ? 9'd72  :      // SHA3-512
-                      (mode == 2'd2) ? 9'd168 :      // SHAKE-128
-                                      9'd136;        // SHA3-256 / SHAKE-256
-    wire [7:0] pad  = mode[1] ? 8'h1F : 8'h06;       // SHAKE vs SHA3
+    wire [5:0] rate_w = (mode == 2'd1) ? 6'd18 :     // SHA3-512
+                        (mode == 2'd2) ? 6'd42 :     // SHAKE-128
+                                         6'd34;      // SHA3-256 / SHAKE-256
+    wire [7:0] pad    = mode[1] ? 8'h1F : 8'h06;     // SHAKE vs SHA3
 
-    // global byte position in the sponge input for absorb
-    wire [11:0] gpos   = b*rate + j;
-    // byte to XOR in during absorb: message (pre-read from RAM), pad, or 0
-    wire [7:0]  absorb_byte = (gpos < len)        ? msg_wrd_q[(gpos & 3)*8 +: 8] :
-                              (gpos == len)       ? pad                          :
-                                                   8'h00;
-    // 0x80 terminator at the very end of the final block
-    wire [7:0]  absorb_byte_p = (b == nblocks-1 && j == rate-1) ?
-                                (absorb_byte | 8'h80) : absorb_byte;
+    // Message word with the pad byte placed right after the last message byte
+    wire        full_word = (msg_left >= 12'd4);
+    reg  [31:0] msg_word;
+    always @(*) begin
+        if (pad_done)
+            msg_word = 32'h0;
+        else if (full_word)
+            msg_word = msg_wrd_q;
+        else
+            case (msg_left[1:0])
+                2'd0:    msg_word = {24'h0, pad};
+                2'd1:    msg_word = {16'h0, pad, msg_wrd_q[7:0]};
+                2'd2:    msg_word = {8'h0, pad, msg_wrd_q[15:0]};
+                default: msg_word = {pad, msg_wrd_q[23:0]};
+            endcase
+    end
+    wire last_block = pad_done || !full_word;        // valid on the last rate word
 
-    // combinational absorb XOR mask: a single active byte at position j.
-    // Per-position enables (instead of a dynamic part-select into `state`)
-    // replace a 200:1 write mux with a regular XOR, which routes far better.
-    wire [1599:0] absorb_mask;
-    genvar gax;
-    generate
-        for (gax = 0; gax < 200; gax = gax + 1) begin : g_abs_mask
-            assign absorb_mask[gax*8 +: 8] = (j == gax) ? absorb_byte_p : 8'h00;
-        end
-    endgenerate
-
-    // RAM read address for the absorb pipeline: word containing byte j+1
-    // of the next absorb position. Clamped to the RAM range (the read is
-    // unused once past the message length).
-    wire [11:0] gpos_next = (j == rate-1) ? (b+1)*rate : (b*rate + j + 1);
-    wire [9:0]  msg_rd_w  = (gpos_next < MSG_MAX) ? gpos_next[10:2] : (MSG_MAX/4 - 1);
-
-    // ------------------------------------------------------------------
     // ------------------------------------------------------------------
     // Shared Keccak engine: permutation is requested via perm_req and the
     // result arrives on perm_done / perm_state_out (client 0).
@@ -156,16 +157,27 @@ module sha3 #(
             len             <= 12'd0;
             squeeze_len     <= 12'd0;
             irq_en          <= 2'd0;
-            b               <= 10'd0;
-            j               <= 9'd0;
-            nblocks         <= 12'd0;
+            issue <= 1'b0;
+            s1_valid <= 1'b0;
+            s2_valid <= 1'b0;
+            idx <= 6'd0;
+            msg_rd <= 10'd0;
+            msg_left <= 12'd0;
+            out_left <= 11'd0;
+            pad_done <= 1'b0;
+            final_block <= 1'b0;
+            squeezing <= 1'b0;
+            s1_in_rate <= 1'b0;
+            s1_rate_end <= 1'b0;
+            s1_end <= 1'b0;
+            s2_end <= 1'b0;
+            s2_word <= 32'h0;
+            read_data_out_q <= 1'b0;
             out_pos         <= 12'd0;
             msg_wr          <= 12'd0;
             out_rd          <= 12'd0;
             state           <= 1600'b0;
             perm_req        <= 1'b0;
-            msg_wrd_q       <= 32'h0;
-            out_wrd_q       <= 32'h0;
             ready           <= 1'b1;
             absorb_done     <= 1'b0;
             squeeze_done    <= 1'b0;
@@ -189,6 +201,8 @@ module sha3 #(
             if (bus_req && !bus_we && bus_addr == 8'h10)
                 out_wrd_q <= out_mem[out_rd[9:2]];
 
+            msg_wrd_q <= msg_mem[msg_rd];
+
             // ---- bus writes ----
             if (bus_req && bus_we) begin
                 case (bus_addr[7:0])
@@ -199,7 +213,7 @@ module sha3 #(
                     end
                     8'h08: mode        <= bus_wdata[2:0];
                     8'h0C: begin
-                        msg_mem[msg_wr[10:2]] <= bus_wdata;
+                        msg_mem[msg_wr[11:2]] <= bus_wdata;
                         msg_wr                <= msg_wr + 4;
                     end
                     8'h14: len         <= bus_wdata[11:0];
@@ -211,16 +225,21 @@ module sha3 #(
 
             if (soft_reset) begin
                 fsm           <= IDLE;
-                b             <= 10'd0;
-                j             <= 9'd0;
-                nblocks       <= 12'd0;
+                issue <= 1'b0;
+                s1_valid <= 1'b0;
+                s2_valid <= 1'b0;
+                idx <= 6'd0;
+                msg_rd <= 10'd0;
+                msg_left <= 12'd0;
+                out_left <= 11'd0;
+                pad_done <= 1'b0;
+                final_block <= 1'b0;
+                squeezing <= 1'b0;
                 out_pos       <= 10'd0;
                 msg_wr        <= 12'd0;
                 out_rd        <= 10'd0;
                 state         <= 1600'b0;
                 perm_req <= 1'b0;
-                msg_wrd_q     <= 32'h0;
-                out_wrd_q     <= 32'h0;
                 ready         <= 1'b1;
                 absorb_done   <= 1'b0;
                 squeeze_done  <= 1'b0;
@@ -233,14 +252,17 @@ module sha3 #(
                             ready       <= 1'b0;
                             msg_wr      <= 12'd0;
                             out_rd      <= 10'd0;
-                            b           <= 10'd0;
-                            j           <= 9'd0;
-                            nblocks     <= (len / rate) + 1;
+                            idx         <= 6'd0;
+                            issue       <= 1'b1;
+                            msg_rd      <= 10'd0;
+                            msg_left    <= len;
+                            pad_done    <= 1'b0;
+                            final_block <= 1'b0;
+                            squeezing   <= 1'b0;
                             state       <= 1600'b0;
                             absorb_done <= 1'b0;
                             squeeze_done<= 1'b0;
                             error       <= 1'b0;
-                            msg_wrd_q   <= msg_mem[0];   // pre-read first word
                             fsm         <= ABSORB;
                         end else if (squeeze_start_req) begin
                             if (!absorb_done) begin
@@ -251,78 +273,81 @@ module sha3 #(
                                 out_rd        <= 10'd0;
                                 squeeze_done  <= 1'b0;
                                 error         <= 1'b0;
+                                idx           <= 6'd0;
+                                squeezing     <= 1'b1;
+                                out_left      <= {1'b0, squeeze_len[11:2]} + {10'd0, |squeeze_len[1:0]};
                                 fsm           <= SQUEEZE;
                             end
                         end
                     end
 
                     ABSORB: begin
-                        // XOR current byte into the sponge state; pre-read
-                        // the word holding the next absorb byte (synchronous
-                        // RAM read for EBR inference).
-                        state <= state ^ absorb_mask;
-                        msg_wrd_q       <= msg_mem[msg_rd_w];
-                        if (j == rate - 1) begin
-                            j    <= 9'd0;
-                            fsm  <= ABSORB_REQ;
-                        end else begin
-                            j <= j + 1;
+                        // stage 0: read the buffer for the rate words
+                        s1_valid    <= issue;
+                        s1_in_rate  <= (idx < rate_w);
+                        s1_rate_end <= (idx == rate_w - 6'd1);
+                        s1_end      <= (idx == LAST_WORD);
+                        if (issue) begin
+                            idx <= idx + 6'd1;
+                            if (idx < rate_w) msg_rd <= msg_rd + 10'd1;
+                            if (idx == LAST_WORD) issue <= 1'b0;
+                        end
+
+                        // stage 1: pad; 0x80 closes the final block
+                        s2_valid <= s1_valid;
+                        s2_end   <= s1_end;
+                        s2_word  <= 32'h0;
+                        if (s1_valid && s1_in_rate) begin
+                            s2_word <= msg_word | {s1_rate_end && last_block, 31'h0};
+                            if (full_word) msg_left <= msg_left - 12'd4;
+                            else           pad_done <= 1'b1;
+                            if (s1_rate_end) final_block <= last_block;
+                        end
+
+                        // stage 2: XOR into word 0 and rotate
+                        if (s2_valid) begin
+                            state <= {state[31:0] ^ s2_word, state[1599:32]};
+                            if (s2_end) fsm <= REQ;
                         end
                     end
 
-                    ABSORB_REQ: begin
-                        // request the permutation; `state` is now the fully
-                        // XORed block, captured by the shared engine
+                    REQ: begin
                         perm_req <= 1'b1;
-                        fsm      <= ABSORB_PERMUTE;
+                        fsm      <= PERMUTE;
                     end
 
-                    ABSORB_PERMUTE: begin
+                    PERMUTE: begin
                         perm_req <= 1'b0;
                         if (perm_done) begin
                             state <= perm_state_out;
-                            if (b == nblocks - 1) begin
+                            idx   <= 6'd0;
+                            if (squeezing) begin
+                                fsm <= SQUEEZE;
+                            end else if (final_block) begin
                                 absorb_done <= 1'b1;
                                 fsm         <= IDLE;
                             end else begin
-                                b   <= b + 1;
-                                fsm <= ABSORB;
+                                issue <= 1'b1;
+                                fsm   <= ABSORB;
                             end
                         end
                     end
 
                     SQUEEZE: begin
-                        if (out_pos >= squeeze_len) begin
-                            squeeze_done <= 1'b1;
-                            fsm          <= IDLE;
-                        end else if ((out_pos % rate) == rate - 4) begin
-                            // last word of this block: write it, then permute
-                            // for the next block if more output is needed
-                            out_mem[out_pos[9:2]] <=
-                                {state[8*(out_pos % rate + 3) +: 8],
-                                 state[8*(out_pos % rate + 2) +: 8],
-                                 state[8*(out_pos % rate + 1) +: 8],
-                                 state[8*(out_pos % rate + 0) +: 8]};
-                            out_pos <= out_pos + 4;
-                            if (out_pos + 4 < squeeze_len) begin
-                                perm_req <= 1'b1;
-                                fsm      <= SQUEEZE_PERMUTE;
-                            end
-                        end else begin
-                            out_mem[out_pos[9:2]] <=
-                                {state[8*(out_pos % rate + 3) +: 8],
-                                 state[8*(out_pos % rate + 2) +: 8],
-                                 state[8*(out_pos % rate + 1) +: 8],
-                                 state[8*(out_pos % rate + 0) +: 8]};
-                            out_pos <= out_pos + 4;
+                        state <= {state[31:0], state[1599:32]};
+                        idx   <= idx + 6'd1;
+                        if (idx < rate_w && out_left != 11'd0) begin
+                            out_mem[out_pos[9:2]] <= state[31:0];
+                            out_pos  <= out_pos + 12'd4;
+                            out_left <= out_left - 11'd1;
                         end
-                    end
-
-                    SQUEEZE_PERMUTE: begin
-                        perm_req <= 1'b0;
-                        if (perm_done) begin
-                            state <= perm_state_out;
-                            fsm   <= SQUEEZE;
+                        if (idx == LAST_WORD) begin
+                            if (out_left != 11'd0) begin
+                                fsm <= REQ;
+                            end else begin
+                                squeeze_done <= 1'b1;
+                                fsm          <= IDLE;
+                            end
                         end
                     end
 

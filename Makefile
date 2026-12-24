@@ -93,7 +93,7 @@ sim: $(SOC_SIM) $(FW_HEX)
 # tb_keccak reads reference permutation vectors from kat/
 KAT_VEC := kat/keccak_f1600_zero.dat kat/keccak_f1600_count.dat \
            kat/sha3/sha3_256.txt kat/sha3/sha3_512.txt \
-           kat/sha3/shake128.txt kat/sha3/shake256.txt kat/drbg.txt \
+           kat/sha3/shake128.txt kat/sha3/shake256.txt kat/sha3/sweep.mem kat/drbg.txt \
            kat/ntt_in1.txt kat/ntt_in2.txt kat/ntt_fwd1.txt kat/ntt_fwd2.txt \
            kat/ntt_inv1.txt kat/ntt_mul.txt kat/ntt_rand.txt rtl/ntt_zetas.vh \
            kat/mlkem_pk.txt kat/mlkem_dk.txt kat/mlkem_ct.txt kat/mlkem_ss.txt kat/mlkem_seed.txt \
@@ -102,8 +102,9 @@ KAT_VEC := kat/keccak_f1600_zero.dat kat/keccak_f1600_count.dat \
            kat/samp_ntt_in.txt kat/samp_ntt_out.txt kat/samp_cbd_in.txt kat/samp_cbd_out.txt
 
 # grouped target (&:, GNU make >= 4.3): one generator run, safe under -j
-$(KAT_VEC) &: scripts/gen_kat.py scripts/gen_ntt_kat.py scripts/gen_mlkem_kat.py
+$(KAT_VEC) &: scripts/gen_kat.py scripts/gen_ntt_kat.py scripts/gen_mlkem_kat.py scripts/gen_sha3_sweep.py
 	python3 scripts/gen_kat.py
+	python3 scripts/gen_sha3_sweep.py
 	python3 scripts/gen_ntt_kat.py
 	python3 scripts/gen_mlkem_kat.py
 
@@ -115,6 +116,7 @@ KECCAK := rtl/keccak.v rtl/keccak_engine.v
 SRC_keccak        := rtl/keccak.v tb/tb_keccak.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
+SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
 SRC_drbg          := $(KECCAK) rtl/drbg.v tb/tb_drbg.sv
 SRC_trng          := rtl/trng.v tb/tb_trng.sv
 SRC_ntt           := $(NTT_SIM) tb/tb_ntt.sv
@@ -127,7 +129,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
 
-UNIT_TESTS := keccak keccak-c2 sha3 drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := keccak keccak-c2 sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -170,11 +172,11 @@ $(addprefix sim-,$(addsuffix -soc,$(SOC_TESTS))): sim-%-soc: $(SOC_SIM) fw/boot_
 	$(call run-sim,$*-soc,tb_$(subst -,_,$*)_soc,$(SOC_SIM) tb/tb_$(subst -,_,$*)_soc.sv)
 
 synth: $(ALL_SRCS)
-	yosys -p "read_verilog -I rtl $(ALL_SRCS); synth_ecp5 -abc9 -top quarc_top -json build/quarc.json" 2>&1 | tee build/synth.log
+	yosys -p "read_verilog -I rtl $(ALL_SRCS); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc.json" 2>&1 | tee build/synth.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth.log
 
 synth-step1: $(STEP1_SRCS)
-	yosys -p "read_verilog -I rtl $(STEP1_SRCS); synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
+	yosys -p "read_verilog -I rtl $(STEP1_SRCS); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth_step1.log
 
 pnr: synth

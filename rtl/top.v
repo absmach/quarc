@@ -6,7 +6,9 @@
 `timescale 1ns/1ps
 
 module quarc_top #(
-    parameter BOOT_ROM_FILE = "fw/boot.hex"
+    parameter BOOT_ROM_FILE = "fw/boot.hex",
+    // Ibex register file: 0 = flip-flops (chip), 1 = distributed RAM (FPGA)
+    parameter integer IBEX_REGFILE = 0
 ) (
     input  wire       clk_25mhz,
     input  wire       uart_rx,
@@ -62,7 +64,7 @@ module quarc_top #(
     //   prim_ram_1p_pkg::ram_1p_cfg_rsp_t  -> [0:0]
     //   ibex_mubi_t                        -> [3:0]    (IbexMuBiOn = 4'b0101)
     // Unused outputs are left unconnected.
-    ibex_top u_ibex (
+    ibex_top #(.RegFile(IBEX_REGFILE)) u_ibex (
         .clk_i                     (clk),
         .rst_ni                    (rst_n),
 

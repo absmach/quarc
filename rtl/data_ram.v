@@ -19,9 +19,12 @@ module data_ram (
 );
     reg [31:0] mem [0:8191];
 
-    // BRAM-like zero-init (matches FPGA behaviour; iverilog regs default to X)
+`ifndef SYNTHESIS
+    // Simulation only: real SRAM powers up undefined, so firmware must
+    // initialise what it reads.
     integer i;
     initial for (i = 0; i < 8192; i = i + 1) mem[i] = 32'h0;
+`endif
 
     always @(posedge clk) begin
         if (we) begin
