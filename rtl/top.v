@@ -5,7 +5,9 @@
 `default_nettype none
 `timescale 1ns/1ps
 
-module quarc_top (
+module quarc_top #(
+    parameter BOOT_ROM_FILE = "fw/boot.hex"
+) (
     input  wire       clk_25mhz,
     input  wire       uart_rx,
     output wire       uart_tx,
@@ -129,7 +131,7 @@ module quarc_top (
     );
 
     // System bus + peripherals
-    quarc_bus u_bus (
+    quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE)) u_bus (
         .clk          (clk),
         .rst_n        (rst_n),
         // Ibex instruction port

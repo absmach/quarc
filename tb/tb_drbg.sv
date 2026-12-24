@@ -69,11 +69,11 @@ module tb_drbg;
     task wait_done;
         reg [31:0] st;
         integer t;
-        begin
+        begin : wait_done_body
             t = 0;
             repeat (200000) begin
                 bus_read(8'h24, st);
-                if (st[1] == 1'b1) disable wait_done;   // done
+                if (st[1] == 1'b1) disable wait_done_body;   // done
                 t = t + 1;
             end
             $display("[%0t] FAIL: timeout waiting DRBG done", $time);

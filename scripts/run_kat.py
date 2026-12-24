@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """run_kat.py - NIST SHA-3 / SHAKE known-answer-test runner.
 
-Generates a self-checking Icarus testbench from the vectors in kat/sha3/,
+Generates a self-checking testbench from the vectors in kat/sha3/,
 simulates the sha3 wrapper (rtl/sha3.v + rtl/keccak.v) and reports per-suite
-PASS counts.
+PASS counts. SIM=icarus selects Icarus instead of Verilator.
 
 Usage:
     python3 scripts/run_kat.py                 # all suites
@@ -173,11 +173,11 @@ module tb_kat;
         input       want;
         reg [31:0] st;
         integer t;
-        begin
+        begin : wait_status_body
             t = 0;
             repeat (500000) begin
                 bus_read(8'h04, st);
-                if (st[bit_idx] == want) disable wait_status;
+                if (st[bit_idx] == want) disable wait_status_body;
                 t = t + 1;
             end
             $display("FAIL: timeout waiting STATUS[%0d]=%0d", bit_idx, want);
@@ -283,15 +283,20 @@ def main():
     with open(tb_path, "w") as f:
         f.write(tb)
 
-    sim = os.path.join(BUILD, "kat.vvp")
-    subprocess.check_call([
-        "iverilog", "-g2012", "-o", sim,
-        os.path.join(ROOT, "rtl", "keccak.v"),
-        os.path.join(ROOT, "rtl", "keccak_engine.v"),
-        os.path.join(ROOT, "rtl", "sha3.v"),
-        tb_path], cwd=ROOT)
+    rtl = [os.path.join(ROOT, "rtl", f) for f in ("keccak.v", "keccak_engine.v", "sha3.v")]
+    if os.environ.get("SIM", "verilator") == "icarus":
+        sim = os.path.join(BUILD, "kat.vvp")
+        subprocess.check_call(["iverilog", "-g2012", "-o", sim, *rtl, tb_path], cwd=ROOT)
+        cmd = ["vvp", sim]
+    else:
+        obj = os.path.join(BUILD, "obj")
+        subprocess.check_call(
+            ["verilator", "--binary", "--timing", "-j", "1", "-Wno-fatal", "-Wno-lint",
+             "-Wno-style", "-CFLAGS", "-O0", "--top-module", "tb_kat", "-Mdir", obj,
+             *rtl, tb_path], cwd=ROOT, stdout=subprocess.DEVNULL)
+        cmd = [os.path.join(obj, "Vtb_kat")]
 
-    out = subprocess.check_output(["vvp", sim], cwd=ROOT, text=True)
+    out = subprocess.check_output(cmd, cwd=ROOT, text=True)
     result_line = None
     for line in out.splitlines():
         if line.startswith("KAT_RESULT"):

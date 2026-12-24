@@ -68,11 +68,11 @@ module tb_ntt_c;
     task c_wait_done;
         reg [31:0] st;
         integer t;
-        begin
+        begin : c_wait_done_body
             t = 0;
             repeat (200000) begin
                 c_read(8'h04, st);
-                if (st[1] == 1'b1) disable c_wait_done;
+                if (st[1] == 1'b1) disable c_wait_done_body;
                 t = t + 1;
             end
             $display("[%0t] FAIL: timeout waiting NTT done", $time);

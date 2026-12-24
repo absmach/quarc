@@ -1,4 +1,4 @@
 `verilator_config
 // Older Verilator (5.020) reports blocking assignments to function-local
 // variables as BLKSEQ when the function is called from a clocked block.
-lint_off -rule BLKSEQ -file "*/ntt.v"
+lint_off -rule BLKSEQ -file "*/ntt_pkg.sv"

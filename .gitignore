@@ -12,6 +12,7 @@ build/
 *.config
 *.json
 *.log
+abc.history
 
 # Firmware build outputs
 fw/*.elf

@@ -23,7 +23,9 @@
 `default_nettype none
 `timescale 1ns/1ps
 
-module quarc_bus (
+module quarc_bus #(
+    parameter BOOT_ROM_FILE = "fw/boot.hex"
+) (
     input  wire        clk,
     input  wire        rst_n,
 
@@ -73,7 +75,7 @@ module quarc_bus (
     wire        rom_data_rvalid;
     wire [31:0] rom_data_rdata;
 
-    boot_rom u_boot_rom (
+    boot_rom #(.ROM_FILE(BOOT_ROM_FILE)) u_boot_rom (
         .clk         (clk),
         .rst_n       (rst_n),
         .instr_req   (rom_instr_req),

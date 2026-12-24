@@ -19,7 +19,7 @@ module tb_ram_soc;
     reg  spi_cs_n  = 1'b1;
     wire [2:0] led;
 
-    quarc_top dut (
+    quarc_top #(.BOOT_ROM_FILE("fw/boot_ram.hex")) dut (
         .clk_25mhz (clk),
         .uart_rx   (uart_rx),
         .uart_tx   (uart_tx),
@@ -30,7 +30,6 @@ module tb_ram_soc;
         .led       (led)
     );
 
-    defparam dut.u_bus.u_boot_rom.ROM_FILE = "fw/boot_ram.hex";
 
     localparam real BIT_NS = 1.0e9 / 115200.0;
 

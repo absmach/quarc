@@ -102,27 +102,17 @@ module tb_mlkem;
         // trigger keygen
         wr(8'h00, 32'h00000011);
 
-        // watchdog: print FSM state every 200k cycles, abort at 4M
-        fork
-            begin
-                while (!u_dut.done_q) begin
-                    repeat (200000) @(posedge clk);
-                    $display("[watchdog] st=%0d i=%0d j=%0d hmsg=%b hmode=%0d hlen=%0d sqd=%b absd=%b fsm=%0d",
-                             u_dut.st, u_dut.i, u_dut.j, u_dut.h_msg, u_dut.h_mode, u_dut.h_len,
-                             u_dut.u_hash.squeeze_done, u_dut.u_hash.absorb_done, u_dut.u_hash.fsm);
-                end
-            end
-            begin
-                while (!u_dut.done_q) begin
-                    repeat (4000000) @(posedge clk);
-                    $display("TIMEOUT watchdog fired, state=%0d", u_dut.st);
-                    $finish;
-                end
-            end
-        join_none
-
-        // wait for done
-        while (!u_dut.done_q) @(posedge clk);
+        // wait for done, at most 4M cycles
+        k = 0;
+        while (!u_dut.done_q && k < 4000000) begin
+            @(posedge clk);
+            k = k + 1;
+        end
+        if (!u_dut.done_q) begin
+            $display("FAIL: timeout, st=%0d i=%0d j=%0d", u_dut.st, u_dut.i, u_dut.j);
+            $finish;
+        end
+        $display("keygen done after %0d cycles", k);
         @(posedge clk);
 
         // read ek

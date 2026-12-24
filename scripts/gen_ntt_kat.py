@@ -122,5 +122,20 @@ def main():
     write_vec(os.path.join(ROOT, "kat", "ntt_mul.txt"), m)
 
 
+    # corner cases and random polynomials for tb_ntt_rand: per case one line
+    # with the op, then 256 lines each of A, B and the expected result
+    edge = [[0] * N, [Q - 1] * N, [1] * N, [(Q - 1) * (i & 1) for i in range(N)],
+            [Q - 1 if i == 0 else 0 for i in range(N)], [i % Q for i in range(N)]]
+    polys = edge + [[random.randrange(Q) for _ in range(N)] for _ in range(10)]
+    with open(os.path.join(ROOT, "kat", "ntt_rand.txt"), "w") as f:
+        for i, a in enumerate(polys):
+            b = polys[-1 - i]
+            for op, r in ((1, ntt(a)), (2, invntt(a)), (3, basemul(a, b))):
+                f.write("%03x\n" % op)
+                for vec in (a, b, r):
+                    f.write("".join("%03x\n" % c for c in vec))
+    print("wrote kat/ntt_rand.txt (%d cases)" % (3 * len(polys)))
+
+
 if __name__ == "__main__":
     main()

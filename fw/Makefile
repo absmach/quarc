@@ -6,7 +6,7 @@
 #   boot_sha3.hex     Phase 1 SHA-3 self-test (boot_sha3.S)
 #   boot_mlkem_sw.hex software ML-KEM-768 (crt0.S + mlkem_sw.c)
 
-CROSS    := riscv32-unknown-elf-
+CROSS    ?= riscv32-unknown-elf-
 CC       := $(CROSS)gcc
 OBJCOPY  := $(CROSS)objcopy
 OBJDUMP  := $(CROSS)objdump

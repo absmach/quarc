@@ -63,14 +63,14 @@ module tb_trng;
         output      ok;
         reg [31:0] st;
         integer t;
-        begin
+        begin : wait_health_bit_body
             ok = 1'b0;
             t = 0;
             repeat (100000) begin
                 bus_read(8'h04, st);
                 if (st[idx] == want) begin
                     ok = 1'b1;
-                    disable wait_health_bit;
+                    disable wait_health_bit_body;
                 end
                 t = t + 1;
             end
