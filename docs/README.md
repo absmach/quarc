@@ -24,7 +24,7 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 | ------------------- | -------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 — Foundation      | Ibex boots on ULX3S, UART "QUARC v0"   | Physical board test                     | ✅ sim + synth + PnR verified (26.9 MHz)                                                                                                                       |
 | 1 — Keccak          | SHA-3/SHAKE engine                     | 100% NIST SHA-3 KAT + SymbiYosys proof  | ✅ 72/72 KAT, formal BMC, bus-wired, firmware self-test passes; **silicon verified**                                                                           |
-| 2 — Entropy         | TRNG + SHAKE-256 DRBG                  | SP 800-22 pass + DRBG KAT               | ✅ RCT/APT health, formal BMC, DRBG KAT, SoC firmware test, SP 800-22 17/17 PASS _(deferred from Step 1 bring-up build)_                                       |
+| 2 — Entropy         | TRNG + SHAKE-256 DRBG                  | SP 800-22 pass + DRBG KAT               | 🟡 RCT/APT health and DRBG verified in simulation; **no real entropy source yet** (`trng.v` synthesizes an LFSR placeholder); not wired into the current SoC bus                                       |
 | 3 — NTT             | Shared NTT/iNTT engine                 | NTT(iNTT(p))==p + zeroization formal    | 🟡 bus-wired, firmware round-trip passes, KAT 4/4, 2.5k LUTs; **basemul silicon timing open** ([Guide 2 §6.4](guides/gateware-build-flash.md)); formal pending |
 | 4 — ML-KEM          | ML-KEM-768 + KUE integration           | 100% FIPS 203 KAT + KUE rejection tests | 🟡 software path (`mlkem_sw.c`) verified (host KAT PASS); hardware-controller increment not started                                                            |
 | 5 — ML-DSA          | ML-DSA-65 + hardware rejection sampler | 100% FIPS 204 KAT + timing at 50 MHz    | ⚪ not started                                                                                                                                                 |
@@ -50,4 +50,4 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 - [`../boards/beaglev-fire/gateware/`](../boards/beaglev-fire/gateware/) — cape HDL, build config (`QUARC-CAPE.yaml`), HSS/MSS patches, APB testbench.
 - [`../rtl/`](../rtl/) — shared RTL (`sha3.v`, `ntt.v`, `keccak.v`, …).
 - [`../fw/mlkem_sw.c`](../fw/mlkem_sw.c) + [`../tools/board/`](../tools/board/) — firmware and board-side test/bench tools.
-- [`../kat/`](../kat/) — NIST KAT vectors (gitignored; download separately — see root README).
+- `../kat/` — generated test vectors (gitignored; created by `scripts/gen_*.py`, run automatically by `make test`).

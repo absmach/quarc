@@ -18,13 +18,14 @@ no Vivado, no Quartus.
 
 | Phase | Deliverable                               | Status                                    |
 | :---: | ----------------------------------------- | ----------------------------------------- |
-|  0–2  | Foundation, Keccak/SHA-3, entropy         | verified                                  |
+|  0–1  | Foundation, Keccak/SHA-3                  | verified                                  |
+|   2   | Entropy (TRNG, DRBG)                      | sim-verified; TRNG source is a placeholder |
 |   3   | NTT engine                                | sim-verified; basemul timing closure open |
 |   4   | ML-KEM-768                                | software path passes the full KAT         |
 |  5–8  | ML-DSA, security policy, SPI, integration | not started                               |
 
-The full ML-KEM-768 KAT currently runs against the fabric on a BeagleV-Fire;
-SHA-3 and the NTT butterflies are verified on silicon. Details in the
+SHA-3 and the NTT butterflies are verified on silicon (BeagleV-Fire); the full
+ML-KEM-768 KAT on the board is blocked by basemul timing closure. Details in the
 [status dashboard](docs/README.md).
 
 ## Quick start
@@ -36,7 +37,11 @@ git submodule update --init --recursive
 # host self-test, no hardware needed
 cd tools/host_test && make run    # expect: HOST KAT: PASS
 
-# simulation and synthesis
+# unit tests and lint: iverilog, verilator, python3, C compiler
+make -j4 test
+make lint
+
+# full SoC simulation and synthesis (needs sv2v, RISC-V GCC, yosys)
 make sim      # full SoC simulation
 make synth    # synthesis + LUT report
 ```

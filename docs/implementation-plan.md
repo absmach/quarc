@@ -860,7 +860,8 @@ Create `rtl/drbg.v`. Uses the SHA-3 engine (Keccak) for SHAKE-256 output.
 **Operation:**
 
 - `RESEED`: XOR entropy from TRNG into state; run SHAKE-256 on state; replace state with output
-- `GENERATE(n_bytes)`: Run SHAKE-256 on state; output n_bytes; update state with remaining output
+- `GENERATE(n_bytes)`: Run SHAKE-256 on state; bytes 0–31 become the next state and are never output; output n_bytes (max 104) from byte 32 on
+- Refused (`halted` set, no output): generate before the first reseed, generate with n_bytes > 104, reseed without 8 fresh entropy words
 - Reseed counter: 32-bit; incremented on each GENERATE call; forced reseed at counter = 1000
 - If TRNG `health_fail` asserted during required reseed: assert `drbg_halt` → top-level halt
 
