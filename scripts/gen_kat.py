@@ -109,8 +109,9 @@ def gen_drbg_vectors():
     def generate(n):
         nonlocal s
         b = shake_block(s)
-        out = b[:n]
-        s = b[32:64]
+        assert n <= 104
+        out = b[32:32 + n]
+        s = b[:32]                                  # next state, never output
         return out
 
     def reseed(e):

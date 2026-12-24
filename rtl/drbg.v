@@ -3,10 +3,18 @@
 // Custom SP 800-90A-style construction built on the SHAKE-256 sponge:
 //   state  S : 256 bits (32 bytes)
 //   shake  B : first 136 bytes of SHAKE-256(X)
-//   GENERATE(n) : out = B(S)[0:n];  S = B(S)[32:64];  reseed_cnt++
+//   GENERATE(n) : S' = B(S)[0:32];  out = B(S)[32:32+n];  reseed_cnt++
 //   RESEED(entropy): S = B(S ^ entropy)[0:32]; reseed_cnt = 0
-//   forced reseed when reseed_cnt reaches 1000 (DRBG halts if generate is
-//   attempted while reseed is needed).
+//
+// Bytes 0..31 of every block become the next state and are never readable, so
+// output does not reveal future output. n is limited to 104 (136 - 32) bytes.
+//
+// A command is refused (halted=1, done=0, no output) when:
+//   - generate is requested before the first reseed after reset, or after
+//     1000 generates without a reseed (reseed_needed=1);
+//   - generate is requested with byte_count > 104;
+//   - reseed is requested before 8 fresh ENTROPY_IN words were written.
+// A successful reseed clears halted.
 //
 // MMIO (base 0x1000_0520):
 //   0x20 DRBG_CTRL    WO [0]=generate [1]=reseed [2]=reset; [15:8]=byte_count
@@ -45,13 +53,15 @@ module drbg (
     localparam [2:0] OUTPUT   = 3'd4;
 
     localparam [31:0] RESEED_LIMIT = 32'd1000;
+    localparam [7:0]  MAX_BYTES    = 8'd104;    // rate (136) - state (32)
 
     reg [2:0]    fsm;
     reg [255:0]  drbg_state;
     reg [255:0]  entropy_reg;
     reg [2:0]    ent_wr;        // entropy word write pointer
+    reg          ent_full;      // 8 fresh words written since last reseed
     reg [31:0]   reseed_cnt;
-    reg [31:0]   out_mem [0:33];   // 34 x 32 = 136 bytes (EBR)
+    reg [31:0]   out_mem [0:25];   // 26 x 32 = 104 bytes (EBR)
     reg [7:0]    ow;                // output word fill counter
     reg [7:0]    nwords;
     reg [7:0]    out_rd;
@@ -83,13 +93,14 @@ module drbg (
             drbg_state    <= 256'b0;
             entropy_reg   <= 256'b0;
             ent_wr        <= 3'd0;
+            ent_full      <= 1'b0;
             reseed_cnt    <= 32'd0;
             out_rd        <= 8'd0;
             byte_count    <= 8'd0;
             reseed_phase  <= 1'b0;
             ready         <= 1'b1;
             done          <= 1'b0;
-            reseed_needed <= 1'b0;
+            reseed_needed <= 1'b1;    // unseeded
             halted        <= 1'b0;
             sponge        <= 1600'b0;
             perm_req      <= 1'b0;
@@ -119,6 +130,7 @@ module drbg (
                     8'h34: begin
                         entropy_reg[ent_wr*32 +: 32] <= bus_wdata;
                         ent_wr                        <= ent_wr + 3'd1;
+                        if (ent_wr == 3'd7) ent_full  <= 1'b1;
                     end
                     default: ;
                 endcase
@@ -127,12 +139,15 @@ module drbg (
             if (soft_reset) begin
                 fsm           <= IDLE;
                 drbg_state    <= 256'b0;
+                entropy_reg   <= 256'b0;
+                ent_wr        <= 3'd0;
+                ent_full      <= 1'b0;
                 reseed_cnt    <= 32'd0;
                 out_rd        <= 8'd0;
                 byte_count    <= 8'd0;
                 ready         <= 1'b1;
                 done          <= 1'b0;
-                reseed_needed <= 1'b0;
+                reseed_needed <= 1'b1;    // unseeded
                 halted        <= 1'b0;
                 sponge        <= 1600'b0;
                 perm_req      <= 1'b0;
@@ -142,7 +157,7 @@ module drbg (
                         ready <= 1'b1;
                         if (gen_req) begin
                             done <= 1'b0;
-                            if (reseed_needed) begin
+                            if (reseed_needed || byte_count > MAX_BYTES) begin
                                 halted <= 1'b1;
                             end else begin
                                 ready        <= 1'b0;
@@ -151,12 +166,17 @@ module drbg (
                                 fsm          <= ABSORB;
                             end
                         end else if (reseed_req) begin
-                            ready        <= 1'b0;
-                            done         <= 1'b0;
-                            reseed_phase <= 1'b1;
-                            ent_wr       <= 3'd0;
-                            out_rd       <= 8'd0;
-                            fsm          <= ABSORB;
+                            done <= 1'b0;
+                            if (!ent_full) begin
+                                halted <= 1'b1;
+                            end else begin
+                                ready        <= 1'b0;
+                                reseed_phase <= 1'b1;
+                                ent_wr       <= 3'd0;
+                                ent_full     <= 1'b0;
+                                out_rd       <= 8'd0;
+                                fsm          <= ABSORB;
+                            end
                         end
                     end
 
@@ -191,18 +211,16 @@ module drbg (
                             done          <= 1'b1;
                             fsm           <= IDLE;
                         end else if (ow >= nwords) begin
-                            drbg_state <= sponge[511:256];
+                            drbg_state <= sponge[255:0];
                             reseed_cnt <= reseed_cnt + 32'd1;
                             if (reseed_cnt + 32'd1 >= RESEED_LIMIT)
                                 reseed_needed <= 1'b1;
                             done <= 1'b1;
                             fsm  <= IDLE;
                         end else begin
-                            // one 32-bit output word per cycle (EBR write)
-                            out_mem[ow] <= {sponge[8*(4*ow+3)+:8],
-                                            sponge[8*(4*ow+2)+:8],
-                                            sponge[8*(4*ow+1)+:8],
-                                            sponge[8*(4*ow)+:8]};
+                            // one 32-bit output word per cycle (EBR write),
+                            // skipping bytes 0..31 (the next state)
+                            out_mem[ow[4:0]] <= sponge[256 + 32*ow[4:0] +: 32];
                             ow <= ow + 8'd1;
                         end
                     end

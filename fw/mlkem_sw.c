@@ -198,24 +198,31 @@ static void ntt_mul(const u16 *a, const u16 *b, u16 *out)
 // ---------------------------------------------------------------------------
 // Poly arithmetic (normal domain for add/sub, NTT domain for mult via engine)
 // ---------------------------------------------------------------------------
+// Hide a value's origin from the optimizer so that masked selects are not
+// turned back into branches.
+static u32 ct_barrier(u32 x)
+{
+    __asm__ volatile("" : "+r"(x));
+    return x;
+}
+
+// These run on secret data: no secret-dependent branches or divisions.
+static u32 cond_sub_q(u32 t)                   // t in [0, 2q) -> t mod q
+{
+    t -= Q;
+    return t + (ct_barrier(0u - (t >> 31)) & Q);
+}
+
 static void poly_addmod(u16 *r, const u16 *a, const u16 *b)
 {
     int i;
-    for (i = 0; i < N; i++) {
-        int t = (int)a[i] + (int)b[i];
-        if (t >= Q) t -= Q;
-        r[i] = (u16)t;
-    }
+    for (i = 0; i < N; i++) r[i] = (u16)cond_sub_q((u32)a[i] + b[i]);
 }
 
 static void poly_submod(u16 *r, const u16 *a, const u16 *b)
 {
     int i;
-    for (i = 0; i < N; i++) {
-        int t = (int)a[i] - (int)b[i];
-        if (t < 0) t += Q;
-        r[i] = (u16)t;
-    }
+    for (i = 0; i < N; i++) r[i] = (u16)cond_sub_q((u32)a[i] + Q - b[i]);
 }
 
 // ---------------------------------------------------------------------------
@@ -257,14 +264,18 @@ static void byte_decode(u16 *coeffs, u32 ncoeff, const u8 *in, u32 d)
 // ---------------------------------------------------------------------------
 // Compress / decompress (FIPS 203 section 4.2.1)
 // ---------------------------------------------------------------------------
+// Division by q uses a reciprocal multiply: a divide instruction can take
+// operand-dependent time and leak the message ("KyberSlash").
+// floor(n / q) == (n * 645084) >> 31 for all n reached here (x < q, d <= 10).
 static u32 compress(u32 x, u32 d)
 {
-    return (((x << d) + (Q >> 1)) / Q) & ((1u << d) - 1);
+    u32 n = (x << d) + (Q >> 1);
+    return (u32)(((unsigned long long)n * 645084u) >> 31) & ((1u << d) - 1);
 }
 
 static u32 decompress(u32 y, u32 d)
 {
-    return ((y * Q + (1u << (d - 1))) >> d) % Q;
+    return (y * Q + (1u << (d - 1))) >> d;      // < q for d <= 11
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +320,7 @@ static void sample_cbd(u16 *out, const u8 *sigma, u32 eta, u32 nonce)
         u32 x = (u32)buf[(2 * eta * i) >> 3] >> ((2 * eta * i) & 7);
         for (k = 0; k < eta; k++) a += (x >> k) & 1;
         for (k = 0; k < eta; k++) b += (x >> (eta + k)) & 1;
-        out[i] = (u16)(((a + Q) - b) % Q);
+        out[i] = (u16)cond_sub_q(a + Q - b);
     }
 }
 
@@ -322,7 +333,6 @@ static void pke_encrypt(u8 *c1, u8 *c2, const u8 *ek_pk, const u8 *m, const u8 *
     u16 that[K * N], yhat[K * N], e1[K * N], e2[N];
     u16 acc[N], apoly[N], tvec[N];
     u8 mu[960], v[128];
-    u8 mbits[32];
     const u8 *rho = ek_pk + K * 384;
     int i, j;
 
@@ -466,6 +476,8 @@ static void mlkem_decaps(u8 *ss, const u8 *dk, const u8 *c)
     const u8 *h      = dk + 2336;           // 32
     const u8 *z      = dk + 2368;           // 32
     u8 m[32], g[64], mh[64], r[32], ct[1088];
+    u8 zc[1120], jb[32];
+    u32 diff = 0, mask;
     int i;
 
     pke_decrypt(m, dk_pke, c);
@@ -476,21 +488,16 @@ static void mlkem_decaps(u8 *ss, const u8 *dk, const u8 *c)
 
     pke_encrypt(ct, ct + 960, ek_pk, m, r);
 
-    for (i = 0; i < 1088; i++)
-        if (ct[i] != c[i]) goto implicit_reject;
+    // Implicit rejection. Always compute J(z || c), compare the whole
+    // ciphertext, and select without branching on the result.
+    for (i = 0; i < 32; i++) zc[i] = z[i];
+    for (i = 0; i < 1088; i++) zc[32 + i] = c[i];
+    shake256(jb, 32, zc, 1120);
 
-    for (i = 0; i < 32; i++) ss[i] = g[i];
-    return;
+    for (i = 0; i < 1088; i++) diff |= (u32)(ct[i] ^ c[i]);
+    mask = ct_barrier(0u - ((0u - diff) >> 31));     // all-ones if ct != c
 
-implicit_reject:                                  // J(z || c)
-    {
-        u8 zc[1120];
-        u8 jb[32];
-        for (i = 0; i < 32; i++) zc[i] = z[i];
-        for (i = 0; i < 1088; i++) zc[32 + i] = c[i];
-        shake256(jb, 32, zc, 1120);
-        for (i = 0; i < 32; i++) ss[i] = jb[i];
-    }
+    for (i = 0; i < 32; i++) ss[i] = (u8)((g[i] & ~mask) | (jb[i] & mask));
 }
 
 // ---------------------------------------------------------------------------
@@ -575,6 +582,16 @@ int main(void)
 
     mlkem_decaps(ss2, dk, ct);
     if (!mem_eq(ss2, kat_ss, 32)) fail = 1;
+
+    // implicit rejection: corrupt the first, then the last ciphertext byte
+    ct[0] ^= 1;
+    mlkem_decaps(ss2, dk, ct);
+    if (!mem_eq(ss2, kat_ss_rej_first, 32)) fail = 1;
+    ct[0] ^= 1;
+    ct[1087] ^= 1;
+    mlkem_decaps(ss2, dk, ct);
+    if (!mem_eq(ss2, kat_ss_rej_last, 32)) fail = 1;
+    ct[1087] ^= 1;
 
     uart_puts("MLKEM SW ");
     uart_puts(fail ? "FAIL\r\n" : "OK\r\n");

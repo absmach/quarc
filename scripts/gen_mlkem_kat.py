@@ -315,6 +315,27 @@ def main():
     w("mlkem_dk.txt", dk)
     w("mlkem_ct.txt", ct)
     w("mlkem_ss.txt", ss)
+
+    def w_mem(name, values):
+        with open(os.path.join(kat, name), "w") as f:
+            for v in values:
+                f.write("%03x\n" % v)
+
+    w_mem("mlkem_pk.mem", ek)          # one byte per line, for $readmemh
+    w_mem("mlkem_dk.mem", dk)
+
+    # byte_encode/byte_decode vectors: 32 coefficients per width
+    for width in (12, 10, 4, 1):
+        coeffs = [(i * 1103 + 977) % Q & ((1 << width) - 1) for i in range(32)]
+        w_mem("codec_c_%d.mem" % width, coeffs)
+        w_mem("codec_b_%d.mem" % width, byte_encode(coeffs, width))
+
+    # implicit rejection: flip one bit in the first / last ciphertext byte
+    for name, pos in (("first", 0), ("last", len(ct) - 1)):
+        bad = bytearray(ct)
+        bad[pos] ^= 1
+        w("mlkem_ss_rej_%s.txt" % name, decaps(dk, bytes(bad)))
+
     with open(os.path.join(kat, "mlkem_seed.txt"), "w") as f:
         f.write("d %s\nz %s\nm %s\n" % (d.hex(), z.hex(), m.hex()))
     print("wrote kat/mlkem_seed.txt")

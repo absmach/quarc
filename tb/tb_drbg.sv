@@ -35,11 +35,7 @@ module tb_drbg;
         .clk(clk), .rst_n(rst_n),
         .c0_req(perm_req), .c0_state_in(perm_state_in),
         .c0_done(perm_done), .c0_state_out(perm_state_out),
-        .c1_req(1'b0), .c1_state_in(1600'b0), .c1_done(), .c1_state_out(),
-        .c2_req(1'b0), .c2_state_in(1600'b0), .c2_done(), .c2_state_out(),
-        .c3_req(1'b0), .c3_state_in(1600'b0), .c3_done(), .c3_state_out(),
-        .c4_req(1'b0), .c4_state_in(1600'b0), .c4_done(), .c4_state_out(),
-        .c5_req(1'b0), .c5_state_in(1600'b0), .c5_done(), .c5_state_out()
+        .c1_req(1'b0), .c1_state_in(1600'b0), .c1_done(), .c1_state_out()
     );
 
     integer failures = 0;
@@ -136,6 +132,27 @@ module tb_drbg;
         end
     endtask
 
+    // issue a command that must be refused: halted=1, done=0
+    task expect_refused;
+        input [8*40-1:0] name;
+        input [31:0]     cmd;
+        reg [31:0] st;
+        begin
+            tests = tests + 1;
+            bus_write(8'h20, cmd);
+            repeat (100) @(posedge clk);
+            bus_read(8'h24, st);
+            if (st[3] !== 1'b1 || st[1] !== 1'b0) begin
+                $display("FAIL: %0s not refused (status %08h)", name, st);
+                failures = failures + 1;
+            end else $display("PASS: %0s refused", name);
+        end
+    endtask
+
+    reg [31:0] big [0:25];
+    integer    k;
+    reg        leak;
+
     initial begin
         $dumpfile("build/tb_drbg.vcd");
         $dumpvars(0, tb_drbg);
@@ -145,20 +162,31 @@ module tb_drbg;
         #20 rst_n = 1'b1;
         repeat (2) @(posedge clk);
 
+        // unseeded: generate must be refused
+        expect_refused("generate before seeding", {16'h0, 8'd32, 8'h01});
+
+        // reseed without 8 fresh entropy words must be refused
+        bus_write(8'h34, 32'hdeadbeef);
+        expect_refused("reseed with 1 entropy word", 32'h2);
+        bus_write(8'h20, 32'h4);          // soft reset: drop the partial entropy
+        expect_refused("generate after soft reset", {16'h0, 8'd32, 8'h01});
+
         // seed with entropy E1
         reseed_entropy(32'h17ba5d00, 32'h8b2ed174, 32'hffa245e8, 32'h7316b95c,
                        32'he78a2dd0, 32'h5bfea144, 32'hcf7215b8, 32'h43e6892c);
 
         // generate 32 bytes
         check_gen(16'd32,
-                  32'hc50f1205, 32'h0a010221, 32'h0fcb13e7, 32'hc9d8216e,
-                  32'ha74f8c8f, 32'h692c41f5, 32'he9ec9922, 32'h9676d730,
-                  32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0);
+                  32'h10859035, 32'h8f3e4942, 32'h86a18def, 32'h1896fb2c,
+                  32'h86b49138, 32'h9222054d, 32'h2719674d, 32'hd7c64e22,
+                  32'h0, 32'h0, 32'h0, 32'h0,
+                  32'h0, 32'h0, 32'h0, 32'h0);
 
         // generate 16 bytes
         check_gen(16'd16,
-                  32'h27bfaf20, 32'h7e851ee3, 32'h22ecc062, 32'h4fc178dc,
-                  32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0,
+                  32'h48566dd2, 32'h65476265, 32'hb677f28d, 32'hbed21cb9,
+                  32'h0, 32'h0, 32'h0, 32'h0,
+                  32'h0, 32'h0, 32'h0, 32'h0,
                   32'h0, 32'h0, 32'h0, 32'h0);
 
         // reseed with entropy E2
@@ -167,16 +195,35 @@ module tb_drbg;
 
         // generate 64 bytes
         check_gen(16'd64,
-                  32'h3f4fd600, 32'h638ba3e2, 32'ha4667406, 32'h74133a84,
-                  32'h2ac263f8, 32'hf78e91c7, 32'h50df1f93, 32'he544cb24,
-                  32'h322c713d, 32'h26b2eaf6, 32'h61ee83c7, 32'h6a02f5f4,
-                  32'hdf56692a, 32'h02b24159, 32'h40f66164, 32'h203c1aa9);
+                  32'h14f75571, 32'he905da39, 32'h3717c071, 32'h5aad9852,
+                  32'ha6191e9b, 32'h34751be2, 32'h0173f432, 32'h9ea91a52,
+                  32'h717a7119, 32'h280aace4, 32'h44843d2d, 32'hb1c25e9b,
+                  32'h086999ae, 32'hec1ad39d, 32'he2ab0ddb, 32'habf39a70);
 
         // generate 32 bytes
         check_gen(16'd32,
-                  32'hb76affd0, 32'h8d198fc5, 32'h87c3932b, 32'hb685bc35,
-                  32'hc8e45472, 32'h80f4fa0e, 32'h8f03aa38, 32'h38ad5c4a,
-                  32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0);
+                  32'h0cf22aab, 32'h7cfd3899, 32'h5d38e2cf, 32'h5c810737,
+                  32'hfe455b68, 32'h059ddf2a, 32'hd6ecb0d8, 32'h8ae19005,
+                  32'h0, 32'h0, 32'h0, 32'h0,
+                  32'h0, 32'h0, 32'h0, 32'h0);
+
+        // maximum request: no output window may equal the next state
+        bus_write(8'h20, {16'h0, 8'd104, 8'h01});
+        wait_done;
+        for (k = 0; k < 26; k = k + 1) bus_read(8'h28, big[k]);
+        tests = tests + 1;
+        leak = 0;
+        for (k = 0; k <= 18; k = k + 1)
+            if ({big[k+7], big[k+6], big[k+5], big[k+4],
+                 big[k+3], big[k+2], big[k+1], big[k]} === dut.drbg_state) leak = 1;
+        if (leak || ^big[25] === 1'bx) begin
+            $display("FAIL: 104-byte output exposes the next state or is undefined");
+            failures = failures + 1;
+        end else $display("PASS: next state not present in output");
+
+        // above the maximum, and reseeding twice on the same entropy
+        expect_refused("generate 105 bytes", {16'h0, 8'd105, 8'h01});
+        expect_refused("reseed without fresh entropy", 32'h2);
 
         #10;
         if (failures == 0)
