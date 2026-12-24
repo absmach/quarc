@@ -1,0 +1,111 @@
+# Quarc IP block plan (draft)
+
+Goal: an open-source post-quantum crypto block that chip teams put in their SoC.
+FPGA boards are the test platform, not the product.
+The host asks for operations on key slots and never sees a private key.
+A full secure element can be built around it later.
+
+## Scope of v1
+
+| In                                             | Out (integrator or later)             |
+| ---------------------------------------------- | ------------------------------------- |
+| ML-KEM-768 keygen, encaps, decaps              | ML-DSA-65 (v2)                        |
+| Key slots with usage policy enforced in RTL    | Non-volatile key storage, OTP         |
+| Entropy **input** port with health/valid flags | Physical entropy source (`trng.v`)    |
+| Constant-time operation, zeroization           | Masking, fault protection (v2)        |
+| APB host port, one interrupt                   | SPI, Noise channel, secure boot, UART |
+
+v1 must not be described as resistant to power analysis or fault attacks.
+
+## Main design decision: who runs ML-KEM?
+
+Today `fw/mlkem_sw.c` runs on the host CPU, so private keys pass through host
+memory. That defeats the key-slot promise. The options:
+
+| Option                             | For                                                              | Against                                                    |
+| ---------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| A. Private Ibex inside the block   | Reuses C code that passes KATs for all three operations; small RTL | ROM firmware becomes part of the trusted boundary          |
+| B. Hardware controller (`mlkem.v`) | Fastest; no CPU in the boundary                                  | Only keygen exists; full design measured at ~150k LUT4     |
+
+**Recommendation: A.** The Ibex has a fixed ROM, no debug port, and no path for
+the host to load code. The host sees only a mailbox. Revisit B if measured
+performance is too low.
+
+## Structure
+
+    host --APB--> mailbox --> key enforcer --> sequencer (Ibex + ROM + RAM)
+                                  |                 |
+                              key slots         Keccak, NTT
+    entropy port --> DRBG ------------------------> |
+
+The enforcer is new RTL, in SystemVerilog. It checks slot state and policy
+before the sequencer is allowed to start, and opens only the selected slot, only
+for the duration of that operation.
+
+Properties to prove formally:
+
+1. No host-visible output is ever driven from key-slot memory.
+2. An operation starts only if the slot is valid and its policy allows it.
+3. `NO_OVERWRITE` holds until a full erase.
+4. After completion, abort or reset, `done` is not raised until working memory
+   is zeroized.
+
+## Licensing
+
+Target: Apache-2.0 for everything we write, RTL included. It is what Ibex and
+OpenTitan use, so code can move both ways, and one licence is simpler than two.
+
+- Today RTL is CERN-OHL-P-2.0, also permissive. Changing it needs the agreement
+  of everyone holding copyright in it. By git history that is Drasko Draskovic
+  and b1ackd0t (or their employer), who wrote most of the RTL.
+- Then: one `LICENSE`, an SPDX header in every file, and a licence check in CI.
+- Dependencies in the RTL or the chip flow: Apache-2.0, BSD, MIT, ISC or
+  Solderpad only.
+
+| Part                     | Licence      | Use                                  |
+| ------------------------ | ------------ | ------------------------------------ |
+| Ibex                     | Apache-2.0   | Private sequencer                    |
+| OpenTitan (KMAC, entropy)| Apache-2.0   | Candidates for masked Keccak, DRBG   |
+| LibreLane / OpenROAD     | Apache-2.0 / BSD-3-Clause | RTL-to-GDS flow         |
+| SKY130, IHP SG13G2 PDKs  | Apache-2.0   | Open processes                       |
+
+Icarus is GPL, but it is a tool we run; nothing of it ships in the block.
+
+## Area baseline
+
+Yosys synthesis to SKY130 HD (tt, 25C, 1.8 V). Cell area only: no memories,
+placement, clock tree or timing constraint. kGE = area / 3.7536 um2 (NAND2).
+
+| Block                         | Area (um2) | kGE | Note                                     |
+| ----------------------------- | ---------- | --- | ---------------------------------------- |
+| Keccak core                   | 116,319    | 31  |                                          |
+| Keccak engine, before         | 385,511    | 103 | Five spare copies of the 1600-bit state  |
+| Keccak engine, now            | 151,421    | 40  | Copies removed                           |
+| SHA-3 wrapper                 | 92,783     | 25  | Plus 6 kbit buffers at default size      |
+| DRBG                          | 78,889     | 21  | Plus 832-bit output buffer               |
+| NTT                           | not measured | - | Synthesis did not finish in 10 minutes   |
+
+Next savings: SHA-3 and DRBG each hold their own 1600-bit sponge state as well.
+
+## Milestones
+
+| # | Work                                                          | Exit criterion                                                        |
+| - | ------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1 | Redesign NTT: synchronous-read SRAM, pipelined multiply/reduce | Same KATs pass; synthesizes to SKY130; basemul passes on BeagleV-Fire |
+| 2 | One reset strategy; synchronous reads everywhere; FPGA code isolated | No register relies on an initial value; lint rule in CI          |
+| 3 | Freeze host interface, slot format and threat model           | Reviewed; masking decided (see below)                                 |
+| 4 | Key enforcer + key slots in SystemVerilog                     | Rejection tests pass; properties 1-3 proven, in CI                    |
+| 5 | Private Ibex sequencer, mailbox, zeroization                  | Host-level KATs pass; property 4 proven                               |
+| 6 | ACVP vectors; constant-time check of the real GCC build       | All ML-KEM-768 groups pass; no secret-dependent branch or divide      |
+| 7 | Full RTL-to-GDS on IHP SG13G2 or SKY130                       | Clean DRC/LVS, timing met, gate-level simulation passes KATs          |
+| 8 | Test chip on an open shuttle                                  | KATs pass on silicon                                                  |
+
+Milestone 1 also addresses the open basemul timing failure.
+
+## Open questions
+
+1. **Masking in v1?** Chip teams building secure elements will ask for power
+   analysis resistance. Adding it later means redesigning Keccak, the NTT and
+   the sequencer firmware. OpenTitan's masked KMAC could cover Keccak.
+2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
+3. **Shuttle and process:** depends on what is open when milestone 7 is done.
