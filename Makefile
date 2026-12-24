@@ -1,7 +1,9 @@
 IBEX_SV    := $(filter-out ibex/rtl/ibex_tracer.sv ibex/rtl/ibex_tracer_pkg.sv \
                 ibex/rtl/ibex_top_tracing.sv, $(wildcard ibex/rtl/*.sv))
 IBEX_PRIM  := ibex/vendor/lowrisc_ip/ip/prim
-IBEX_PKG   := $(wildcard $(IBEX_PRIM)/rtl/*pkg.sv) $(wildcard $(IBEX_PRIM)_generic/rtl/*pkg.sv)
+IBEX_PKG   := $(wildcard $(IBEX_PRIM)/rtl/*pkg.sv)
+# Technology cells Ibex expects from the project; Ibex itself is unmodified
+IBEX_TECH  := rtl/ibex_prims.sv
 IBEX_V     := build/ibex.v
 
 # ---------------------------------------------------------------------------
@@ -61,18 +63,14 @@ all: bitstream
 build:
 	mkdir -p build
 
-$(IBEX_V): $(IBEX_SV)
+$(IBEX_V): $(IBEX_SV) $(IBEX_TECH)
 	mkdir -p build
 	# -D SYNTHESIS drops sim-only Ibex code (DPI exports, fcov macros) that
 	# Icarus cannot elaborate; the functional core is unaffected.
-	$(SV2V) $(IBEX_SV) $(IBEX_PKG) \
+	$(SV2V) $(IBEX_SV) $(IBEX_PKG) $(IBEX_TECH) \
 		-D SYNTHESIS \
 		-I $(IBEX_PRIM)/rtl -I ibex/vendor/lowrisc_ip/dv/sv/dv_utils \
-		-y $(IBEX_PRIM)/rtl -y $(IBEX_PRIM)_generic/rtl \
-		-w $(@:.v=.tmp.v)
-	# prim_clock_gating is an ICG (latch) cell that Yosys `check -assert`
-	# rejects and that we don't need on an FPGA target; make it pass-through.
-	sed -i -e '/^module prim_clock_gating (/,/^endmodule$$/{/^[[:space:]]*reg en_latch;$$/d;/^[[:space:]]*always @(\*) begin$$/,/^[[:space:]]*end$$/d;s/^[[:space:]]*assign clk_o = en_latch & clk_i;/assign clk_o = clk_i;/;/^[[:space:]]*initial _sv2v_0 = 0;$$/d;}' $(@:.v=.tmp.v)
+		-y $(IBEX_PRIM)/rtl -w $(@:.v=.tmp.v)
 	mv $(@:.v=.tmp.v) $@
 
 $(NTT_V): $(NTT_SV) rtl/ntt_zetas.vh
@@ -182,7 +180,7 @@ synth-step1: $(STEP1_SRCS)
 pnr: synth
 	nextpnr-ecp5 --85k --package CABGA381 --json build/quarc.json \
 	             --lpf boards/ulx3s.lpf --textcfg build/quarc.config \
-	             --freq 50 --timing-allow-fail 2>&1 | tee build/pnr.log
+	             --freq 25 --timing-allow-fail 2>&1 | tee build/pnr.log
 	@grep -E "Max frequency|critical path" build/pnr.log
 
 bitstream: pnr

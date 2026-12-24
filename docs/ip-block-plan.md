@@ -12,10 +12,12 @@ A full secure element can be built around it later.
 | ML-KEM-768 keygen, encaps, decaps              | ML-DSA-65 (v2)                        |
 | Key slots with usage policy enforced in RTL    | Non-volatile key storage, OTP         |
 | Entropy **input** port with health/valid flags | Physical entropy source (`trng.v`)    |
-| Constant-time operation, zeroization           | Masking, fault protection (v2)        |
+| Constant-time operation, zeroization, masking  | Fault protection (v2)                 |
+| CPU memory protection (PMP), locked at boot    | Dual-core lockstep (see CPU below)    |
 | APB host port, one interrupt                   | SPI, Noise channel, secure boot, UART |
 
-v1 must not be described as resistant to power analysis or fault attacks.
+v1 must not be described as resistant to power analysis until the masked design
+has been evaluated, nor as resistant to fault attacks.
 
 ## Main design decision: who runs ML-KEM?
 
@@ -49,6 +51,31 @@ Properties to prove formally:
 3. `NO_OVERWRITE` holds until a full erase.
 4. After completion, abort or reset, `done` is not raised until working memory
    is zeroized.
+
+## CPU
+
+Ibex is used unmodified, at a tested release, in a configuration lowRISC lists
+as supported. Anything else loses the verification behind it.
+
+- **Version:** v2.1.0 (`38c0709`), the one in OpenTitan's Earlgrey-PROD-M6
+  production tapeout.
+- **v1 configuration:** `maxperf-pmp-bmbalanced`, with 16 PMP regions. The PMP
+  protects nothing until the boot ROM programs and locks it.
+- **Final chip candidate: `opentitan`.** Adds dual-core lockstep (two CPU copies
+  that check each other), an ECC-protected scrambled instruction cache and
+  data-independent timing. It is the closest to Tropic Square's TROPIC01, which
+  also runs Ibex in lockstep. It is larger and needs icache RAMs, a scrambling
+  key and alert handling. Decide before milestone 7.
+- PMP limits what the CPU can access. Keys must also stay out of its reach: the
+  key enforcer moves them on dedicated paths.
+
+| Ibex v2.1.0 alone on ECP5 | LUT4   | Fmax     | ML-KEM firmware test at 25 MHz |
+| ------------------------- | ------ | -------- | ------------------------------ |
+| small                     | 6,217  | 35.5 MHz | 133 ms                         |
+| maxperf-pmp-bmbalanced    | 12,898 | 25.4 MHz | 105 ms                         |
+
+**Clock:** the FPGA only proves correctness, so it runs everything at 25 MHz or
+less. The chip target is 50 MHz or more on one clock.
 
 ## Licensing
 
@@ -118,8 +145,7 @@ Style: lowRISC, without interfaces (Icarus rejects them).
 
 ## Open questions
 
-1. **Masking in v1?** Chip teams building secure elements will ask for power
-   analysis resistance. Adding it later means redesigning Keccak, the NTT and
-   the sequencer firmware. OpenTitan's masked KMAC could cover Keccak.
+1. **Masking (decided: in v1).** Open: which scheme, and whether OpenTitan's
+   masked KMAC can cover Keccak.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

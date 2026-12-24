@@ -60,21 +60,28 @@ module quarc_top #(
 
     // Ibex core
     // After sv2v conversion, struct-typed ports become flat bit vectors:
-    //   prim_ram_1p_pkg::ram_1p_cfg_t      -> [11:0]   (cfg_en, test, cfg[3:0]) x2
-    //   prim_ram_1p_pkg::ram_1p_cfg_rsp_t  -> [0:0]
+    //   prim_ram_1p_pkg::ram_1p_cfg_t      -> [9:0]
     //   ibex_mubi_t                        -> [3:0]    (IbexMuBiOn = 4'b0101)
     // Unused outputs are left unconnected.
-    ibex_top #(.RegFile(IBEX_REGFILE)) u_ibex (
+    // Configuration: lowRISC's supported maxperf-pmp-bmbalanced. Change it only
+    // to another configuration that ibex_configs.yaml lists as supported.
+    ibex_top #(
+        .RegFile        (IBEX_REGFILE),
+        .RV32M          (3),           // RV32MSingleCycle
+        .RV32B          (1),           // RV32BBalanced
+        .BranchTargetALU(1'b1),
+        .WritebackStage (1'b1),
+        .PMPEnable      (1'b1),
+        .PMPGranularity (0),
+        .PMPNumRegions  (16)
+    ) u_ibex (
         .clk_i                     (clk),
         .rst_ni                    (rst_n),
 
         .test_en_i                 (1'b0),
         .scan_rst_ni               (1'b1),
 
-        .ram_cfg_icache_tag_i      (12'b0),
-        .ram_cfg_rsp_icache_tag_o  (),
-        .ram_cfg_icache_data_i     (12'b0),
-        .ram_cfg_rsp_icache_data_o (),
+        .ram_cfg_i                 (10'b0),
 
         .hart_id_i                 (32'h0000_0000),
         .boot_addr_i               (32'h0000_0000), // Boot from ROM at 0x0
@@ -118,18 +125,7 @@ module quarc_top #(
         .alert_minor_o             (),
         .alert_major_internal_o    (),
         .alert_major_bus_o         (),
-        .core_sleep_o              (),
-
-        .lockstep_cmp_en_o         (),
-
-        .data_req_shadow_o         (),
-        .data_we_shadow_o          (),
-        .data_be_shadow_o          (),
-        .data_addr_shadow_o        (),
-        .data_wdata_shadow_o       (),
-        .data_wdata_intg_shadow_o  (),
-        .instr_req_shadow_o        (),
-        .instr_addr_shadow_o       ()
+        .core_sleep_o              ()
     );
 
     // System bus + peripherals
