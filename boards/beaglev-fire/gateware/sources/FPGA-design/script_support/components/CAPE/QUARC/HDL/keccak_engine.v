@@ -1,10 +1,10 @@
 // keccak_engine.v - shared Keccak-f[1600] permutation engine
 //
-// One keccak_f1600 instance, arbitrated between two clients (client 0 gets
-// highest priority, then client 1). Each client pulses `req`
-// with the state to permute; the engine latches it, runs the 24-round
-// permutation and pulses `done` with the result. Clients must hold their
-// request until done.
+// One keccak_f1600 instance, arbitrated between two clients (client 0 has
+// priority). The engine keeps no copy of the 1600-bit state, so clients must:
+//   - pulse `req` for one cycle and hold `state_in` stable until `done`;
+//   - sample `state_out` in the cycle `done` is high. It is shared by both
+//     clients and is not valid at any other time.
 
 `default_nettype none
 `timescale 1ns/1ps
@@ -16,33 +16,31 @@ module keccak_engine (
     // client 0 (SHA-3)
     input  wire            c0_req,
     input  wire [1599:0]   c0_state_in,
-    output reg             c0_done,
-    output reg  [1599:0]   c0_state_out,
+    output wire            c0_done,
+    output wire [1599:0]   c0_state_out,
 
     // client 1 (DRBG)
     input  wire            c1_req,
     input  wire [1599:0]   c1_state_in,
-    output reg             c1_done,
-    output reg  [1599:0]   c1_state_out
+    output wire            c1_done,
+    output wire [1599:0]   c1_state_out
 );
 
-    reg               busy;
-    reg               active;        // client being permuted (0 or 1)
-    reg               c0_pending;
-    reg               c1_pending;
-    reg [1599:0]      c0_cap;
-    reg [1599:0]      c1_cap;
+    reg           busy;
+    reg           active;        // client being permuted (0 or 1)
+    reg           c0_pending;
+    reg           c1_pending;
 
-    reg               perm_start;
-    reg [1599:0]      perm_state;
-    wire              perm_done;
-    wire [1599:0]     perm_out;
+    wire          perm_done;
+    wire [1599:0] perm_out;
+    wire          perm_start = !busy && (c0_pending || c1_pending);
+    wire          grant      = !c0_pending;      // client selected at start
 
     keccak_f1600 u_keccak (
         .clk      (clk),
         .rst_n    (rst_n),
         .start    (perm_start),
-        .state_in (perm_state),
+        .state_in (grant ? c1_state_in : c0_state_in),
         .state_out(perm_out),
         .done     (perm_done)
     );
@@ -53,56 +51,26 @@ module keccak_engine (
             active     <= 1'b0;
             c0_pending <= 1'b0;
             c1_pending <= 1'b0;
-            c0_cap     <= 1600'b0;
-            c1_cap     <= 1600'b0;
-            perm_start <= 1'b0;
-            perm_state <= 1600'b0;
-            c0_done    <= 1'b0;
-            c1_done    <= 1'b0;
-            c0_state_out <= 1600'b0;
-            c1_state_out <= 1600'b0;
         end else begin
-            // default: clear done pulses and the one-cycle start pulse
-            c0_done    <= 1'b0;
-            c1_done    <= 1'b0;
-            perm_start <= 1'b0;
-
-            // latch requests and capture state at the request edge
-            if (c0_req) begin
-                c0_pending <= 1'b1;
-                c0_cap     <= c0_state_in;
-            end
-            if (c1_req) begin
-                c1_pending <= 1'b1;
-                c1_cap     <= c1_state_in;
-            end
-
-            if (!busy) begin
-                if (c0_pending) begin
-                    active     <= 1'b0;
-                    busy       <= 1'b1;
-                    perm_state <= c0_cap;
-                    perm_start <= 1'b1;
-                    c0_pending <= 1'b0;
-                end else if (c1_pending) begin
-                    active     <= 1'b1;
-                    busy       <= 1'b1;
-                    perm_state <= c1_cap;
-                    perm_start <= 1'b1;
-                    c1_pending <= 1'b0;
-                end
+            if (perm_start) begin
+                busy   <= 1'b1;
+                active <= grant;
+                if (grant) c1_pending <= 1'b0;
+                else       c0_pending <= 1'b0;
             end else if (perm_done) begin
-                busy       <= 1'b0;
-                if (!active) begin
-                    c0_done      <= 1'b1;
-                    c0_state_out <= perm_out;
-                end else begin
-                    c1_done      <= 1'b1;
-                    c1_state_out <= perm_out;
-                end
+                busy <= 1'b0;
             end
+
+            // a new request wins over the clear above
+            if (c0_req) c0_pending <= 1'b1;
+            if (c1_req) c1_pending <= 1'b1;
         end
     end
+
+    assign c0_done      = perm_done && busy && !active;
+    assign c1_done      = perm_done && busy &&  active;
+    assign c0_state_out = perm_out;
+    assign c1_state_out = perm_out;
 
 endmodule
 

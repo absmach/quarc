@@ -28,6 +28,7 @@ module tb_keccak_c2;
     integer failures = 0;
     integer c0_at = -1;
     integer c1_at = -1;
+    reg [1599:0] c0_got, c1_got;    // state_out is only valid with done
 
     initial begin
         $readmemh("kat/keccak_f1600_zero.dat", kat_zero);
@@ -41,8 +42,11 @@ module tb_keccak_c2;
 
         for (i = 0; i < 1000 && c1_at < 0; i = i + 1) begin
             @(negedge clk);
-            if (c0_done && c0_at < 0) c0_at = i;
-            if (c1_done && c1_at < 0) c1_at = i;
+            if (c0_done && c1_done) begin
+                $display("FAIL: both clients done in one cycle"); failures = failures + 1;
+            end
+            if (c0_done && c0_at < 0) begin c0_at = i; c0_got = c0_out; end
+            if (c1_done && c1_at < 0) begin c1_at = i; c1_got = c1_out; end
         end
 
         if (c0_at < 0 || c1_at < 0) begin
@@ -52,10 +56,10 @@ module tb_keccak_c2;
             $display("FAIL: client 0 not served first");
             failures = failures + 1;
         end
-        if (c0_out !== kat_zero[0]) begin
+        if (c0_got !== kat_zero[0]) begin
             $display("FAIL: c0 output mismatch"); failures = failures + 1;
         end
-        if (c1_out !== kat_count[1]) begin
+        if (c1_got !== kat_count[1]) begin
             $display("FAIL: c1 output mismatch"); failures = failures + 1;
         end
         if (failures == 0) $display("PASS: both clients permuted correctly, c0 first");
