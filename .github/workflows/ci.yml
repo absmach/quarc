@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  OSS_CAD_DATE: "2026-12-24"
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -17,10 +20,42 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y verilator
       - run: make lint
 
-  test:
+  test-verilator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - run: make -j$(nproc) test
+
+  test-icarus:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y iverilog
-      - run: make -j$(nproc) test
+      - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
+      - run: make check-cape-sync
+      - run: make -j$(nproc) test SIM=icarus
+
+  soc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: sudo apt-get update && sudo apt-get install -y verilator gcc-riscv64-unknown-elf
+      - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
+      - run: make -j$(nproc) test-soc CROSS=riscv64-unknown-elf-
+
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OSS CAD Suite
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_DATE}/oss-cad-suite-linux-x64-${OSS_CAD_DATE//-/}.tgz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_PATH"
+      - run: make formal

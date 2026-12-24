@@ -145,7 +145,7 @@ boards/beaglev-fire/gateware/
     └── HDL/
         ├── CAPE.v                        # cape top: APB slave only
         ├── apb_quarc.v                   # APB3 <-> crypto bus bridge
-        ├── sha3.v ntt.v keccak.v keccak_engine.v ntt_zetas.vh
+        ├── sha3.v ntt.v keccak.v keccak_engine.v   (written by `make cape-rtl`)
 ```
 
 The layout follows the gateware repo's current `main`, which (since the

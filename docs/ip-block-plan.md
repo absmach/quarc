@@ -83,7 +83,7 @@ placement, clock tree or timing constraint. kGE = area / 3.7536 um2 (NAND2).
 | Keccak engine, now            | 151,421    | 40  | Copies removed                           |
 | SHA-3 wrapper                 | 92,783     | 25  | Plus 6 kbit buffers at default size      |
 | DRBG                          | 78,889     | 21  | Plus 832-bit output buffer               |
-| NTT                           | not measured | - | Synthesis did not finish in 10 minutes   |
+| NTT                           | 28,635     | 8   | Plus 2x 256x12 SRAM and a 128x12 ROM     |
 
 Next savings: SHA-3 and DRBG each hold their own 1600-bit sponge state as well.
 
@@ -100,7 +100,21 @@ Next savings: SHA-3 and DRBG each hold their own 1600-bit sponge state as well.
 | 7 | Full RTL-to-GDS on IHP SG13G2 or SKY130                       | Clean DRC/LVS, timing met, gate-level simulation passes KATs          |
 | 8 | Test chip on an open shuttle                                  | KATs pass on silicon                                                  |
 
-Milestone 1 also addresses the open basemul timing failure.
+Milestone 1 status: RTL done, on-board check open.
+
+| NTT on ECP5 (yosys, nextpnr)     | Old Verilog           | SystemVerilog   |
+| -------------------------------- | --------------------- | --------------- |
+| LUT4 / 18x18 multipliers         | 2,318 / 22            | 970 / 4         |
+| Memory                           | distributed, async read | 2 block RAMs  |
+| Cycles forward / inverse / basemul | 3,587 / 4,355 / 900 | 938 / 938 / 647 |
+| Fmax                             | 16.5 MHz              | 65.6 MHz        |
+
+## Toolchain rule
+
+Every module must work with the open-source flow. SystemVerilog is read directly
+by Verilator, and through `sv2v` by Icarus, Yosys, nextpnr and SymbiYosys. CI
+runs lint, both simulators, firmware on the simulated SoC, and the proofs.
+Style: lowRISC, without interfaces (Icarus rejects them).
 
 ## Open questions
 

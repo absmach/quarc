@@ -37,11 +37,19 @@ git submodule update --init --recursive
 # host self-test, no hardware needed
 cd tools/host_test && make run    # expect: HOST KAT: PASS
 
-# unit tests and lint: iverilog, verilator, python3, C compiler
+# unit tests and lint: verilator, python3, C++ compiler
 make -j4 test
 make lint
 
-# full SoC simulation and synthesis (needs sv2v, RISC-V GCC, yosys)
+# same tests on Icarus; needs iverilog and sv2v
+scripts/get_sv2v.sh ~/.local/bin
+make -j4 test SIM=icarus
+
+# firmware on the simulated SoC; needs sv2v and a RISC-V GCC
+make test-soc CROSS=riscv64-unknown-elf-
+
+# formal proofs (sby, yices), full SoC simulation, synthesis (yosys)
+make formal
 make sim      # full SoC simulation
 make synth    # synthesis + LUT report
 ```
