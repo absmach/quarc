@@ -77,7 +77,7 @@ as supported. Anything else loses the verification behind it.
 | maxperf-pmp-bmbalanced    | 12,898 | 25.4 MHz | 105 ms                         |
 
 **Clock:** the FPGA only proves correctness, so it runs everything on one
-20 MHz clock, made from the board's 25 MHz by a PLL (`rtl/clock_gen.sv`). `make
+15 MHz clock, made from the board's 25 MHz by a PLL (`rtl/clock_gen.sv`). `make
 pnr` fails if the design is slower than that. The chip target is 50 MHz or more on one clock.
 
 ## Licensing
@@ -164,8 +164,14 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    linear, so the engine processes two random shares mod q one after the other.
    A wipe command (256 cycles) clears its memory and data registers in between.
    `make leakage-ntt` passes the same kind of first-order test, with the same
-   limits. The firmware wipes the engine after each use but does not split its
-   secrets yet, so key operations as a whole are still unmasked. Open: masking
-   the firmware (sampling, compression, comparison).
+   limits.
+   The firmware keeps the key, the message, the noise and the outcome of the
+   ciphertext check in two shares from start to finish (`fw/masked.h`). One
+   gadget, a masked range check, does both message decoding and ciphertext
+   comparison. `make test-leakage-fw` runs each step that handles both shares on
+   the simulated SoC and tests the CPU's registers, operand paths, data bus and
+   RAM; it found leaks the compiler had added, now fixed. Still open: glitches,
+   second-order attacks, measurements on a board, and the plain copies between
+   the tested steps.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

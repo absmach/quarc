@@ -296,6 +296,16 @@ static void ntt_go(void) {
 // ---------------------------------------------------------------------------
 // MMIO
 // ---------------------------------------------------------------------------
+static u32 sha3_share1, sha3_mask;
+
+static u32 emu_random(void) { // xorshift32, stands in for the mask generator
+  static u32 x = 0x12345678;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  return x;
+}
+
 void host_put32(u32 addr, u32 val) {
   if (addr >= SHA3_BASE && addr < NTT_BASE) {
     switch (addr & 0xFF) {
@@ -321,8 +331,13 @@ void host_put32(u32 addr, u32 val) {
     case 0x08:
       sha3.mode = val & 3;
       break;
+    case 0x20: // SHARE1_IN
+      sha3_share1 = val;
+      break;
     case 0x0C: { // DATA_IN (LSB-first words)
       int k;
+      val ^= sha3_share1;
+      sha3_share1 = 0;
       for (k = 0; k < 4 && sha3.nmsg < sha3.len; k++)
         sha3.msg[sha3.nmsg++] = (u8)(val >> (8 * k));
       break;
@@ -376,7 +391,13 @@ u32 host_get32(u32 addr) {
     case 0x04: // STATUS
       return 1u | (sha3.absorb_done ? 0x02u : 0u) |
              (sha3.squeeze_done ? 0x04u : 0u);
-    case 0x10: { // DATA_OUT (LSB-first words)
+    case 0x30: // RANDOM
+      return emu_random();
+    case 0x24: // SHARE0_OUT, does not advance
+      sha3_mask = emu_random();
+      /* fall through */
+    case 0x28:
+    case 0x10: { // SHARE1_OUT, DATA_OUT (LSB-first words)
       u32 w = 0;
       int k;
       for (k = 0; k < 4; k++) {
@@ -384,7 +405,11 @@ u32 host_get32(u32 addr) {
         w |= b << (8 * k);
         sha3.outpos++;
       }
-      return w;
+      if ((addr & 0xFF) == 0x24) {
+        sha3.outpos -= 4;
+        return w ^ sha3_mask;
+      }
+      return (addr & 0xFF) == 0x28 ? sha3_mask : w;
     }
     default:
       return 0;

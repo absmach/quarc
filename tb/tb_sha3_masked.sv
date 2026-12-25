@@ -61,7 +61,15 @@ module tb_sha3_masked;
         if (v[4:0] !== 5'b01001) begin errors = errors + 1; $display("FAIL: unseeded status %h", v); end
         xfer(0, 8'h10, 0, v);
         if (v !== 0) errors = errors + 1;
+        xfer(0, 8'h30, 0, v);                       // no random words either
+        if (v !== 0) begin errors = errors + 1; $display("FAIL: unseeded RANDOM %h", v); end
         for (i = 0; i < 5; i = i + 1) wr(8'h2C, $random);
+        xfer(0, 8'h30, 0, v);
+        for (i = 0; i < 64; i = i + 1) begin
+            v1 = v;
+            xfer(0, 8'h30, 0, v);
+            if (v === v1 || ^v === 1'bx) begin errors = errors + 1; $display("FAIL: RANDOM repeats %h", v); end
+        end
 
         p = 0;
         while (vec[p] !== 32'hffffffff && vec[p] !== 32'hxxxxxxxx) begin
@@ -77,6 +85,7 @@ module tb_sha3_masked;
 `endif
             // Abandoned messages must not disturb the next one
             if (cases % 8 == 3) begin wr(8'h08, 1); wr(8'h14, 100); wr(8'h20, $random); wr(8'h0C, $random); end
+            if (cases % 4 == 1) xfer(0, 8'h30, 0, v);   // between messages, too
             if (cases % 8 == 5) begin wr(8'h14, 0); wr(8'h20, $random); wr(8'h00, 4); end
             wr(8'h08, mode);
             wr(8'h14, len);

@@ -59,3 +59,7 @@ kat/
 *.key
 fw/root_sk.*
 fw/device_sk.*
+
+# Host test programs
+tools/host_test/test_masked
+tools/host_test/compress_range.inc

@@ -18,7 +18,7 @@
 `timescale 1ns/1ps
 
 module timer #(
-    parameter int CLK_FREQ        = 20_000_000,
+    parameter int CLK_FREQ        = 15_000_000,
     parameter int WDT_DEFAULT     = CLK_FREQ / 10  // 100 ms
 ) (
     input  wire         clk,

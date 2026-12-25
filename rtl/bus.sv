@@ -26,7 +26,7 @@
 
 module quarc_bus #(
     parameter BOOT_ROM_FILE = "fw/boot.hex",
-    parameter int CLK_FREQ  = 20_000_000
+    parameter int CLK_FREQ  = 15_000_000
 ) (
     input  wire         clk,
     input  wire         rst_n,

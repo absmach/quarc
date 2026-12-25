@@ -6,13 +6,13 @@
 //   0x04  STATUS    RO  [0]=tx_busy [1]=rx_ready [2]=rx_overflow
 //   0x08  RX_DATA   RO  read received byte (clears rx_ready)
 //   0x0C  BAUD_DIV  WO  baud rate divisor (clk_freq / baud_rate)
-//                       default: CLK_FREQ / BAUD_RATE (173 at 20 MHz)
+//                       default: CLK_FREQ / BAUD_RATE (130 at 15 MHz)
 
 `default_nettype none
 `timescale 1ns/1ps
 
 module uart #(
-    parameter int CLK_FREQ  = 20_000_000,
+    parameter int CLK_FREQ  = 15_000_000,
     parameter int BAUD_RATE = 115_200
 ) (
     input  wire         clk,

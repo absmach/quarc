@@ -14,6 +14,8 @@
 //   0x20 SHARE1_IN  WO  share 1 of the next DATA_IN word (default 0, one use)
 //   0x24 SHARE0_OUT RO  share 0 of the next output word, does not advance
 //   0x28 SHARE1_OUT RO  share 1 of the next output word, advances
+//   0x30 RANDOM     RO  32 fresh bits from the mask generator, for masking in
+//                       firmware; never the bits used inside the core
 //   0x2C SEED       WO  five words seed the mask generator; stops any message
 //
 // There are no message or output buffers. bus_gnt stays low while the core is
@@ -60,7 +62,9 @@ module sha3_masked (
 
     // ── Bus ──────────────────────────────────────────────────────────────────
     logic rd_stat, rd_out, rd_s0, rd_s1, wr_in, acc, out_acc;
-    logic rnd_valid, warming;
+    logic rnd_valid, warming, rd_rnd;
+    logic [63:0] rnd;
+    assign rd_rnd  = !bus_we && (bus_addr == 8'h30);
     assign rd_stat = !bus_we && (bus_addr == 8'h04);
     assign rd_out  = !bus_we && (bus_addr == 8'h10);
     assign rd_s0   = !bus_we && (bus_addr == 8'h24);
@@ -91,7 +95,8 @@ module sha3_masked (
             q1     <= '0;
         end else begin
             stat_q <= bus_req && rd_stat;
-            q0     <= (out_acc && (rd_out || rd_s0)) ? sr0 : 32'h0;
+            q0     <= (acc && rd_rnd)                ? (rnd_valid ? rnd[31:0] : 32'h0) :
+                      (out_acc && (rd_out || rd_s0)) ? sr0 : 32'h0;
             q1     <= (out_acc && (rd_out || rd_s1)) ? sr1 : 32'h0;
         end
     end
@@ -104,7 +109,6 @@ module sha3_masked (
     logic        s_we, take, partial;
     logic [5:0]  s_addr;
     logic [31:0] keep, padw, d0, d1;
-    logic [63:0] rnd;
 
     assign take    = (st == ABSORB) && acc && wr_in;
     assign partial = (left < 16'd4);
@@ -236,7 +240,7 @@ module sha3_masked (
         .clk(clk), .rst_n(rst_n),
         .seed_we(acc && bus_we && (bus_addr == 8'h2C)), .seed(bus_wdata),
         .warming(warming), .valid(rnd_valid),
-        .ready(core_ready || s_we), .rnd(rnd)
+        .ready(core_ready || s_we || (acc && rd_rnd)), .rnd(rnd)
     );
 
     keccak_masked u_core (

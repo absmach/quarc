@@ -61,7 +61,7 @@ STEP1_SRCS := $(IBEX_V) $(SYS_SV) $(KMASK_V) $(NTT_V)
 
 FW_HEX     := fw/boot.hex
 
-.PHONY: all sim synth synth-step1 pnr bitstream prog formal clean fw \
+.PHONY: test-leakage-fw all sim synth synth-step1 pnr bitstream prog formal clean fw \
         test test-host test-soc test-leakage leakage $(LEAK_TESTS) lint check-cape-sync cape-rtl
 
 all: bitstream
@@ -174,11 +174,28 @@ sp80022: drbg-collect
 # ---------------------------------------------------------------------------
 SOC_TESTS := sha3 ntt ram pmp mlkem-sw
 SOC_CHECKS := test-boot-soc $(addprefix test-,$(addsuffix -soc,$(SOC_TESTS)))
-test-soc: $(SOC_CHECKS)
+test-soc: $(SOC_CHECKS) test-leakage-fw
 	@echo "ALL SOC TESTS PASSED"
 # Each check runs a sub-make, so shared generated files are built here first.
 $(SOC_CHECKS): test-%-soc: $(SOC_SIM) | build
 	@scripts/check_sim.sh $*-soc $(MAKE) --no-print-directory $(if $(filter boot,$*),sim,sim-$*-soc)
+
+# First-order leakage of the masked firmware steps, seen from the CPU's registers
+# and buses. STEP:RUNS, see fw/boot_leak.c; the last one is a control.
+LEAK_FW_RUNS := 0:1000 1:600 2:1000 3:1000 4:500 5:1000 6:150 1:300:unshared
+LEAK_FW      := build/vl/leakage-fw/leak
+$(LEAK_FW): $(SOC_SIM) tb/leak_soc.cpp tb/leak.vlt | build
+	@mkdir -p $(@D)
+	verilator --cc --exe --build -j 4 -O3 -CFLAGS -O2 -DQUARC_SIM -Irtl --no-timing \
+		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -GBOOT_ROM_FILE='"fw/boot_leak.hex"' \
+		--top-module quarc_top -Mdir $(@D) -o leak tb/leak.vlt $(SOC_SIM) $(abspath tb/leak_soc.cpp) > $(@D)/build.log 2>&1 \
+		|| { tail -20 $(@D)/build.log; exit 1; }
+	touch $@
+
+LEAK_FW_TESTS := $(addprefix test-leakage-fw-,$(subst :,-,$(LEAK_FW_RUNS)))
+test-leakage-fw: $(LEAK_FW_TESTS)
+$(LEAK_FW_TESTS): test-leakage-fw-%: $(LEAK_FW) fw/boot_leak.hex
+	@scripts/check_sim.sh leakage-fw-$* $(LEAK_FW) $(subst -, ,$*)
 
 sim-mlkem-sw-soc: SIM_OPT = -O2
 $(addprefix sim-,$(addsuffix -soc,$(SOC_TESTS))): sim-%-soc: $(SOC_SIM) fw/boot_$$(subst -,_,$$*).hex
@@ -192,12 +209,13 @@ synth-step1: $(STEP1_SRCS)
 	yosys -p "read_verilog -I rtl $(filter %.v,$(STEP1_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(STEP1_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth_step1.log
 
-# Fails, and leaves no usable bitstream, if the design misses the 20 MHz clock.
+# Fails, and leaves no usable bitstream, if the design misses the 15 MHz clock.
 pnr: synth
 	rm -f build/quarc.config
 	nextpnr-ecp5 --85k --package CABGA381 --json build/quarc.json \
 	             --lpf boards/ulx3s.lpf --textcfg build/quarc.config \
-	             --freq 20 --ignore-loops > build/pnr.log 2>&1 || { tail -5 build/pnr.log; exit 1; }
+	             --freq 15 --ignore-loops --router router2 > build/pnr.log 2>&1 \
+	|| { rm -f build/quarc.config; grep ERROR build/pnr.log; exit 1; }
 	@grep -E "Max frequency|critical path" build/pnr.log
 
 bitstream: pnr

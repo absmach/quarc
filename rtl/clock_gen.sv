@@ -1,8 +1,9 @@
-// clock_gen.sv - system clock for the ULX3S (ECP5): 25 MHz in, 20 MHz out
+// clock_gen.sv - system clock for the ULX3S (ECP5): 25 MHz in, 15 MHz out
 //
-// The SoC meets about 20.9 MHz on this FPGA, so it cannot use the board clock
-// directly. In simulation the input is passed through and the testbenches drive
-// 20 MHz themselves. Replace this module for a chip.
+// The SoC reaches 19 to 21 MHz on this FPGA, depending on placement. 15 MHz
+// leaves a margin, so that small changes do not break timing. In simulation the
+// input is passed through and the testbenches drive 15 MHz themselves. Replace
+// this module for a chip.
 
 `default_nettype none
 `timescale 1ns/1ps
@@ -17,9 +18,9 @@ module clock_gen (
     assign clk    = clk_in;
     assign locked = 1'b1;
 `else
-    // Settings from ecppll -i 25 -o 20 (VCO at 600 MHz)
+    // Settings from ecppll -i 25 -o 15 (VCO at 600 MHz)
     (* FREQUENCY_PIN_CLKI="25" *)
-    (* FREQUENCY_PIN_CLKOP="20" *)
+    (* FREQUENCY_PIN_CLKOP="15" *)
     (* ICP_CURRENT="12" *) (* LPF_RESISTOR="8" *)
     (* MFG_ENABLE_FILTEROPAMP="1" *) (* MFG_GMCREF_SEL="2" *)
     EHXPLLL #(
@@ -33,11 +34,11 @@ module clock_gen (
         .OUTDIVIDER_MUXD("DIVD"),
         .CLKI_DIV(5),
         .CLKOP_ENABLE("ENABLED"),
-        .CLKOP_DIV(30),
-        .CLKOP_CPHASE(15),
+        .CLKOP_DIV(40),
+        .CLKOP_CPHASE(19),
         .CLKOP_FPHASE(0),
         .FEEDBK_PATH("CLKOP"),
-        .CLKFB_DIV(4)
+        .CLKFB_DIV(3)
     ) u_pll (
         .RST(1'b0), .STDBY(1'b0),
         .CLKI(clk_in), .CLKOP(clk), .CLKFB(clk), .CLKINTFB(),

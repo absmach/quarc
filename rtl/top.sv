@@ -21,7 +21,7 @@ module quarc_top #(
 );
 
     // Clock and reset
-    localparam int CLK_FREQ = 20_000_000;   // what clock_gen delivers
+    localparam int CLK_FREQ = 15_000_000;   // what clock_gen delivers
     logic clk, locked;
     clock_gen u_clock (.clk_in(clk_25mhz), .clk(clk), .locked(locked));
 

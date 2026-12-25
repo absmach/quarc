@@ -11,13 +11,21 @@ CPPFLAGS = -DHOST_TEST -I../../fw
 
 HOST_SRCS = host_emu.c ../../fw/mlkem_sw.c
 
-mlkem_kek: $(HOST_SRCS)
+mlkem_kek: $(HOST_SRCS) ../../fw/masked.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(HOST_SRCS)
 
-run: mlkem_kek
+# The gadget test takes compress_range() straight from the firmware source
+compress_range.inc: ../../fw/mlkem_sw.c
+	sed -n '/^static void compress_range/,/^}/p' $< > $@
+
+test_masked: test_masked.c compress_range.inc ../../fw/masked.h
+	$(CC) $(CFLAGS) -o $@ test_masked.c
+
+run: mlkem_kek test_masked
+	./test_masked
 	./mlkem_kek
 
 clean:
-	rm -f mlkem_kek
+	rm -f mlkem_kek test_masked compress_range.inc
 
 .PHONY: run clean
