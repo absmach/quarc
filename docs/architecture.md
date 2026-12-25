@@ -98,7 +98,7 @@ anti-rollback and the host channel remain integration work.
 | Board        | FPGA                                   | Flow                           | Partition                                                                             | Status                                                                                                                                                                                    |
 | ------------ | -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | BeagleV-Fire | Microchip PolarFire MPFS025T (23k LEs) | Microchip Libero (PDC pins)    | Step 1: crypto in C (`mlkem_sw.c` over sha3+ntt MMIO); no hw ML-KEM/ML-DSA controller | Cape gateware built + flashed; SHA-3 + fwd/inv NTT verified on silicon; **NTT basemul timing closure open** (see [`guides/gateware-build-flash.md`](guides/gateware-build-flash.md) §6.4) |
-| ULX3S        | Lattice ECP5-85K (84k LUTs)            | yosys + nextpnr-ecp5 + ecppack | Ibex, PMP, private ML-KEM engine and key slots | 25 MHz timing met at 26.95 MHz after routing. Board test pending.                                                                                                                                              |
+| ULX3S        | Lattice ECP5-85K (84k LUTs)            | yosys + nextpnr-ecp5 + ecppack | Ibex, PMP, private ML-KEM engine and key slots | The Manufacturing build with retained policy and ROM verification met 25 MHz at 26.02 MHz after routing. Board test pending.                                                                                                                                              |
 
 For the BeagleV-Fire (Step 1), the SE runs in the PolarFire fabric and is driven
 by the SoC's own RISC-V cores (Linux) over an AXI/SPI bridge, replacing the
@@ -121,12 +121,13 @@ fetches to ROM and rejects unmapped pages inside the two MMIO windows.
 0x0001_8000  16 KiB   Data RAM       RW-  PMP 2
 0x0002_0000   4 KiB   Reserved keys  ---  PMP 3, no bus mapping
 0x1000_0000   4 KiB   Crypto         RW-  PMP 4
-    0x1000_0000 SHA-3, 0x1000_0400 KUE, 0x1000_0500 TRNG, 0x1000_0800 NTT
+    0x1000_0000 SHA-3, 0x1000_0400 KUE, 0x1000_0500 TRNG,
+    0x1000_0600 lifecycle status (read only), 0x1000_0700 boot, 0x1000_0800 NTT
 0x2000_0000   4 KiB   Peripherals    RW-  PMP 5
     0x2000_0100 UART, 0x2000_0200 timer/watchdog
 ```
 
-Each listed MMIO device occupies 256 bytes. The KUE page carries the hardware ML-KEM commands. SPI, lifecycle and rollback have no CPU mapping in this build.
+Each listed MMIO device occupies 256 bytes. The KUE page carries the hardware ML-KEM commands. The [boot page](boot.md) exposes the version floor, measured version and one-shot confirmation. SPI has no CPU mapping.
 
 ---
 
@@ -157,19 +158,21 @@ The planned interface requires a Noise IK session except for `CHANNEL_INIT` and 
 
 ```
 MANUFACTURING ──→ PROVISIONED ──→ LOCKED
-      │                               │
-      └───────────────────────────→ RMA
+                         │            │
+                         └──→ RMA ←───┘
 ```
 
-State transitions are enforced in RTL — one-way, irreversible, not firmware-writable.
+The [lifecycle controller](key-slots.md#lifecycle) gates key commands and
+requests private erasure on RMA. The board has no trusted provisioning
+controller yet. The rollback block gates execution after [ROM verification](boot.md). Both retain state across warm resets only.
 
 ---
 
-## Security Properties
+## Target security properties
 
 | Property                                 | Mechanism                                                                    |
 | ---------------------------------------- | ---------------------------------------------------------------------------- |
-| Key material never leaves trust boundary | KUE DMA-only; PMP Region 3 blocks firmware; bus decoder proof pending    |
+| Key material never leaves trust boundary | KUE DMA-only; PMP Region 3 blocks firmware; bus decoder proof passes    |
 | Firmware cannot read key bytes           | Hardware key usage policy (KUE RTL), not firmware convention                 |
 | Boot integrity                           | ML-DSA signature verified by Boot ROM before any firmware executes           |
 | Anti-rollback                            | Monotonic counter in Boot ROM address space; firmware cannot write           |
@@ -316,8 +319,8 @@ quarc/
 │   ├── drbg.v             # SHAKE-256 DRBG
 │   ├── kue.v              # Key Usage Enforcer
 │   ├── keystore.v         # Key store controller (BRAM-backed, DMA-only)
-│   ├── lifecycle.v        # Device lifecycle state machine
-│   ├── rollback.v         # Monotonic anti-rollback counter
+│   ├── lifecycle.sv        # Device lifecycle state machine
+│   ├── rollback.sv         # Monotonic anti-rollback counter
 │   ├── spi_slave.v        # SPI slave interface
 │   ├── uart.sv             # UART debug (disabled in production bitstream)
 │   └── timer.sv            # RISC-V mtime/mtimecmp + 100ms watchdog

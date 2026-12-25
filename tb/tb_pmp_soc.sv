@@ -60,5 +60,5 @@ module tb_pmp_soc;
             line = {line[63:0], b};
         end
     end
-    initial begin #20_000_000; $display("FAIL: no result from the firmware"); $finish; end
+    initial begin #50_000_000; $display("FAIL: no result from the firmware"); $finish; end
 endmodule

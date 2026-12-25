@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+prove: depth 9
+cover: depth 16
+
+[engines]
+prove: smtbmc yices
+cover: smtbmc yices
+
+[script]
+read_verilog -formal -sv policy_store.sv policy_store_proof.sv
+prep -top policy_store_proof
+
+[files]
+rtl/policy_store.sv
+formal/policy_store_proof.sv

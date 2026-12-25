@@ -13,9 +13,11 @@ the guides when you have a board in front of you.
 
 ## Current status
 
-The Ibex SoC uses the [private SystemVerilog ML-KEM engine](key-slots.md).
-The [ULX3S build](key-slots.md#synthesis-and-verification) met the 25 MHz
-constraint at 26.95 MHz after routing. Physical tests are pending.
+See the [secure element roadmap](roadmap.md) for milestones and acceptance checks.
+
+The Ibex SoC [verifies its fixed ROM](boot.md) and uses the [private SystemVerilog ML-KEM engine](key-slots.md).
+The [ULX3S build](key-slots.md#synthesis-and-verification) with lifecycle
+enforcement, retained policy and ROM verification met the 25 MHz constraint at 26.02 MHz after routing. Physical tests are pending.
 The [IP block plan](ip-block-plan.md) describes the chip target. The board
 results below refer to earlier builds and do not establish timing or security
 of the integrated private engine.
@@ -35,7 +37,7 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 | 3 — NTT             | Shared NTT/iNTT engine                 | NTT(iNTT(p))==p + zeroization formal    | 🟡 rewritten in SystemVerilog: 970 LUTs, 65.6 MHz on ECP5, 48 random/corner cases plus KATs pass; **needs a new BeagleV-Fire build** to confirm the basemul fix ([Guide 2 §6.4](guides/gateware-build-flash.md)); formal pending |
 | 4 — ML-KEM          | ML-KEM-768 + KUE integration           | 100% FIPS 203 KAT + KUE rejection tests | 🟡 Private keygen, encapsulation, decapsulation and implicit rejection tested in RTL. Ibex loopback passed. Full ACVP coverage pending. |
 | 5 — ML-DSA          | ML-DSA-65 + hardware rejection sampler | 100% FIPS 204 KAT + timing at 50 MHz    | ⚪ not started                                                                                                                                                 |
-| 6 — Security Policy | KUE, PMP, lifecycle, rollback formal   | All 6 SymbiYosys proofs pass            | 🟡 KUE policy proof and PMP simulation pass. Lifecycle and rollback remain open. |
+| 6 — Security Policy | KUE, PMP, lifecycle, rollback formal   | All ten proof targets pass            | 🟡 Lifecycle gates KEM commands. Decoder, KUE, lifecycle and rollback proofs pass. Fixed ROM boot checks pass. [Storage recovery](policy-store.md) gates boot and key access. Protected NVM and the PMP proof remain open. |
 | 7 — SPI + Channel   | Noise IK, AES-GCM, all 14 commands     | Encrypted session end-to-end            | ⚪ not started                                                                                                                                                 |
 | 8 — Integration     | Secure boot, 24h soak, OTA demo        | All PRD v1.1 Section 9.5 criteria       | ⚪ not started                                                                                                                                                 |
 

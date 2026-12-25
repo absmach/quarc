@@ -6,6 +6,8 @@
 
 module quarc_top #(
     parameter BOOT_ROM_FILE = "fw/boot.hex",
+    parameter BOOT_PIN_FILE = {BOOT_ROM_FILE, ".pin"},
+    parameter logic [31:0] MIN_VERSION = 1,
     // Ibex register file: 0 = flip-flops (chip), 1 = distributed RAM (FPGA)
     parameter int IBEX_REGFILE = 0
 ) (
@@ -27,20 +29,38 @@ module quarc_top #(
     logic [1:0] locked_q = 2'b00;
     always_ff @(posedge clk) locked_q <= {locked_q[0], locked};
 
-    // Power-on reset: hold rst_n low for 32 cycles once the clock is stable.
+    // Power-on reset: hold por_n low for 32 cycles once the clock is stable.
     logic [4:0] por_cnt = 5'd0;
-    logic       rst_n   = 1'b0;
+    logic       por_n   = 1'b0;
     always_ff @(posedge clk) begin
         if (!locked_q[1]) begin
             por_cnt <= 5'd0;
-            rst_n   <= 1'b0;
+            por_n   <= 1'b0;
         end else if (por_cnt != 5'd31) begin
             por_cnt <= por_cnt + 5'd1;
-            rst_n   <= 1'b0;
+            por_n   <= 1'b0;
         end else begin
-            rst_n   <= 1'b1;
+            por_n   <= 1'b1;
         end
     end
+
+    // The configuration is the trust boundary for this fixed ROM. The
+    // pin and minimum version are independent of CPU-visible memory.
+    logic [31:0] pin_words [0:8];
+`ifndef FORMAL
+    initial $readmemh(BOOT_PIN_FILE, pin_words);
+`endif
+    wire [255:0] digest_pin;
+    for (genvar i=0; i<8; i++) assign digest_pin[i*32+:32] = pin_words[i+1];
+    wire rst_n, clear_bus, boot_failed, boot_allowed, rejected, confirmed;
+    wire boot_req, boot_we, verdict, verified, boot_confirm, bus_gnt;
+    wire [31:0] boot_addr, boot_wdata, version_floor;
+    wire [2:0] bus_led;
+    wire store_ready, store_done, store_fault, store_denied, lc_advance;
+    wire [1:0] policy_state;
+    wire [31:0] stored_floor;
+    wire policy_error = store_fault || store_denied;
+    assign led = {bus_led[2] | boot_failed | policy_error, bus_led[1:0]};
 
     // Ibex instruction bus
     logic        instr_req;
@@ -154,24 +174,98 @@ module quarc_top #(
         end
     end
 
+    // Reserved for a trusted provisioning controller. No board pin or
+    // software register may assert these grants. The SoC bench drives them.
+    wire lc_transition = 1'b0;
+    wire lc_authorized = 1'b0;
+    wire lc_root_valid = 1'b0;
+    wire [1:0] lc_target = 2'b00;
+
+    // FPGA storage model. These registers have configuration initializers
+    // and no warm reset. A silicon implementation needs protected NVM.
+    localparam logic [33:0] Factory = {2'b0,MIN_VERSION};
+    (* keep *) logic [67:0] bank0 = {~Factory,Factory}, bank1 = 0;
+    (* keep *) logic [1:0] selector = 2'b10;
+    wire [1:0] bank_we, selector_data;
+    wire [67:0] bank_data;
+    wire selector_we;
+    always_ff @(posedge clk) begin
+        if (bank_we[0]) bank0 <= bank_data;
+        if (bank_we[1]) bank1 <= bank_data;
+        if (selector_we) selector <= selector_data;
+    end
+
+    logic recovered, confirming;
+    logic [31:0] measured_version;
+    wire system_n = por_n && recovered && !policy_error;
+    wire finish_confirm = confirming && store_ready && store_done;
+    wire policy_ready = store_ready && !confirming;
+    always_ff @(posedge clk) begin
+        if (!por_n || policy_error) recovered <= 0;
+        else if (store_ready && !recovered) begin
+`ifdef POLICY_PROOF
+            measured_version <= $anyseq;
+`else
+            measured_version <= pin_words[0];
+`endif
+            recovered <= 1;
+        end
+        if (!system_n || finish_confirm) confirming <= 0;
+        else if (boot_confirm) confirming <= 1;
+    end
+    policy_store #(.MinimumVersion(MIN_VERSION)) u_store (
+        .clk(clk), .rst_n(por_n),
+        .advance(lc_advance), .target(lc_target),
+        .confirm(boot_confirm), .verified_version(measured_version),
+        .ready(store_ready), .fault(store_fault), .done(store_done),
+        .denied(store_denied), .state(policy_state), .version_floor(stored_floor),
+        .bank0(bank0), .bank1(bank1), .selector(selector),
+        .bank_we(bank_we), .bank_data(bank_data),
+        .selector_we(selector_we), .selector_data(selector_data)
+    );
+    assign version_floor = stored_floor;
+    boot_guard u_guard (
+        .clk(clk), .rst_n(system_n), .version(measured_version), .expected(digest_pin),
+        .req(boot_req), .we(boot_we), .addr(boot_addr), .wdata(boot_wdata),
+        .gnt(bus_gnt), .rvalid(data_rvalid), .err(data_err), .rdata(data_rdata),
+        .verdict(verdict), .verified(verified), .boot_allowed(boot_allowed),
+        .rejected(rejected), .clear_bus(clear_bus), .run(rst_n), .failed(boot_failed)
+    );
+    rollback #(.MinimumVersion(MIN_VERSION)) u_rollback (
+        .clk(clk), .rst_n(system_n), .verdict(verdict),
+        .image_verified(verified && store_ready && measured_version >= stored_floor),
+        .image_version(measured_version), .confirm(finish_confirm),
+        .boot_allowed(boot_allowed), .rejected(rejected), .confirmed(confirmed),
+        .counter(), .bus_req(1'b0), .bus_we(1'b0), .bus_addr(8'b0),
+        .bus_rdata(), .bus_ack(), .bus_err()
+    );
+    assign data_gnt = rst_n && bus_gnt;
+
     // System bus + peripherals
     quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ)) u_bus (
         .clk          (clk),
-        .rst_n        (rst_n),
+        .rst_n        (system_n && !clear_bus),
+        .version_floor(version_floor), .image_version(measured_version),
+        .boot_confirmed(confirmed), .boot_confirm(boot_confirm),
+        .policy_ready(policy_ready), .policy_done(store_done), .policy_state(policy_state),
+        .lc_advance(lc_advance),
+        .lc_transition(lc_transition), .lc_authorized(lc_authorized),
+        .lc_target(lc_target), .lc_root_valid(lc_root_valid),
+        .lc_done(), .lc_error(),
         // Ibex instruction port
-        .instr_req    (instr_req),
+        .instr_req    (rst_n && instr_req),
         .instr_addr   (instr_addr),
         .instr_gnt    (instr_gnt),
         .instr_rvalid (instr_rvalid),
         .instr_rdata  (instr_rdata),
         .instr_err    (instr_err),
         // Ibex data port
-        .data_req     (data_req),
-        .data_we      (data_we),
-        .data_be      (data_be),
-        .data_addr    (data_addr),
-        .data_wdata   (data_wdata),
-        .data_gnt     (data_gnt),
+        .data_req     (rst_n ? data_req : boot_req),
+        .data_we      (rst_n ? data_we : boot_we),
+        .data_be      (rst_n ? data_be : 4'hf),
+        .data_addr    (rst_n ? data_addr : boot_addr),
+        .data_wdata   (rst_n ? data_wdata : boot_wdata),
+        .data_gnt     (bus_gnt),
         .data_rvalid  (data_rvalid),
         .data_rdata   (data_rdata),
         .data_err     (data_err),
@@ -185,15 +279,44 @@ module quarc_top #(
         .spi_mosi     (spi_mosi),
         .spi_miso     (spi_miso),
         .spi_cs_n     (spi_cs_n),
-        .led          (led)
+        .led          (bus_led)
     );
 
-`ifdef FORMAL
+`ifdef POLICY_PROOF
+    // Abstract the digest result and bus requests. Use the real store,
+    // rollback FSM, selector and confirmation path across arbitrary resets.
+    logic started = 0;
+    wire [33:0] committed = selector[0] ? bank1[33:0] : bank0[33:0];
+    always @(posedge clk) begin
+        started <= 1;
+        if (!started) assume(!por_n);
+        if (verdict) assume(system_n && !boot_allowed && !rejected);
+        if (boot_confirm) assume(boot_allowed && !confirmed && policy_ready);
+        if (lc_advance) assume(confirmed && policy_ready);
+        if (!por_n || !recovered || policy_error)
+            assert(!boot_allowed && !confirmed);
+        if (boot_allowed) assert(measured_version >= committed[31:0]);
+        if (confirmed) assert(measured_version == committed[31:0]);
+        if (finish_confirm) assert(stored_floor == measured_version);
+        if (started) begin
+            assert(committed[31:0] >= $past(committed[31:0]));
+            assert(committed[33:32] >= $past(committed[33:32]));
+            if (confirmed && !$past(confirmed)) assert($past(finish_confirm));
+            if (boot_allowed && !$past(boot_allowed))
+                assert($past(verdict && verified && store_ready &&
+                             measured_version >= stored_floor));
+        end
+        cover(confirmed && committed[31:0] > MIN_VERSION);
+        cover(rejected && measured_version < committed[31:0] && committed[31:0] > MIN_VERSION);
+    end
+`elsif FORMAL
     // The request proof drives arbitrary CPU requests and bus grants.
     logic past_valid = 0;
     wire [68:0] payload = {data_we, data_be, data_addr, data_wdata};
     always_ff @(posedge clk) begin
         past_valid <= 1;
+        // The isolated request register starts under power-on reset.
+        if (!past_valid) assume(!rst_n);
         assume(!data_gnt || data_req);
         if (past_valid && $past(rst_n && cpu_req && !cpu_gnt)) begin
             assume(cpu_req);

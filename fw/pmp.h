@@ -66,6 +66,14 @@
     csrw    CSR_PMPCFG0 + 3, t0
     csrwi   CSR_MSECCFG, MSECCFG_LOCK
     PMP_VERIFY \bad
+    // Acknowledge only after all PMP readbacks pass. Hardware already
+    // captured the measured version. This write cannot choose another one.
+    li      t0, 0x10000700
+    li      t1, 0x51415243
+    sw      t1, 8(t0)
+    lw      t1, 8(t0)
+    addi    t1, t1, -1
+    bnez    t1, \bad
 .endm
 
 .macro PMP_VERIFY bad

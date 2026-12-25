@@ -15,6 +15,43 @@ This is a prototype policy. Compromised firmware could exhaust available slots
 or request operations. A production controller still needs to authenticate
 requesters and authorize each operation.
 
+## Lifecycle
+
+Ibex reads lifecycle status at `0x1000_0600`. Bits 1–0 encode Manufacturing
+(0), Provisioned (1), Locked (2) and RMA (3). Bit 2 reports a pending
+wipe and bit 3 reports an invalid state fault. Writes and unsupported
+offsets raise bus faults even though PMP permits the surrounding crypto page.
+
+| State | Generate | Encapsulate | Decapsulate |
+| --- | --- | --- | --- |
+| Manufacturing | Yes | No | No |
+| Provisioned | Yes | Yes | Yes |
+| Locked | No | Yes | Yes |
+| RMA or fault | No | No | No |
+
+The [policy store](policy-store.md) restores lifecycle before ROM measurement.
+KEM and session access require a confirmed boot and matching live and stored
+states. Publication suspends access until the new policy is active.
+
+The enforcer checks lifecycle permission on each command in addition to
+input lengths, slot flags, write-once policy and entropy health. Lifecycle
+denials set the ordinary rejection status. In RMA or fault the whole KEM
+page and CPU TRNG page return access faults. Session outputs are masked
+immediately. A private reset starts the existing slot and scratch scrub.
+The lifecycle controller waits for the enforcer to return to idle before
+reporting RMA wipe completion. This acknowledgement covers the private
+KEM path only. It does not erase CPU RAM or external storage.
+
+`quarc_bus` accepts transitions on private inputs. Entry to Provisioned
+requires authorization, a valid device root, an idle engine and at least
+one committed slot. The FPGA top holds those trusted grants inactive.
+The default board can generate volatile keys but cannot encapsulate,
+decapsulate or advance lifecycle. The testbench models the future
+provisioner. Never connect these inputs to CPU-writable registers.
+Warm reset preserves lifecycle and erases slots. A locked device with
+volatile slots therefore cannot recover usable keys after reset. FPGA
+reconfiguration clears lifecycle. Persistent storage remains necessary.
+
 ## CPU interface
 
 | Offset | Access | Meaning |
@@ -102,10 +139,11 @@ Reset cannot preserve keys, counters or locks across power cycles.
 
 ## Synthesis and verification
 
-The full Ibex SoC routed at **26.95 MHz** against the **25 MHz** ULX3S
-clock constraint. The ECP5-85K build used 36,705 logic LUT4s, 10,987
-flip-flops, 62 DP16KD blocks and 20 multipliers. Including carry and RAM
-logic, placement used 45,045 of 83,640 TRELLIS_COMB sites.
+The Manufacturing build with retained policy and ROM verification routed
+at **26.02 MHz** against the **25 MHz** ULX3S clock constraint. The ECP5-85K build used 37,657
+logic LUT4s, 11,156 flip-flops, 62 DP16KD blocks and 20 multipliers.
+Including carry and RAM logic, placement used 46,045 of 83,640 TRELLIS_COMB
+sites. These numbers exclude a future authenticated provisioning controller.
 
 The run used the default banner ROM (`fw/boot.hex`, Clang 23.1.7), Yosys
 0.72+34 and nextpnr-ecp5 0.11.1-218 with router1. The packing pipeline adds
@@ -123,8 +161,9 @@ covers the routed design. Board operation and physical leakage remain untested.
   `python3 scripts/gen_mlkem_kat.py --check` to cross-check the deterministic
   private vectors against a separate implementation.
 - `make test-mlkem-soc` runs the Ibex loopback with simulated ring noise.
-  The bench compares the private sessions and checks every CPU RAM write
-  against the public key or ciphertext.
+  The bench supplies trusted transitions, checks Manufacturing and Locked
+  denials, compares private sessions, verifies each public RAM write and
+  inspects all 4,352 words of both key banks after RMA.
 - `make test-kue` and `make formal-kue_policy` check slot policy and
   counter updates. The structural check covers private data paths within
   the enforcer. It does not prove the entire engine free of leakage.

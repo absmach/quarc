@@ -12,7 +12,7 @@ module kue #(
     input  logic [31:0] bus_wdata,
     output logic [31:0] bus_rdata,
     output logic bus_ack, irq_done, irq_error,
-    output wire idle, commit,
+    output wire idle, commit, slot_valid,
 
     // Trusted provisioning controller, independent of CPU writes.
     input  logic provision_ok, erase_ok,
@@ -71,6 +71,7 @@ module kue #(
     assign out0 = key_valid ? q0 : 0;
     assign out1 = key_valid ? q1 : 0;
     assign wipe_req = !rst_n || state == Clean || state == Boot || state == BootClean;
+    assign slot_valid = |valid;
     assign idle = state == Idle;
     assign commit = rst_n && state == Clean && engine_clean && !failed && !engine_abort;
     assign irq_done = irq_en[0] && done;

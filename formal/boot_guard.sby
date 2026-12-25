@@ -1,0 +1,13 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv boot_guard.sv
+prep -top boot_guard
+
+[files]
+rtl/boot_guard.sv

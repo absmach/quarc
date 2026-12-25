@@ -1,0 +1,27 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 12
+cover: mode cover
+cover: depth 20
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv -DPOLICY_PROOF top.sv rollback.sv policy_store.sv
+proc
+delete quarc_top/u_clock quarc_top/u_bus quarc_top/u_ibex quarc_top/u_guard
+delete -output quarc_top/o:*
+expose -input quarc_top/w:clk quarc_top/w:por_n quarc_top/w:verdict quarc_top/w:verified quarc_top/w:boot_confirm quarc_top/w:lc_advance quarc_top/w:lc_target
+opt_clean -purge
+prep -top quarc_top
+select -assert-any quarc_top/t:$check
+
+[files]
+rtl/top.sv
+rtl/rollback.sv
+rtl/policy_store.sv

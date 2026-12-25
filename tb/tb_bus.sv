@@ -21,6 +21,10 @@ module tb_bus;
 
     quarc_bus #(.BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
         .clk(clk), .rst_n(rst_n),
+        .version_floor(32'd3), .image_version(32'd5), .boot_confirmed(1'b0), .boot_confirm(),
+        .policy_ready(1'b1), .policy_done(1'b0), .policy_state(2'b0), .lc_advance(),
+        .lc_transition(1'b0), .lc_authorized(1'b0), .lc_root_valid(1'b0),
+        .lc_target(2'b0), .lc_done(), .lc_error(),
         .instr_req(instr_req), .instr_addr(pc), .instr_gnt(), .instr_rvalid(instr_valid),
         .instr_rdata(instr_data), .instr_err(instr_err),
         .data_req(req), .data_we(we), .data_be(be), .data_addr(addr), .data_wdata(wdata),
@@ -118,6 +122,18 @@ module tb_bus;
         denied(0, 32'h0002_0000);
         denied(1, 32'h0002_0FFC);
         denied(0, SHA + 32'h900);
+        denied(1, SHA + 32'h700);
+        denied(1, SHA + 32'h704);
+        denied(1, SHA + 32'h708);
+        denied(0, SHA + 32'h70c);
+        rd(SHA + 32'h700, v);
+        if (v !== 3) $fatal(1,"FAIL: version floor");
+        rd(SHA + 32'h704, v);
+        if (v !== 5) $fatal(1,"FAIL: measured version");
+        denied(1, SHA + 32'h600);
+        denied(0, SHA + 32'h604);
+        rd(SHA + 32'h600, v);
+        if (v !== 0 || err) $fatal(1,"FAIL: lifecycle status");
         denied(1, UART + 32'h10000);
         denied(0, SHA + 32'h10000);
         denied(0, 32'h2000_0000);

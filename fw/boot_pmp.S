@@ -152,6 +152,40 @@ user:
     lw      t1, 0x14(t0)
     bnez    t1, fail
 
+    // Q and R: PMP allows the crypto page. Hardware must still reject
+    // writes to lifecycle state and reads beyond its status register.
+    li      s0, 0x10000600
+    li      t1, 1
+    EXPECT CAUSE_STORE
+    sw      t1, 0(s0)
+    END_EXPECT
+    EXPECT CAUSE_LOAD
+    lw      t1, 4(s0)
+    END_EXPECT
+    lw      t1, 0(s0)
+    bnez    t1, fail
+    li      t0, 14
+    bne     s11, t0, fail
+
+    // S through U: neither version register is writable. Confirmation
+    // is one-shot and the already confirmed version must remain unchanged.
+    li      s0, 0x10000700
+    li      t1, 0x51415243
+    EXPECT CAUSE_STORE
+    sw      t1, 0(s0)
+    END_EXPECT
+    EXPECT CAUSE_STORE
+    sw      t1, 4(s0)
+    END_EXPECT
+    EXPECT CAUSE_STORE
+    sw      t1, 8(s0)
+    END_EXPECT
+    lw      t0, 0(s0)
+    lw      t1, 4(s0)
+    bne     t0, t1, fail
+    li      t0, 17
+    bne     s11, t0, fail
+
     la      a1, msg_ok
     jal     puts
     j       hang

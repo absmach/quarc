@@ -1,0 +1,13 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv rollback.sv
+prep -top rollback
+
+[files]
+rtl/rollback.sv

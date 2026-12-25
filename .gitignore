@@ -18,6 +18,7 @@ abc.history
 fw/*.elf
 fw/*.bin
 fw/*.hex
+fw/*.hex.pin
 fw/*.map
 fw/*.o
 fw/*.a

@@ -20,6 +20,19 @@ module quarc_bus #(
     input  wire         clk,
     input  wire         rst_n,
 
+    // A confirmed ROM can acknowledge startup, never supply a version.
+    input wire [31:0] version_floor, image_version,
+    input wire boot_confirmed,
+    output wire boot_confirm,
+
+    // Trusted provisioning interface, separate from the CPU data bus.
+    input wire policy_ready, policy_done,
+    input wire [1:0] policy_state,
+    output wire lc_advance,
+    input wire lc_transition, lc_authorized, lc_root_valid,
+    input wire [1:0] lc_target,
+    output wire lc_done, lc_error,
+
     // Ibex instruction port
     input  wire         instr_req,
     input  wire  [31:0] instr_addr,
@@ -59,12 +72,13 @@ module quarc_bus #(
     // depend on the address, which arrives late in the cycle from the CPU adder.
     // Devices are selected with data_gnt, not data_req: a request that is still
     // waiting must not reach them.
+    logic        lc_pending;
     logic        sha3_sel, sha3_gnt;
     logic         sha3_pend, sha3_we;
     logic  [7:0]  sha3_addr;
     logic  [31:0] sha3_wdata;
     assign instr_gnt = instr_req;
-    assign data_gnt  = data_req && !sha3_pend;
+    assign data_gnt  = data_req && !sha3_pend && policy_ready && !lc_pending;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -129,11 +143,40 @@ module quarc_bus #(
     wire timer_sel       = data_periph_sel && (data_addr[11:8] == 4'h2);
     assign sha3_sel      = data_crypto_sel && (data_addr[11:8] == 4'h0);
     wire kue_sel         = data_crypto_sel && (data_addr[11:8] == 4'h4);
-    wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5);
+    wire lc_sel          = data_crypto_sel && (data_addr[11:8] == 4'h6);
+    wire lc_fault, lc_wipe, lc_ack, lc_bus_err, lc_allowed;
+    wire [1:0] lc_state;
+    wire [31:0] lc_rdata;
+    wire kem_idle, slot_valid;
+    wire policy_match = policy_ready && policy_state == lc_state;
+    wire blocked = !policy_match || !boot_confirmed || lc_fault || lc_state == 3;
+    wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5) && !blocked;
+    wire kem_sel         = kue_sel && !blocked;
     wire ntt_sel         = data_crypto_sel && (data_addr[11:8] == 4'h8);
 
     // Local 8-bit register offset for each peripheral
     wire [7:0] periph_addr = data_addr[7:0];
+
+    wire boot_sel = data_crypto_sel && data_addr[11:8] == 4'h7;
+    assign boot_confirm = rst_n && data_gnt && boot_sel && data_we &&
+                          periph_addr == 8 && data_be == 15 &&
+                          data_wdata == 32'h5141_5243 && !boot_confirmed;
+    logic boot_ack, boot_err;
+    logic [31:0] boot_rdata;
+    always_ff @(posedge clk) begin
+        boot_ack <= rst_n && data_gnt && boot_sel;
+        boot_err <= 0;
+        boot_rdata <= 0;
+        if (rst_n && data_gnt && boot_sel) begin
+            if (data_we) boot_err <= !boot_confirm;
+            else case (periph_addr)
+                0: boot_rdata <= version_floor;
+                4: boot_rdata <= image_version;
+                8: boot_rdata <= {31'b0,boot_confirmed};
+                default: boot_err <= 1;
+            endcase
+        end
+    end
 
     // ── UART ─────────────────────────────────────────────────────────────────
     logic        uart_ack;
@@ -230,6 +273,51 @@ module quarc_bus #(
         .bus_rdata  (trng_rdata),
         .irq_health (trng_irq)
     );
+    // Map KUE command nibbles to the lifecycle command table. Unknown
+    // commands never get a grant, even with a valid slot and complete input.
+    logic [7:0] lc_command;
+    always_comb begin
+        case (data_wdata[3:0])
+            4'd1: lc_command = 8'h12;
+            4'd2: lc_command = 8'h10;
+            4'd5: lc_command = 8'h11;
+            default: lc_command = 0;
+        endcase
+    end
+
+    // Pulse private reset once per wipe, then let the existing boot scrub
+    // overwrite both banks and clear engine scratch before acknowledging.
+    logic wiping;
+    always_ff @(posedge clk) wiping <= rst_n && lc_wipe;
+    wire kem_rst_n = rst_n && !(lc_wipe && !wiping);
+    // Recovery occurs while reset is asserted. During a live update,
+    // acknowledge only after loading the verified, published record.
+    wire published = policy_done && policy_ready && lc_pending;
+    always_ff @(posedge clk) begin
+        if (!rst_n) lc_pending <= 0;
+        else if (lc_advance) lc_pending <= 1;
+        else if (published) lc_pending <= 0;
+    end
+    logic lc_ack_q;
+    always_ff @(posedge clk) begin
+        if (!rst_n || lc_done) lc_ack_q <= 0;
+        else if (published) lc_ack_q <= 1;
+    end
+    assign lc_done = rst_n && lc_ack_q && policy_match && !lc_fault && !lc_wipe;
+    lifecycle #(.Managed(1)) u_lifecycle (
+        .restore((!rst_n && policy_ready) || published),
+        .restored_state(policy_state), .advance(lc_advance),
+        .clk(clk), .rst_n(rst_n), .bus_req(data_gnt && lc_sel),
+        .bus_we(data_we), .bus_addr(periph_addr), .bus_rdata(lc_rdata),
+        .bus_ack(lc_ack), .bus_err(lc_bus_err),
+        .command(lc_command), .allowed(lc_allowed),
+        .transition(lc_transition), .authorized(lc_authorized && policy_match && boot_confirmed && !lc_pending), .target(lc_target),
+        .root_valid(lc_root_valid), .slot_valid(slot_valid), .clients_idle(kem_idle),
+        .transition_done(), .transition_err(lc_error),
+        .wipe_req(lc_wipe), .wipe_done(wiping && kem_idle),
+        .state(lc_state), .fault(lc_fault)
+    );
+
     // Private ML-KEM engine. The shared secret terminates at the private
     // session registers until a channel engine consumes it. No CPU readback.
     wire kue_ack, kue_done, kue_error;
@@ -238,19 +326,25 @@ module quarc_bus #(
     wire [31:0] kem_word;
     (* keep *) wire session_valid;
     (* keep *) wire [255:0] session0, session1;
+    wire kem_session_valid;
+    wire [255:0] kem_session0, kem_session1;
+    assign session_valid = rst_n && !blocked && kem_session_valid;
+    assign session0 = session_valid ? kem_session0 : 0;
+    assign session1 = session_valid ? kem_session1 : 0;
     kem_entropy private_entropy (
         .clk(clk), .rst_n(rst_n), .ready(kem_ready), .valid(kem_valid),
         .fail(kem_fail), .word_out(kem_word)
     );
     kem_private u_kem (
-        .clk(clk), .rst_n(rst_n),
-        .bus_req(data_gnt && kue_sel), .bus_we(data_we), .bus_be(data_be),
+        .clk(clk), .rst_n(kem_rst_n),
+        .command_allowed(lc_allowed && !blocked), .idle(kem_idle), .slot_valid(slot_valid),
+        .bus_req(data_gnt && kem_sel), .bus_we(data_we), .bus_be(data_be),
         .bus_addr(periph_addr), .bus_wdata(data_wdata),
         .bus_rdata(kue_rdata), .bus_ack(kue_ack),
         .irq_done(kue_done), .irq_error(kue_error),
         .entropy_valid(kem_valid), .entropy_fail(kem_fail),
         .entropy_word(kem_word), .entropy_ready(kem_ready),
-        .session_valid(session_valid), .session0(session0), .session1(session1)
+        .session_valid(kem_session_valid), .session0(kem_session0), .session1(kem_session1)
     );
     assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq | kue_done | kue_error;
 
@@ -296,7 +390,7 @@ module quarc_bus #(
             ram_sel_q   <= data_ram_sel;
             rom_sel_q   <= data_rom_sel;
             unmapped_q  <= !(data_ram_sel || data_rom_sel || uart_sel || timer_sel ||
-                               sha3_sel || kue_sel || trng_sel || ntt_sel);
+                               sha3_sel || kem_sel || trng_sel || ntt_sel || lc_sel || boot_sel);
             was_read_q  <= !data_we;
         end else begin
             uart_sel_q  <= 1'b0;
@@ -324,13 +418,17 @@ module quarc_bus #(
 
     always_comb begin
         data_rvalid = data_req_q;
-        data_err    = unmapped_q;
+        data_err    = unmapped_q || lc_bus_err || boot_err;
         if (uart_sel_q && was_read_q)
             data_rdata = uart_rdata;
         else if (timer_sel_q && was_read_q)
             data_rdata = timer_rdata;
         else if (sha3_rsp_q)
             data_rdata = sha3_rdata;
+        else if (boot_ack)
+            data_rdata = boot_rdata;
+        else if (lc_ack)
+            data_rdata = lc_rdata;
         else if (kue_ack)
             data_rdata = kue_rdata;
         else if (trng_sel_q && was_read_q)
@@ -366,6 +464,46 @@ module quarc_bus #(
         led[2] = wdt_rst;           // pulse on watchdog timeout
     end
 
+`ifdef FORMAL
+    // Keep the real lifecycle and decoder. Peripheral responses are abstract.
+    wire [9:0] selects = {boot_sel, data_rom_sel, data_ram_sel, sha3_sel, kem_sel,
+                          trng_sel, lc_sel, ntt_sel, uart_sel, timer_sel};
+    logic past_valid = 0;
+    always @(posedge clk) begin
+        past_valid <= 1;
+        if (!past_valid) assume(!rst_n);
+        assert($onehot0(selects));
+        if (data_addr[31:12] == 20'h00020) assert(selects == 0);
+        if (blocked) begin
+            assert(!kem_sel && !trng_sel);
+            assert(!session_valid && session0 == 0 && session1 == 0);
+        end
+        if (lc_transition) assert(!lc_allowed);
+        if (!policy_ready || lc_pending) assert(!data_gnt);
+        if (lc_done) assert(policy_match && !lc_fault && !lc_wipe);
+        if (lc_advance) assert(policy_match && boot_confirmed && !lc_pending && kem_idle);
+        if (!policy_match || !boot_confirmed) assert(!kem_sel && !session_valid);
+        if (boot_confirm) begin
+            assert(data_gnt && data_we && data_be == 15 && !boot_confirmed);
+            assert(data_addr == 32'h1000_0708 && data_wdata == 32'h5141_5243);
+        end
+        if (lc_allowed) begin
+            case (data_wdata[3:0])
+                1, 5: assert(lc_state == 1 || lc_state == 2);
+                2: assert(lc_state == 0 || lc_state == 1);
+                default: assert(0);
+            endcase
+        end
+        if (past_valid && $past(rst_n && data_gnt)) begin
+            if ($past(selects == 0)) assert(data_rvalid && data_err);
+            if ($past(boot_sel && data_we && !boot_confirm)) assert(data_rvalid && data_err);
+            if ($past(lc_sel)) begin
+                assert(data_rvalid && lc_ack);
+                assert(data_err == $past(data_we || data_addr[7:0] != 0));
+            end
+        end
+    end
+`endif
 endmodule
 
 `default_nettype wire

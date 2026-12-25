@@ -1,12 +1,15 @@
 # Quarc
 
 Quarc is an open-source FPGA prototype of a post-quantum secure element
-for IoT. An Ibex RISC-V core boots from ROM and locks memory protection.
+for IoT. Hardware [checks the fixed ROM and version](docs/boot.md)
+before releasing Ibex, which locks memory protection.
 The [private ML-KEM-768 engine](docs/key-slots.md) generates
 keys in volatile slots and performs encapsulation and decapsulation in
 SystemVerilog. Ibex exchanges public keys, ciphertexts and status. Session
-shares stay in hardware. The separate C reference still uses CPU memory.
-Verified boot and the secure channel remain design goals. See the
+shares stay in hardware. The [lifecycle controller](docs/key-slots.md#lifecycle)
+restricts the board to Manufacturing until a trusted provisioner is available.
+The simulation supplies private provisioning signals to exercise the other states. The separate C reference still uses CPU memory.
+Signed updates, persistent anti-rollback and the secure channel remain design goals. See the
 [security comparison](docs/security-comparison.md) and
 [IP block plan](docs/ip-block-plan.md).
 
@@ -19,6 +22,8 @@ Verified boot and the secure channel remain design goals. See the
 - TRNG with SP 800-90B health tests, SHAKE-256 DRBG
 
 ## Status
+
+See the [secure element roadmap](docs/roadmap.md) for current priorities.
 
 | Phase | Deliverable                               | Status                                    |
 | :---: | ----------------------------------------- | ----------------------------------------- |
@@ -51,6 +56,8 @@ make -j4 test SIM=icarus
 
 # firmware on the simulated SoC; needs sv2v and a RISC-V GCC
 make test-kem-private
+make test-policy-soc CROSS=riscv64-unknown-elf-
+make test-boot-fail-soc CROSS=riscv64-unknown-elf-
 make test-mlkem-soc CROSS=riscv64-unknown-elf-
 make test-soc CROSS=riscv64-unknown-elf-
 

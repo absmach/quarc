@@ -6,6 +6,8 @@ module kem_private #(
     parameter logic [7:0] GenerateMask = 8'hfe
 ) (
     input wire clk, rst_n,
+    input wire command_allowed,
+    output wire idle, slot_valid,
     input wire bus_req, bus_we,
     input wire [3:0] bus_be,
     input wire [7:0] bus_addr,
@@ -18,7 +20,7 @@ module kem_private #(
     output logic session_valid,
     output wire [255:0] session0, session1
 );
-    wire idle, commit, start, keygen, encaps, wipe, done, clean, abort_op;
+    wire commit, start, keygen, encaps, wipe, done, clean, abort_op;
     wire pair_valid, pair_ready, key_valid, key_ready;
     wire [31:0] pair0, pair1, key0, key1, status, pk_data;
     wire [255:0] result0, result1;
@@ -32,7 +34,7 @@ module kem_private #(
     wire pk_full = pk_count == 296;
     wire ct_full = ct_count == 272;
     wire [2:0] slot = bus_wdata[6:4];
-    wire engine_ready = !entropy_fail && (bus_wdata[3:0] == 2 ||
+    wire engine_ready = command_allowed && !entropy_fail && (bus_wdata[3:0] == 2 ||
                          (bus_wdata[3:0] == 1 && ct_full) ||
                          (bus_wdata[3:0] == 5 && pk_full));
     assign bus_rdata = status | response;
@@ -94,7 +96,7 @@ module kem_private #(
     kue slots (
         .clk(clk), .rst_n(rst_n), .bus_req(bus_req), .bus_we(bus_we), .bus_be(bus_be),
         .bus_addr(bus_addr), .bus_wdata(bus_wdata), .bus_rdata(status), .bus_ack(bus_ack),
-        .irq_done(irq_done), .irq_error(irq_error), .idle(idle), .commit(commit),
+        .irq_done(irq_done), .irq_error(irq_error), .idle(idle), .commit(commit), .slot_valid(slot_valid),
         .provision_ok(GenerateMask[slot]), .erase_ok(1'b0), .grant_slot(slot),
         .policy(4'he), .use_limit(16'b0),
         .engine_ready(engine_ready), .engine_start(start), .engine_keygen(keygen), .engine_encaps(encaps),

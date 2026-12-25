@@ -88,8 +88,8 @@ quarc/
 │   ├── drbg.v                 # SHAKE-256 DRBG
 │   ├── kue.v                  # Key Usage Enforcer
 │   ├── keystore.v             # Key store controller
-│   ├── lifecycle.v            # Lifecycle state machine
-│   ├── rollback.v             # Anti-rollback counter
+│   ├── lifecycle.sv            # Lifecycle state machine
+│   ├── rollback.sv             # Anti-rollback counter
 │   ├── spi_slave.v            # SPI slave interface
 │   ├── uart.v                 # UART debug (disabled in production)
 │   └── timer.v                # Timer + watchdog
@@ -286,7 +286,7 @@ IBEX_SV    := $(wildcard ibex/rtl/*.sv)
 IBEX_V     := build/ibex.v
 QUARC_SRCS := rtl/top.v rtl/bus.v rtl/boot_rom.v rtl/keccak.v rtl/sha3.v \
               rtl/ntt.v rtl/mlkem.v rtl/mldsa.v rtl/trng.v rtl/drbg.v \
-              rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
+              rtl/kue.v rtl/keystore.v rtl/lifecycle.sv rtl/rollback.sv \
               rtl/spi_slave.v rtl/uart.v rtl/timer.v
 ALL_SRCS   := $(IBEX_V) $(QUARC_SRCS)
 TB_SRCS    := $(wildcard tb/*.sv)
@@ -915,7 +915,7 @@ Create `formal/trng_health.sby`. Prove:
 [ ] make sim-trng shows correct APT halt on biased input
 [ ] python3 scripts/run_sp80022.py passes all 15 tests
 [ ] python3 scripts/run_kat.py --suite drbg reports 100% PASS
-[ ] make formal-trng_health exits 0
+[x] make formal-trng_health exits 0
 [ ] Entropy budget counter increments correctly per operation type
 [ ] DRBG halts when reseed needed and TRNG health_fail asserted (simulated)
 ```
@@ -1190,7 +1190,7 @@ make formal-kue_policy
 [ ] python3 scripts/run_kat.py --suite mlkem768 → 100% PASS
 [ ] Decaps(dk, Encaps(ek)) correct for 50 random keypairs in simulation
 [ ] KUE policy violations correctly rejected for SIGN_ONLY, DECAP_ONLY tests
-[ ] make formal-kue_policy exits 0
+[x] make formal-kue_policy exits 0
 [ ] Key material never appears on Wishbone bus_rdata in any simulation trace
 [ ] make synth: total LUT < 12,000 (SUPERSEDED by measured-budget amendment — applies to Step 2 hardware-controller increment only)
 ```
@@ -1339,143 +1339,62 @@ Prove that `boot_complete` (the signal asserted when Boot ROM jumps to firmware)
 
 ### Task 6.2 — Lifecycle FSM
 
-Create `rtl/lifecycle.v`.
+The integrated `rtl/lifecycle.sv` implements the PRD 5.3 command table.
+The command input uses the [proposed SPI IDs](architecture.md#proposed-spi-command-set).
+Unknown commands, reset, invalid state and concurrent transition requests
+deny dispatch. `allowed` indicates lifecycle eligibility only. Authentication,
+client idleness and key policy are separate requirements.
 
-```verilog
-// lifecycle.v — Device lifecycle state machine
-// States: 2'b00=MANUFACTURING 2'b01=PROVISIONED 2'b10=LOCKED 2'b11=RMA
-// Transitions are one-way. Once a state is left it cannot be re-entered.
-// State register is in hardware — not in firmware-writable RAM.
+A trusted controller pulses `lc_transition` for one cycle with the authorized
+target and waits for `lc_done` or `lc_error` on the bus. Manufacturing
+requires a valid device root and an occupied slot to enter Provisioned.
+Provisioned can enter Locked or RMA. Locked can only enter RMA. RMA is
+terminal and raises `wipe_req` until the wipe controller drives `wipe_done`
+low and then high. A warm reset repeats the RMA wipe. The bus waits for
+[policy publication](policy-store.md) and, for RMA, wipe completion before
+acknowledging the transition. An invalid lifecycle code latches a fault and
+requests a wipe.
 
-module lifecycle (
-    input  wire        clk,
-    input  wire        rst_n,
-    // Bus interface (base 0x3000_0000)
-    input  wire        bus_req,
-    input  wire        bus_we,
-    input  wire [7:0]  bus_addr,
-    input  wire [31:0] bus_wdata,
-    output reg  [31:0] bus_rdata,
-    output reg         bus_ack,
-    // Output to command dispatcher
-    output wire [1:0]  lifecycle_state,
-    // Transition error
-    output wire        transition_err
-);
-    // State register — only transitions forward
-    reg [1:0] state;
-    // Valid transitions:
-    // 00→01 (MFG→PROV), 01→10 (PROV→LOCK), 01→11 (PROV→RMA), 10→11 (LOCK→RMA)
-    // All others are rejected
-```
+The status word at `0x1000_0600` holds state in bits 1–0
+(Manufacturing 0, Provisioned 1, Locked 2, RMA 3), wipe request in bit 2
+and fault in bit 3. MMIO writes and invalid offsets return an error.
+See [lifecycle integration](key-slots.md#lifecycle) for the SoC wiring.
 
-**Formal properties:**
+Run `make test-lifecycle` and `make formal-lifecycle_fsm`. The simulation
+checks all 256 command bytes in all four states and both routes to RMA.
 
-```verilog
-`ifdef FORMAL
-    // State can never decrease
-    reg [1:0] f_prev_state;
-    always @(posedge clk) f_prev_state <= state;
-    always @(*) assert(state >= f_prev_state);
+### Task 6.3 — Anti-rollback counter
 
-    // RMA state is absorbing (cannot leave)
-    always @(*) if (f_prev_state == 2'b11) assert(state == 2'b11);
-`endif
-```
+The integrated `rtl/rollback.sv` accepts one verdict per boot from the
+[fixed ROM verifier](boot.md). A failed verification, older version or repeated verdict
+blocks boot until reset. An accepted version enters trial boot. A fresh
+rising edge of `confirm` in trial commits the captured version. The floor
+never increments arithmetically and cannot wrap. The selector switch is
+the commit point for recovery across warm resets. The boot page at `0x1000_0700` provides read-only floor and image
+versions at offsets 0 and 4. Offset 8 accepts a one-shot confirmation.
 
-**Acceptance:**
-
-```bash
-make sim-lifecycle
-# Testbench verifies:
-#   MFG→PROV transition accepted
-#   PROV→LOCK accepted
-#   LOCK→MFG rejected (transition_err asserted)
-#   PROV→PROV rejected
-#   LOCK stays LOCK after reset attempt
-make formal-lifecycle_fsm
-```
-
----
-
-### Task 6.3 — Anti-Rollback Counter
-
-Create `rtl/rollback.v`.
-
-```verilog
-// rollback.v — Monotonic anti-rollback counter
-// Counter lives at 0x3000_0100 (PMP Region 7, R only for firmware)
-// Only the Boot ROM sequence can increment it.
-// Signal boot_rom_increment_en is driven from boot_rom.v — not from bus.
-
-module rollback (
-    input  wire        clk,
-    input  wire        rst_n,
-    input  wire        boot_rom_increment_en,  // from boot_rom only
-    input  wire [31:0] boot_rom_new_version,   // value to set counter to
-    // Bus (R only — firmware can read, never write)
-    input  wire        bus_req,
-    input  wire        bus_we,           // write attempts return err
-    input  wire [7:0]  bus_addr,
-    output reg  [31:0] bus_rdata,
-    output reg         bus_ack,
-    output wire        bus_err,          // asserted on any write attempt
-    // Counter value for Boot ROM comparison
-    output wire [31:0] counter
-);
-```
-
-**Acceptance:**
-
-```bash
-make sim-rollback
-# Verify: counter only increases; bus write returns err; boot_rom_increment_en increments correctly
-```
-
----
+Run `make test-rollback` and `make formal-rollback`. Both policy blocks
+use FPGA configuration initialization and retain policy across warm resets.
+Neither provides cold-boot persistence. The [roadmap](roadmap.md) tracks
+signed updates, provisioning, persistent storage and remaining integration.
 
 ### Task 6.4 — Bus Address Decoder Formal
 
-Update `rtl/bus.v` with formal assertions. Create `formal/bus_decoder.sby`.
-
-**Formal properties:**
-
-```verilog
-`ifdef FORMAL
-    // No address maps to two peripherals simultaneously
-    // (sum of all sel signals <= 1)
-    wire f_sel_sum = sel_rom + sel_iram + sel_dram + sel_keccak +
-                     sel_ntt + sel_mlkem + sel_mldsa + sel_kue +
-                     sel_trng + sel_uart + sel_timer + sel_lifecycle +
-                     sel_rollback;
-    always @(*) assert(f_sel_sum <= 1);
-
-    // Key store address range never selected (blocked by PMP, extra belt-and-suspenders)
-    always @(*) begin
-        if (data_addr >= 32'h0002_0000 && data_addr <= 32'h0002_0FFF)
-            assert(data_err == 1'b1);
-    end
-
-    // Unmapped address always returns err
-    always @(*) begin
-        if (f_sel_sum == 0 && data_req)
-            assert(data_err == 1'b1);
-    end
-`endif
-```
-
-**Acceptance:** `make formal-bus_decoder` exits 0.
-
----
+Run `make formal-bus_decoder`. The proof uses the real decoder and lifecycle
+controller with abstract peripheral responses. It checks mutually exclusive
+selections, key-range denial, registered bus errors, lifecycle permissions
+and immediate isolation of private sessions during RMA or a fault. Wipe
+completion and slot erasure are exercised by `make test-mlkem-soc`.
 
 ### Phase 6 Acceptance Criteria:
 
 ```
-[ ] make formal-bus_decoder exits 0
-[ ] make formal-kue_policy exits 0
-[ ] make formal-lifecycle_fsm exits 0
+[x] make formal-bus_decoder exits 0
+[x] make formal-kue_policy exits 0
+[x] make formal-lifecycle_fsm exits 0
+[x] make formal-rollback exits 0
 [ ] make formal-pmp_config exits 0
-[ ] make formal-trng_health exits 0
+[x] make formal-trng_health exits 0
 [ ] Security simulation tests pass (Section 9.4 of PRD):
     [ ] DECAP on SIGN_ONLY slot → ERR_KEY_POLICY
     [ ] FW_UPDATE in LOCKED state → ERR_LIFECYCLE

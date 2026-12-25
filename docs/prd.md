@@ -394,8 +394,8 @@ The lifecycle state machine is implemented in RTL. State transitions are one-way
 
 ```
 MANUFACTURING ──→ PROVISIONED ──→ LOCKED
-      │                               │
-      └──────────────────────────────→ RMA
+                         │            │
+                         └──→ RMA ←───┘
 ```
 
 **State definitions and command permissions:**
@@ -883,7 +883,7 @@ IBEX_V      = build/ibex.v
 QUARC_SRCS  = rtl/top.v rtl/bus.v rtl/keccak.v rtl/ntt.v \
               rtl/mlkem.v rtl/mldsa.v rtl/trng.v rtl/drbg.v \
               rtl/spi.v rtl/uart.v rtl/keystore.v rtl/kue.v \
-              rtl/lifecycle.v rtl/rollback.v \
+              rtl/lifecycle.sv rtl/rollback.sv \
               rtl/boot_rom.v rtl/timer.v
 
 ALL_SRCS    = $(IBEX_V) $(QUARC_SRCS)

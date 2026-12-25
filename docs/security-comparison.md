@@ -11,7 +11,7 @@ when every PMP entry is locked.
 | --- | --- | --- | --- |
 | CPU | Ibex v2.1.0, single core | SecureIbex with lockstep | SecureIbex with lockstep |
 | CPU access checks | 16 PMP regions, locked at boot, MMWP and MML | Ibex PMP disabled | 16-region ePMP in RV32I mode |
-| Memory integrity | Plain ROM and RAM, integrity inputs tied low | CPU memory ECC with limits on partial writes | SRAM ECC and scrambling, ROM digest check |
+| Memory integrity | Fixed ROM checked against SHA3-256 pin before execution. RAM unprotected, CPU integrity inputs tied low | CPU memory ECC with limits on partial writes | SRAM ECC and scrambling, ROM digest check |
 | Key handling | Private ML-KEM engine and volatile slots. Separate C reference uses CPU RAM | Key Distribution Block and dedicated key bus to crypto modules | Hardware key sideload to selected engines |
 | CPU fault handling | Major alert outputs unconnected | CPU subsystem exports major alerts | Hardware alerts feed escalation logic |
 
@@ -37,7 +37,7 @@ silicon revision or certification.
 ## Priorities before using real keys
 
 1. **Authorize key operations.** Replace the prototype's fixed slot
-   provisioning mask with lifecycle and requester checks. Verify isolation
+   provisioning mask with per-request authorization alongside lifecycle checks. Verify isolation
    across the [engine and enforcer](key-slots.md), including during resets
    and aborts. Evaluate the complete datapath for physical leakage.
 2. **Harden the CPU and memory together.** Integrate the pinned Ibex
@@ -46,12 +46,19 @@ silicon revision or certification.
    across byte writes. Test that a fatal alert blocks further key operations
    and triggers cleanup even if firmware stalls. Measure FPGA area and timing
    separately from the current single-core build.
-3. **Establish trust at startup.** Verify ROM integrity before execution,
+3. **Establish trust at startup.** Protect the FPGA configuration and ROM pin,
    qualify the physical entropy source, and enforce lifecycle and debug
    restrictions. Authenticate any updatable code and enforce rollback
    policy before granting execution. Validate these controls on hardware.
 
 ## Current checks
+
+- `make test-policy-soc` checks the [retained policy](policy-store.md) on
+  both sides of the firmware commit point. The FPGA model loses that
+  record on power loss or reconfiguration.
+- `make test-boot-fail-soc` checks that changes to the first ROM word,
+  final padding word or version stop instruction fetch. A matching image
+  below the minimum version must also halt.
 
 - `make test-bus` tests the decoder independently of PMP, including fetches
   at the ROM boundary, denied key accesses, MMIO aliases and unused pages.

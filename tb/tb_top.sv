@@ -80,6 +80,8 @@ module tb_top;
             end
             rx_count++;
             if (rx_count >= expect_len) begin
+                if (!dut.confirmed || dut.version_floor !== dut.pin_words[0] || dut.boot_failed)
+                    $fatal(1,"FAIL: boot version unconfirmed");
                 $display("[%0t] PASS: UART emitted QUARC v0\\r\\n", $time);
                 $finish;
             end

@@ -9,7 +9,7 @@ module tb_kue;
     logic [7:0] bus_addr = 0;
     logic [31:0] bus_wdata = 0;
     wire [31:0] bus_rdata, out0, out1;
-    wire idle, commit, bus_ack, irq_done, irq_error, engine_start, engine_keygen, engine_encaps, wipe_req;
+    wire idle, commit, slot_valid, bus_ack, irq_done, irq_error, engine_start, engine_keygen, engine_encaps, wipe_req;
     wire pair_ready, key_valid;
     logic provision_ok = 0, erase_ok = 0;
     logic [2:0] grant_slot = 0;

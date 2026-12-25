@@ -13,6 +13,8 @@ module tb_kem_private;
     // A[2,0] needs exactly three SHAKE128 blocks, A[2,2] needs a fourth.
     logic [31:0] entropy_word=370;
     logic entropy_valid=1, entropy_fail=0;
+    logic command_allowed=1;
+    wire idle, slot_valid;
     kem_private dut (.*);
     integer cycles=0;
     always @(posedge clk) begin
