@@ -25,7 +25,15 @@ This document is the single source of truth for implementing Quarc v1. Each task
 
 ---
 
-## ⚠️ Measured-Budget Amendment (supersedes per-phase LUT targets below)
+## Current implementation
+
+The Ibex SoC now uses the [SystemVerilog ML-KEM engine and slot enforcer](key-slots.md).
+That document supersedes the older Phase 4 controller, key storage, register
+map and CPU driver below. The BeagleV-Fire cape and legacy standalone tests
+remain separate. Use the [IP block plan](ip-block-plan.md) for the current
+chip architecture.
+
+## Historical budget amendment
 
 Per-phase LUT acceptance criteria in this document (e.g. `< 12,000`, `< 13,000`,
 `< 15,000`) date from the original single-partition plan and **do not reflect
@@ -1021,6 +1029,9 @@ Create `formal/ntt_zeroize.sby`. Prove:
 ## Phase 4 — ML-KEM-768
 
 **Goal:** ML-KEM-768 passes 100% NIST FIPS 203 KATs. KUE integration working.
+
+See [the current interface and verification targets](key-slots.md). The
+following tasks document the earlier Verilog design.
 
 ### Task 4.1 — ML-KEM Controller
 

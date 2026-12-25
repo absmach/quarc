@@ -1,100 +1,54 @@
-// tb_mlkem_soc.sv - SoC-level MLKEM test
-//
-// Boots the full SoC with the boot_ntt firmware (fills the MLKEM engine with
-// all-ones, runs forward + inverse MLKEM through the MMIO at 0x1000_0800, and
-// verifies the round-trip) and checks the UART for "MLKEM OK\r\n".
-
+// The firmware only handles public data. Compare sessions on the private
+// side, independently of the success code the ROM prints over UART.
 `timescale 1ns/1ps
-
+`default_nettype none
 module tb_mlkem_soc;
-
-    // 25 MHz clock -> 40 ns period
-    reg clk = 1'b0;
+    logic clk = 0;
     always #33.333 clk = ~clk;
-
-    reg [2:0] led_unused;
-
     wire uart_tx;
-    reg  uart_rx   = 1'b1;
-    reg  spi_sck   = 1'b0;
-    reg  spi_mosi  = 1'b0;
-    wire spi_miso;
-    reg  spi_cs_n  = 1'b1;
-    wire [2:0] led;
-
     quarc_top #(.BOOT_ROM_FILE("fw/boot_mlkem.hex")) dut (
-        .clk_25mhz (clk),
-        .uart_rx   (uart_rx),
-        .uart_tx   (uart_tx),
-        .spi_sck   (spi_sck),
-        .spi_mosi  (spi_mosi),
-        .spi_miso  (spi_miso),
-        .spi_cs_n  (spi_cs_n),
-        .led       (led)
+        .clk_25mhz(clk), .uart_rx(1'b1), .uart_tx(uart_tx), .spi_sck(1'b0),
+        .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led()
     );
 
-    // Load the MLKEM self-test firmware into the boot ROM.
-
-    // ── UART monitor (115200 8N1) ────────────────────────────────────────────
-    localparam real BIT_NS = 1.0e9 / 115200.0;
-
-    reg [7:0] rx_buf [0:15];
-    integer   rx_count = 0;
-    integer   result = -1;   // 0 = FAIL, 1 = PASS
-
-    initial begin
-        byte b;
-        integer i;
-        forever begin
-            @(negedge uart_tx);
-            #(BIT_NS * 1.5);
-            b = 8'h00;
-            for (i = 0; i < 8; i++) begin
-                b[i] = uart_tx;
-                #(BIT_NS);
-            end
-            rx_buf[rx_count % 16] = b;
-            rx_count++;
-            // check for "MLKEM OK" or "MLKEM FAIL"
-            if (rx_count >= 9 &&
-                rx_buf[(rx_count-9) % 16] == "M" &&
-                rx_buf[(rx_count-8) % 16] == "L" &&
-                rx_buf[(rx_count-7) % 16] == "K" &&
-                rx_buf[(rx_count-6) % 16] == "E" &&
-                rx_buf[(rx_count-5) % 16] == "M" &&
-                rx_buf[(rx_count-4) % 16] == " " &&
-                rx_buf[(rx_count-3) % 16] == "O" &&
-                rx_buf[(rx_count-2) % 16] == "K") begin
-                result = 1;
-                $display("[%0t] PASS: ML-KEM firmware test passed", $time);
-                $finish;
-            end
-            if (rx_count >= 11 &&
-                rx_buf[(rx_count-11) % 16] == "M" &&
-                rx_buf[(rx_count-10) % 16] == "L" &&
-                rx_buf[(rx_count-9) % 16] == "K" &&
-                rx_buf[(rx_count-8) % 16] == "E" &&
-                rx_buf[(rx_count-7) % 16] == "M" &&
-                rx_buf[(rx_count-6) % 16] == " " &&
-                rx_buf[(rx_count-5) % 16] == "F" &&
-                rx_buf[(rx_count-4) % 16] == "A" &&
-                rx_buf[(rx_count-3) % 16] == "I" &&
-                rx_buf[(rx_count-2) % 16] == "L") begin
-                result = 0;
-                $display("[%0t] FAIL: ML-KEM firmware test failed", $time);
-                $finish;
-            end
-
+    logic was_valid = 0;
+    logic [255:0] first;
+    integer sessions = 0, words = 0;
+    wire [255:0] secret = dut.u_bus.session0 ^ dut.u_bus.session1;
+    always @(posedge clk) if (dut.rst_n) begin
+        was_valid <= dut.u_bus.session_valid;
+        if (dut.u_bus.session_valid && !was_valid) begin
+            if ($isunknown(secret) || secret == 0) $fatal(1,"FAIL: undefined session");
+            if (sessions == 0) first <= secret;
+            else if (secret !== first) $fatal(1,"FAIL: session mismatch");
+            sessions <= sessions + 1;
+        end
+        if (dut.data_gnt && dut.data_we && dut.data_addr < 32'h10000000) begin
+            if (dut.data_addr < 32'h14000 || dut.data_addr >= 32'h144a0)
+                $fatal(1,"FAIL: unexpected memory write");
+            if (dut.data_wdata !== dut.u_bus.u_kem.engine.pk[words] && words < 296)
+                $fatal(1,"FAIL: non-public key data");
+            if (words >= 296 && dut.data_wdata !== dut.u_bus.u_kem.engine.ct[words-296])
+                $fatal(1,"FAIL: non-public ciphertext data");
+            words <= words + 1;
         end
     end
 
-    // ── Watchdog ─────────────────────────────────────────────────────────────
-    initial begin
-        #200_000_000;   // 200 ms (full keygen + UART)
-        if (result < 0) begin
-            $display("[%0t] FAIL timed out (st=%0d done=%b)", $time, dut.u_bus.u_mlkem.st, dut.u_bus.u_mlkem.done_q);
+    localparam real BitNs = 1.0e9 / 115200.0;
+    logic [7:0] ch;
+    logic [63:0] line = 0;
+    initial forever begin
+        @(negedge uart_tx);
+        #(BitNs * 1.5);
+        for (int i=0;i<8;i++) begin ch[i]=uart_tx; #(BitNs); end
+        if (ch == 10) begin
+            if (line !== "MLKEM OK" || sessions != 2 || words != 568)
+                $fatal(1,"FAIL: %s, %d sessions, %d public words",line,sessions,words);
+            $display("PASS: Ibex ML-KEM round trip, private sessions match, 568 public RAM writes");
+            $finish;
         end
-        $finish;
+        line = {line[55:0],ch};
     end
-
+    initial #200_000_000 $fatal(1,"TIMEOUT: no ML-KEM result");
 endmodule
+`default_nettype wire

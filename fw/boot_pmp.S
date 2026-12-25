@@ -138,7 +138,7 @@ user:
     li      t0, 12
     bne     s11, t0, fail
 
-    // P: the command port is reachable, but firmware cannot provision a key.
+    // P: the command port is reachable, but firmware cannot provision slot zero.
     addi    s8, s8, 1
     li      t0, KUE
 1:  lw      t1, 4(t0)

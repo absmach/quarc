@@ -1,0 +1,130 @@
+`timescale 1ns/1ps
+`default_nettype none
+module tb_kem_private;
+    logic clk=0, rst_n=0;
+    always #5 clk = !clk;
+    logic bus_req=0, bus_we=0;
+    logic [3:0] bus_be=15;
+    logic [7:0] bus_addr=0;
+    logic [31:0] bus_wdata=0;
+    wire [31:0] bus_rdata;
+    wire bus_ack, irq_done, irq_error, entropy_ready, session_valid;
+    wire [255:0] session0, session1;
+    // A[2,0] needs exactly three SHAKE128 blocks, A[2,2] needs a fourth.
+    logic [31:0] entropy_word=370;
+    logic entropy_valid=1, entropy_fail=0;
+    kem_private dut (.*);
+    integer cycles=0;
+    always @(posedge clk) begin
+        cycles <= cycles + 1;
+        if (entropy_ready && entropy_valid) entropy_word <= entropy_word + 1;
+        if (cycles > 2500000) $fatal(1,"TIMEOUT state %d hash %d",dut.engine.state,dut.engine.hash);
+    end
+    logic [31:0] expected [0:871];
+    task write_reg(input [7:0] a, input [31:0] w);
+        begin
+            bus_req=1; bus_addr=a; bus_we=1; bus_wdata=w;
+            @(negedge clk);
+            bus_req=0;
+        end
+    endtask
+    task read_reg(input [7:0] a);
+        begin
+            bus_req=1; bus_we=0; bus_addr=a;
+            @(negedge clk);
+            if (!bus_ack) $fatal(1,"FAIL: no ack");
+            bus_req=0;
+        end
+    endtask
+    task wait_status(input [31:0] value);
+        begin
+            read_reg(4);
+            while (bus_rdata==16) read_reg(4);
+            if (bus_rdata!==value) $fatal(1,"FAIL: status %h wanted %h",bus_rdata,value);
+        end
+    endtask
+    task check_scrub;
+        integer j;
+        begin
+            for (j=0; j<768; j=j+1)
+                if (dut.engine.vec[j] !== 0) $fatal(1,"FAIL: stale vector");
+            for (j=0; j<256; j=j+1)
+                if (dut.engine.acc[j] !== 0) $fatal(1,"FAIL: stale accumulator");
+            for (j=0; j<8; j=j+1)
+                if ({dut.engine.d[j],dut.engine.z[j],dut.engine.message[j],dut.engine.sigma[j],
+                     dut.engine.candidate[j],dut.engine.fallback[j]} !== 0)
+                    $fatal(1,"FAIL: stale seed or intermediate");
+        end
+    endtask
+    integer i, run, start_cycle, duration;
+    initial begin
+        $readmemh("kat/kem_private.mem",expected);
+        repeat (4) @(negedge clk);
+        rst_n=1;
+        wait_status(1);
+        write_reg(0,2); wait_status(5);
+        write_reg(0,18); wait_status(3);
+        check_scrub();
+        $display("generated at cycle %d",cycles);
+        for (i=0;i<296;i=i+1) begin
+            read_reg(36);
+            if (bus_rdata!==expected[i]) $fatal(1,"FAIL: pk[%d] %h != %h",i,bus_rdata,expected[i]);
+        end
+        write_reg(0,18); wait_status(5);
+        write_reg(0,17); wait_status(5);
+        for (run=0;run<3;run=run+1) begin
+            for (i=0;i<272;i=i+1)
+                write_reg(32,expected[296+i] ^ ((run==1 && i==0) ? 1 :
+                                            (run==2 && i==271) ? 32'h01000000 : 0));
+            start_cycle=cycles;
+            write_reg(0,17); wait_status(3);
+            check_scrub();
+            if (run==0) duration=cycles-start_cycle;
+            if (cycles-start_cycle!=duration) $fatal(1,"FAIL: variable decapsulation latency");
+            if (!session_valid) $fatal(1,"FAIL: no session");
+            for (i=0;i<8;i=i+1)
+                if ((session0[i*32+:32]^session1[i*32+:32])!==expected[568+run*8+i])
+                    $fatal(1,"FAIL: session %d word %d got %h expected %h",run,i,
+                           session0[i*32+:32]^session1[i*32+:32],expected[568+run*8+i]);
+            read_reg(24);
+            if (bus_rdata!==run+1) $fatal(1,"FAIL: wrong count");
+            $display("session %d verified in %d cycles",run,duration);
+        end
+        for (i=0;i<296;i=i+1) write_reg(48,expected[i]);
+        write_reg(0,5); wait_status(3);
+        for (i=0;i<272;i=i+1) begin
+            read_reg(52);
+            if (bus_rdata!==expected[592+i]) $fatal(1,"FAIL: ciphertext[%d] %h != %h",i,bus_rdata,expected[592+i]);
+        end
+        for (i=0;i<8;i=i+1)
+            if ((session0[i*32+:32]^session1[i*32+:32])!==expected[864+i])
+                $fatal(1,"FAIL: encapsulated session");
+        for (i=0;i<296;i=i+1) write_reg(48,i==0 ? 32'hfff : expected[i]);
+        write_reg(0,5); wait_status(5);
+        if (session_valid || session0 !== 0 || session1 !== 0) $fatal(1,"FAIL: invalid key accepted");
+        check_scrub();
+        // Stall while seeding, then fail the source partway through keygen.
+        // No partial result may escape and the reserved slot must stay empty.
+        entropy_valid=0;
+        write_reg(0,34);
+        repeat (12) @(negedge clk);
+        read_reg(4);
+        if (bus_rdata!==16) $fatal(1,"FAIL: ignored entropy backpressure");
+        write_reg(0,18);
+        read_reg(36);
+        if (bus_rdata!==0) $fatal(1,"FAIL: key read while busy");
+        entropy_valid=1;
+        repeat (24000) @(negedge clk);
+        entropy_fail=1;
+        wait_status(5);
+        check_scrub();
+        read_reg(20);
+        if (bus_rdata!==0 || session_valid) $fatal(1,"FAIL: committed after source failure");
+        for (i=0;i<544;i=i+1)
+            if ({dut.slots.bank0.mem[1088+i],dut.slots.bank1.mem[1088+i]} !== 0)
+                $fatal(1,"FAIL: aborted slot was not erased");
+        $display("PASS: private ML-KEM keygen, encapsulation, decapsulation and implicit rejection");
+        $finish;
+    end
+endmodule
+`default_nettype wire

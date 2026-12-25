@@ -245,6 +245,46 @@ def decaps(dk, c):
     return hashlib.shake_256(z + c).digest(32)  # J(z || c)
 
 
+def private_vectors(implementation=None):
+    """Match the deterministic entropy stream in tb_kem_private.sv."""
+    # This stream covers stopping on the final word of a SHAKE128 block
+    # (A[2,0]) and continuing one word into the next block (A[2,2]).
+    def condition(first, size):
+        first += 370
+        raw = b"".join(i.to_bytes(4, "little") for i in range(first, first + 48))
+        return hashlib.shake_256(raw).digest(size)
+
+    # Each command takes five mask words. Keygen and encapsulation also
+    # consume 48 conditioner inputs. Three decapsulations separate them.
+    seeds = condition(5, 64)
+    d, z = seeds[:32], seeds[32:]
+    m = bytes(range(64, 96))
+    internal_m = condition(73, 32)
+    if implementation is None:
+        pub, priv = keygen(d, z)
+        session, ciphertext = encaps(pub, m)
+        secret, encrypted = encaps(pub, internal_m)
+        decrypt = decaps
+    else:
+        draws = iter((d, z, m, internal_m))
+        original = implementation.random_bytes
+        try:
+            implementation.random_bytes = lambda n: next(draws)
+            pub, priv = implementation.keygen()
+            session, ciphertext = implementation.encaps(pub)
+            secret, encrypted = implementation.encaps(pub)
+        finally:
+            implementation.random_bytes = original
+        decrypt = implementation.decaps
+
+    expected = pub + ciphertext + session
+    for pos in (0, -1):
+        damaged = bytearray(ciphertext)
+        damaged[pos] ^= 1
+        expected += decrypt(priv, bytes(damaged))
+    return expected + encrypted + secret
+
+
 def check_kyber_py():
     """Cross-validate encaps/decaps against kyber_py.
 
@@ -280,7 +320,9 @@ def check_kyber_py():
     ss, ct = encaps(pk_r, m)
     ss_d = decaps(dk_r, ct)
 
-    ok = (ct == ct_r and ss == ss_r and ss_d == ss_r)
+    private_ok = private_vectors(k) == private_vectors()
+    print("private RTL vectors:", "PASS" if private_ok else "FAIL")
+    ok = (ct == ct_r and ss == ss_r and ss_d == ss_r and private_ok)
     print("kyber_py cross-check:", "PASS" if ok else "FAIL")
     if not ok:
         print("  ct match:", ct == ct_r)
@@ -323,6 +365,11 @@ def main():
 
     w_mem("mlkem_pk.mem", ek)          # one byte per line, for $readmemh
     w_mem("mlkem_dk.mem", dk)
+
+    expected = private_vectors()
+    with open(os.path.join(kat, "kem_private.mem"), "w") as f:
+        for i in range(0, len(expected), 4):
+            f.write("%08x\n" % int.from_bytes(expected[i:i+4], "little"))
 
     # byte_encode/byte_decode vectors: 32 coefficients per width
     for width in (12, 10, 4, 1):

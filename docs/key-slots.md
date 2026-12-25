@@ -2,34 +2,71 @@
 
 Ibex has access to a command page at `0x1000_0400`. The reserved key range
 at `0x0002_0000` remains unmapped and denied by locked PMP. The CPU cannot
-set a policy, grant provisioning, or read or write a key through this page.
+change slot policy or read or write private key bytes through this page.
 
-**Integration status.** The current SoC ties provisioning, erase and engine
-readiness low. Commands fail closed. An absent engine has no state to clean,
-so its cleanup acknowledgement is tied high. Synthesis may remove unused
-storage in that configuration. Only the standalone testbench exercises the
-private interface. The C reference continues to use CPU RAM.
+## SoC policy
+
+The SystemVerilog engine in `rtl/kem_engine.sv` performs key generation,
+encapsulation and decapsulation. The FPGA prototype reserves slot 0. Its
+synthesis-time `GenerateMask` permits Ibex to request a new internally
+generated key in each of slots 1–7 once per reset. No import, replacement or
+CPU erase is enabled. Hardware fixes the flags to 0xe with unlimited uses.
+This is a prototype policy. Compromised firmware could exhaust available slots
+or request operations. A production controller still needs to authenticate
+requesters and authorize each operation.
 
 ## CPU interface
 
 | Offset | Access | Meaning |
 | --- | --- | --- |
-| 0x00 | W | Bits 6–4 select slot 0–7. Bits 3–0 request decapsulation (1), key generation (2) or erase (4). All other bits must be zero. |
+| 0x00 | W | Bits 6–4 select a slot. Bits 3–0 request decapsulation (1), key generation (2) or encapsulation (5, slot field zero). All other bits must be zero. |
 | 0x04 | R | Bits 0–4 are ready, done, rejected, limit reached and busy respectively. |
 | 0x14 | R | Selected slot's limit in bits 31–16 and flags in bits 3–0. Invalid slots read zero. |
-| 0x18 | R | Selected slot's successful use count, or zero if invalid. |
+| 0x18 | R | Successful decapsulations for the selected slot. Invalid slots read zero. |
 | 0x1c | W | Bit 0 enables completion interrupts. Bit 1 enables rejection and limit interrupts. |
+| 0x20 | W | Next ciphertext word for decapsulation |
+| 0x24 | R | Next generated public key word |
+| 0x28 | W | Rewind both output streams and discard pending input lengths |
+| 0x2c | R | Bits 0–5 indicate ciphertext input full, public key available, session valid, entropy failure, public key input full and ciphertext available |
+| 0x30 | W | Next public key word for encapsulation |
+| 0x34 | R | Next encapsulated ciphertext word |
 
-Issue full-word commands only when ready. Busy writes to CMD are ignored.
-Results and level interrupts persist until the next command in idle. A
-well-formed command selects the metadata slot even if policy rejects it.
-Unimplemented registers read zero. No DMA pointers or raw import operation
-are supported.
+Use aligned full-word writes. Wait for ready before issuing commands or
+streaming data. The streams are little-endian. A public key occupies 296
+words and a ciphertext occupies 272. Read an entire output before uploading
+the next input because the memories are reused. The first upload write
+invalidates the corresponding output. Writes beyond the input capacity are
+ignored. Reads beyond the output length or during an operation return zero.
+
+An accepted operation resets both upload lengths, invalidates the previous
+session and clears sticky status. A rejected request sets an error. Read
+status after every command, including after a failed attempt to use a slot.
+For the full sequence see `fw/boot_mlkem.S`. It copies only public words.
+
+## Hardware datapath
+
+- A separate noise source and health monitor supply words over a private
+  interface. Five words seed the mask generator. Key generation and
+  encapsulation condition a further 48 words with SHAKE256 to obtain fresh
+  seeds. No seed register is mapped to Ibex. Physical entropy qualification
+  and independent evaluation of the conditioning construction are pending.
+- A private masked Keccak sponge and two NTT cores work on separate shares.
+  Coefficients in a supplied public key must be canonical. The engine aborts
+  if any coefficient is greater than or equal to 3329.
+- Decapsulation decrypts, derives the candidate key, re-encrypts and checks
+  compression intervals in shares. It always computes the fallback key.
+  The masked selection produces the session without a ciphertext-valid bit
+  in MMIO. Both valid and malformed ciphertexts count as uses.
+- The engine clears working registers, vector RAM, accumulators, NTT banks
+  and the sponge before completion. Session shares are retained separately
+  and gated by commit. They terminate on private wires in `rtl/bus.sv`.
+  No channel consumer is connected yet. Reset or the next accepted
+  cryptographic operation clears the old session.
 
 ## Private interface
 
 Each bank stores 544 words per slot. The two simultaneous 32-bit words carry
-one share each. The planned layout follows the logical fields in
+one share each. The layout follows the logical fields in
 `fw/mlkem_sw.c`, independent of compiler padding.
 
 | Pair indices | Contents |
@@ -49,7 +86,8 @@ Reset cannot preserve keys, counters or locks across power cycles.
    Erase requires independent `erase_ok`. Both grants require a matching
    slot. The controller must assert the grant only for its intended transaction.
 2. With `engine_ready` asserted, an accepted cryptographic command pulses
-   `engine_start`. The engine samples `engine_keygen` with that pulse.
+   `engine_start`. The engine samples `engine_keygen` and `engine_encaps` with that pulse.
+   Encapsulation bypasses the slot data ports.
    Generation transfers input pairs on `pair_valid && pair_ready`.
    Decapsulation transfers output pairs on `key_valid && key_ready`. Hold
    each pair stable through backpressure.
@@ -62,11 +100,31 @@ Reset cannot preserve keys, counters or locks across power cycles.
    The engine must withhold usable results until commit. Aborted attempts
    do not count. A missing acknowledgement stalls completion until reset.
 
-## Verification
+## Synthesis and verification
 
-Run `make test-kue`, `make test-kue SIM=icarus`, `make formal-kue_policy` and
-`make test-pmp-soc`. The policy proof checks authorization, locked slots,
-counter updates and cleanup sequencing. The Yosys check traces each bank's
-data paths through the flattened design to its own private output. These
-checks cover the enforcer in isolation. They do not prove engine cleanup,
-authorize real provisioning, or measure physical leakage.
+With Yosys 0.72+34 targeting ECP5, the full Ibex SoC with the default
+`fw/boot.hex` used 36,734 LUT4s, 10,892 flip-flops, 62 DP16KD blocks and
+20 multipliers. These totals count all instances in `build/quarc.json`,
+including the masked Keccak modules retained below `quarc_top`.
+The ULX3S placement used 45,074 of 83,640 TRELLIS_COMB sites. The
+post-placement estimate was 14.91 MHz against a 15 MHz target. Routing
+did not converge in the trial, so there is no final timing result.
+
+- `make test-kem-sponge` checks SHAKE output at a block boundary, including
+  starting a new hash there and continuing the current stream.
+- `make test-kem-private` checks the public key, ciphertext, private sessions,
+  implicit rejection at both ends of a ciphertext, invalid public key,
+  entropy failure and scrubbing against the repository reference and RTL
+  invariants. Test entropy is supplied by the bench only.
+- With the optional `kyber-py` package installed, run
+  `python3 scripts/gen_mlkem_kat.py --check` to cross-check the deterministic
+  private vectors against a separate implementation.
+- `make test-mlkem-soc` runs the Ibex loopback with simulated ring noise.
+  The bench compares the private sessions and checks every CPU RAM write
+  against the public key or ciphertext.
+- `make test-kue` and `make formal-kue_policy` check slot policy and
+  counter updates. The structural check covers private data paths within
+  the enforcer. It does not prove the entire engine free of leakage.
+
+Run simulations with `SIM=icarus` for four-state checks. The C reference
+and legacy standalone controller are separate regression targets.

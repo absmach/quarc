@@ -26,12 +26,11 @@ handles host commands, sequencing, and errors. It requests cryptographic
 operations by slot number. Hardware independently enforces slot permissions
 and runs the secret-bearing steps of ML-KEM.
 
-Today the Ibex SoC runs the masked C reference (`fw/mlkem_sw.c`) using SHA-3
-and NTT over MMIO. Firmware handles both shares. The [hardware key slots](key-slots.md)
-have a CPU command page. Their private engine and provisioning ports are
-disabled in the SoC. The target below requires private working RAM and dedicated paths
-for keys and intermediate values. CPU-readable accelerator registers must
-never expose that state, including during abort, reset, or reuse.
+The [private ML-KEM engine](key-slots.md) connects to the hardware
+slot enforcer. The CPU exchanges public data through a command page.
+The C implementation (`fw/mlkem_sw.c`) is a separate regression image.
+The SoC build uses SystemVerilog sources with generated Verilog for tools
+that require it. Legacy handwritten Verilog stays outside the SoC build.
 
 ## Target structure
 
@@ -167,7 +166,7 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    Firmware seeds the mask generator from the TRNG (`trng.sv`), which samples
    eight ring oscillators on the FPGA and runs the SP 800-90B health tests. How
    much entropy the rings give has not been measured on a board yet.
-   The NTT needs no second multiplier: every ML-KEM operation on a secret is
+   The firmware reference uses one NTT core. Every ML-KEM operation on a secret is
    linear, so the engine processes two random shares mod q one after the other.
    A wipe command (256 cycles) clears its memory and data registers in between.
    `make leakage-ntt` passes the same kind of first-order test, with the same
@@ -180,9 +179,10 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    RAM; it found leaks the compiler had added, now fixed. Still open: glitches,
    second-order attacks, measurements on a board, and the plain copies between
    the tested steps.
-   For the hardware ML-KEM engine the first two masked blocks exist:
-   `rtl/cbd_masked.sv` (noise sampler) and `rtl/range_masked.sv` (message
-   decoding and ciphertext comparison). `make leakage-mlkem` checks them with a
-   glitch-extended first-order test.
+   The private ML-KEM engine uses parallel NTT cores, one per share.
+   `rtl/cbd_masked.sv` samples noise and converts message bits.
+   `rtl/range_masked.sv` decodes the message and compares ciphertexts.
+   `make leakage-mlkem` checks those two blocks with a glitch-extended
+   first-order test. The complete engine still needs its own assessment.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

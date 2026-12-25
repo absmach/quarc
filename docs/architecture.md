@@ -72,108 +72,33 @@ Host MCU (STM32 / ESP32)
 │  TRNG + DRBG                                       │
 └────────────────────────────────────────────────────┘
 
-Hardware ML-KEM/ML-DSA controllers and SPI slave are
-**not in the Step 1 fabric** — ML-KEM runs in C (`fw/mlkem_sw.c`) over the
-SHA-3 + NTT MMIO engines (see two-step plan below).
 ```
 
-**Key invariant (Step 2 fabric):** Firmware never reads key bytes. The Key Usage Enforcer (KUE) DMA's key material directly from the key store into crypto engine internal registers. PMP Region 3 blocks all firmware access to the key store at the hardware level.
+**Current Ibex build.** The [private ML-KEM engine](key-slots.md) has its own
+masked sponge, NTT cores and scratch memories. Ibex can stream public data
+through the key enforcer's command page. The slot memory has no CPU mapping.
+The separate C regression uses CPU-accessible RAM and accelerators.
 
-> Step 1 note: the [key slot command page](key-slots.md) rejects operations
-> until the private engine is connected. In Step 1, ML-KEM decapsulation keys live in firmware memory;
-> the key-store/KUE boundary is enforced once Step 2 hardware lands.
+### Synthesis and FPGA partition
 
-### Module LUT Budget (measured)
+See [synthesis and verification](key-slots.md#synthesis-and-verification)
+for the current ECP5 resource counts. The older 149,551 LUT4 result used
+the standalone Verilog controller. The 18,832 LUT4 bring-up result omitted
+hardware ML-KEM. Neither describes the current SystemVerilog SoC.
 
-**Measured synthesis (`build/synth.log`, after ML-KEM hardware controller landed):**
-
-```
-149,551  LUT4          ← exceeds BOTH target devices
- 58,901  TRELLIS_FF
- 22      DP16KD
- 23      MULT18X18D
-```
-
-That total excludes `mldsa.v`, `kue.v`, `keystore.v`, `lifecycle.v`,
-`rollback.v`, and `spi_slave.v` (not yet in the synthesis), so the full
-hardware path is even larger. The single biggest driver is the full-width
-1600-bit Keccak-f[1600] permutation plus the hardware ML-KEM controller
-(`mlkem.v` + `sampling.v` + `shake_sampler.v` + codec/compress).
-
-> Earlier budget tables (~23.2k LUTs) were a projection from a pre-ML-KEM
-> PnR run and are obsolete. The design as originally conceived does **not** fit
-> the 84k ECP5-85K, let alone the 23k PolarFire MPFS025T.
-
-**Measured Step 1 bring-up build (`build/synth_step1_v4.log`):** after removing
-the hardware ML-KEM controller (`mlkem.v`, `sampling.v`, `shake_sampler.v`,
-codec/compress) and — for the initial bring-up — the TRNG/DRBG clients, the
-ECP5 synthesis fits the 23k BeagleV-Fire with margin:
-
-```
- 18,832  LUT4          ← fits MPFS025T 23k LEs (Step 1 bring-up)
- 10,554  TRELLIS_FF
- 32      DP16KD
- 17      MULT18X18D
-```
-
-The KAT self-test firmware (`fw/mlkem_sw.c`, fixed seeds) does not touch the
-TRNG/DRBG MMIO, so the bring-up build omits them; they are restored once a
-device with more budget is available (ULX3S, or when the ML-KEM software path
-needs real keygen/encaps on the BeagleV-Fire).
-
----
-
-## Two-step deployment plan (C / FPGA partition)
-
-Because the full hardware crypto path exceeds every current target, Quarc is
-partitioned in two steps. Step 1 is the 23k-lane (BeagleV-Fire), Step 2 is the
-84k-lane (ULX3S) which moves crypto back into fabric.
-
-### Step 1 — BeagleV-Fire, PolarFire MPFS025T (23k LEs) — crypto in C
-
-Minimal fabric; the PQ algorithms run as firmware over MMIO coprocessors.
-
-| On FPGA (RTL)                       | In C (`fw/*.c`)                     |
-| ----------------------------------- | ----------------------------------- |
-| Keccak-f[1600] (`keccak_engine.v`)  | ML-KEM-768 algorithm (`mlkem_sw.c`) |
-| SHA-3/SHAKE wrapper (`sha3.v`)      | ML-KEM K-PKE encode/decode          |
-| NTT/iNTT + basemul (`ntt.v`)        | CBD sampling                        |
-| TRNG + DRBG (`trng.sv`, `drbg.v`)    | keygen/encaps/decaps orchestration  |
-| Ibex RV32IMC soft core              | boot/secure-boot                    |
-| Wishbone bus, UART, timer, ROM, RAM | drivers, Noise channel, dispatcher  |
-| Lifecycle + rollback counters       | command handlers                    |
-
-> Bring-up note: the initial Step 1 build for board testing drops the
-> `trng.sv`/`drbg.v` row above (KAT self-test uses fixed seeds) to fit 23k;
-> they return for real keygen. See "Module LUT Budget (measured)".
-
-The current Ibex build includes the key enforcer with its private port
-disabled. The masked C reference drives `sha3_masked.sv` and `ntt.sv`
-over MMIO. The hardware ML-KEM and ML-DSA controllers and SPI slave
-remain outside this build.
-
-### Step 2 — ULX3S, ECP5-85K (84k LUTs) — move crypto back into fabric
-
-With 84k LUTs, hardware accelerators return and C shrinks to a thin driver.
-
-| On FPGA (RTL)                            | In C (`fw/*.c`)           |
-| ---------------------------------------- | ------------------------- |
-| All of Step 1, **plus:**                 | Boot/secure-boot          |
-| ML-KEM controller (`mlkem.v` + sampling) | Command dispatch (thin)   |
-| ML-DSA controller (`mldsa.v`)            | Noise channel, drivers    |
-| KUE + keystore (BRAM)                    | No ML-KEM algorithm logic |
-| SPI slave (`spi_slave.v`)                |                           |
-
-Hardware ML-DSA and the hardware ML-KEM datapath are the main consumers of the
-extra ~60k LUTs. Full security stack (KUE, keystore, SPI host channel, ML-DSA)
-is a Phase 5–7 concern, still in progress.
+The BeagleV-Fire cape tests individual accelerators. The separate C
+reference drives SHA-3 and NTT over MMIO and handles shares in CPU RAM.
+The Ibex hardware loopback uses `fw/boot_mlkem.S` to issue commands to
+`kem_private.sv`. The engine handles the entire ML-KEM operation, including
+sampling, key storage and implicit rejection. ML-DSA, lifecycle control,
+anti-rollback and the host channel remain integration work.
 
 ### FPGA targets
 
 | Board        | FPGA                                   | Flow                           | Partition                                                                             | Status                                                                                                                                                                                    |
 | ------------ | -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | BeagleV-Fire | Microchip PolarFire MPFS025T (23k LEs) | Microchip Libero (PDC pins)    | Step 1: crypto in C (`mlkem_sw.c` over sha3+ntt MMIO); no hw ML-KEM/ML-DSA controller | Cape gateware built + flashed; SHA-3 + fwd/inv NTT verified on silicon; **NTT basemul timing closure open** (see [`guides/gateware-build-flash.md`](guides/gateware-build-flash.md) §6.4) |
-| ULX3S        | Lattice ECP5-85K (84k LUTs)            | yosys + nextpnr-ecp5 + ecppack | Step 2: move ML-KEM/ML-DSA/KUE/keystore/SPI back into fabric; C becomes thin driver   | Primary dev target; bitstream builds, 27 MHz                                                                                                                                              |
+| ULX3S        | Lattice ECP5-85K (84k LUTs)            | yosys + nextpnr-ecp5 + ecppack | Ibex, PMP, private ML-KEM engine and key slots | Placed at an estimated 14.91 MHz. Routing and 15 MHz timing closure remain open.                                                                                                                                              |
 
 For the BeagleV-Fire (Step 1), the SE runs in the PolarFire fabric and is driven
 by the SoC's own RISC-V cores (Linux) over an AXI/SPI bridge, replacing the
@@ -201,21 +126,20 @@ fetches to ROM and rejects unmapped pages inside the two MMIO windows.
     0x2000_0100 UART, 0x2000_0200 timer/watchdog
 ```
 
-Each listed MMIO device occupies 256 bytes. SPI, lifecycle, rollback and
-hardware ML-KEM have no CPU mapping in this build.
+Each listed MMIO device occupies 256 bytes. The KUE page carries the hardware ML-KEM commands. SPI, lifecycle and rollback have no CPU mapping in this build.
 
 ---
 
-## SPI Command Set
+## Proposed SPI Command Set
 
-All commands require an established Noise IK session (except `CHANNEL_INIT`). All commands are lifecycle-gated in hardware.
+The planned interface requires a Noise IK session except for `CHANNEL_INIT` and hardware lifecycle checks for every command. See the [current command page](key-slots.md#cpu-interface) for the implemented interface.
 
 | ID   | Command         | Description                                                                 |
 | ---- | --------------- | --------------------------------------------------------------------------- |
 | 0x01 | `PING`          | Liveness check; returns firmware version, lifecycle state, TRNG health      |
 | 0x02 | `GET_RANDOM`    | Return up to 64 bytes from DRBG                                             |
 | 0x10 | `KEM_KEYGEN`    | Generate ML-KEM-768 keypair; dk stored in slot                              |
-| 0x11 | `KEM_ENCAP`     | Encapsulate with provided ek; return ciphertext + shared secret             |
+| 0x11 | `KEM_ENCAP`     | Encapsulate with provided ek and return ciphertext, keeping the session in hardware             |
 | 0x12 | `KEM_DECAP`     | Decapsulate using slot dk (KUE enforces DECAP_ONLY)                         |
 | 0x20 | `DSA_KEYGEN`    | Generate ML-DSA-65 keypair; sk stored in slot                               |
 | 0x21 | `DSA_SIGN`      | Sign message hash using slot sk (KUE enforces SIGN_ONLY)                    |

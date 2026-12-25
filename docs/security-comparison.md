@@ -12,7 +12,7 @@ when every PMP entry is locked.
 | CPU | Ibex v2.1.0, single core | SecureIbex with lockstep | SecureIbex with lockstep |
 | CPU access checks | 16 PMP regions, locked at boot, MMWP and MML | Ibex PMP disabled | 16-region ePMP in RV32I mode |
 | Memory integrity | Plain ROM and RAM, integrity inputs tied low | CPU memory ECC with limits on partial writes | SRAM ECC and scrambling, ROM digest check |
-| Key handling | Private slots tested separately. Firmware shares remain in CPU RAM | Key Distribution Block and dedicated key bus to crypto modules | Hardware key sideload to selected engines |
+| Key handling | Private ML-KEM engine and volatile slots. Separate C reference uses CPU RAM | Key Distribution Block and dedicated key bus to crypto modules | Hardware key sideload to selected engines |
 | CPU fault handling | Major alert outputs unconnected | CPU subsystem exports major alerts | Hardware alerts feed escalation logic |
 
 TROPIC01 sources at commit `740953d` include the
@@ -36,11 +36,10 @@ silicon revision or certification.
 
 ## Priorities before using real keys
 
-1. **Isolate key operations.** Connect the [slot enforcer](key-slots.md) to
-   the trusted provisioning controller and masked engine. Keep both
-   shares and all intermediate state off the CPU bus. Verify that reads,
-   denied commands, aborts and resets cannot expose working state. Require
-   zeroization before reporting completion or allowing reuse.
+1. **Authorize key operations.** Replace the prototype's fixed slot
+   provisioning mask with lifecycle and requester checks. Verify isolation
+   across the [engine and enforcer](key-slots.md), including during resets
+   and aborts. Evaluate the complete datapath for physical leakage.
 2. **Harden the CPU and memory together.** Integrate the pinned Ibex
    `opentitan` configuration with real integrity bits, protected storage,
    cache key provisioning and a hardware alert response. Preserve protection

@@ -13,6 +13,11 @@ the guides when you have a board in front of you.
 
 ## Current status
 
+The Ibex SoC uses the [private SystemVerilog ML-KEM engine](key-slots.md).
+The [IP block plan](ip-block-plan.md) describes the chip target. The board
+results below refer to earlier builds and do not establish timing or security
+of the integrated private engine.
+
 The Step 1 crypto fabric is built, flashed, and proven on silicon for SHA-3
 and the NTT butterflies. The one blocker before end-to-end ML-KEM on hardware
 is an NTT basemul setup-timing violation, documented in
@@ -24,11 +29,11 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 | ------------------- | -------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 — Foundation      | Ibex boots on ULX3S, UART "QUARC v0"   | Physical board test                     | ✅ sim + synth + PnR verified (26.9 MHz)                                                                                                                       |
 | 1 — Keccak          | SHA-3/SHAKE engine                     | 100% NIST SHA-3 KAT + SymbiYosys proof  | ✅ 72/72 KAT, formal BMC, bus-wired, firmware self-test passes; **silicon verified**                                                                           |
-| 2 — Entropy         | TRNG + SHAKE-256 DRBG                  | SP 800-22 pass + DRBG KAT               | 🟡 RCT/APT health and DRBG verified in simulation; **no real entropy source yet** (`trng.v` synthesizes an LFSR placeholder); not wired into the current SoC bus                                       |
+| 2 — Entropy         | TRNG + SHAKE-256 DRBG                  | SP 800-22 pass + DRBG KAT               | 🟡 Health tests simulated. FPGA ring entropy remains unmeasured. |
 | 3 — NTT             | Shared NTT/iNTT engine                 | NTT(iNTT(p))==p + zeroization formal    | 🟡 rewritten in SystemVerilog: 970 LUTs, 65.6 MHz on ECP5, 48 random/corner cases plus KATs pass; **needs a new BeagleV-Fire build** to confirm the basemul fix ([Guide 2 §6.4](guides/gateware-build-flash.md)); formal pending |
-| 4 — ML-KEM          | ML-KEM-768 + KUE integration           | 100% FIPS 203 KAT + KUE rejection tests | 🟡 software path (`mlkem_sw.c`) verified (host KAT PASS); hardware-controller increment not started                                                            |
+| 4 — ML-KEM          | ML-KEM-768 + KUE integration           | 100% FIPS 203 KAT + KUE rejection tests | 🟡 Private keygen, encapsulation, decapsulation and implicit rejection tested in RTL. Ibex loopback passed. Full ACVP coverage pending. |
 | 5 — ML-DSA          | ML-DSA-65 + hardware rejection sampler | 100% FIPS 204 KAT + timing at 50 MHz    | ⚪ not started                                                                                                                                                 |
-| 6 — Security Policy | KUE, PMP, lifecycle, rollback formal   | All 6 SymbiYosys proofs pass            | ⚪ not started                                                                                                                                                 |
+| 6 — Security Policy | KUE, PMP, lifecycle, rollback formal   | All 6 SymbiYosys proofs pass            | 🟡 KUE policy proof and PMP simulation pass. Lifecycle and rollback remain open. |
 | 7 — SPI + Channel   | Noise IK, AES-GCM, all 14 commands     | Encrypted session end-to-end            | ⚪ not started                                                                                                                                                 |
 | 8 — Integration     | Secure boot, 24h soak, OTA demo        | All PRD v1.1 Section 9.5 criteria       | ⚪ not started                                                                                                                                                 |
 

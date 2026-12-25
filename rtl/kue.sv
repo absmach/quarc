@@ -12,6 +12,7 @@ module kue #(
     input  logic [31:0] bus_wdata,
     output logic [31:0] bus_rdata,
     output logic bus_ack, irq_done, irq_error,
+    output wire idle, commit,
 
     // Trusted provisioning controller, independent of CPU writes.
     input  logic provision_ok, erase_ok,
@@ -21,7 +22,7 @@ module kue #(
 
     // Private engine interface. One accepted command at a time.
     input  logic engine_ready, engine_done, engine_abort, engine_clean,
-    output logic engine_start, engine_keygen, wipe_req,
+    output logic engine_start, engine_keygen, engine_encaps, wipe_req,
     input  logic pair_valid,
     output logic pair_ready,
     input  logic [31:0] in0, in1,
@@ -31,7 +32,7 @@ module kue #(
 );
     localparam integer Width = $clog2(Pairs);
     localparam integer Depth = 8 * Pairs;
-    localparam logic [3:0] Decap = 1, Keygen = 2, Erase = 4;
+    localparam logic [3:0] Decap = 1, Keygen = 2, Erase = 4, Encaps = 5;
     typedef enum logic [3:0] {
         Boot, BootClean, Idle, Load, Fetch, Send, Finish, Clean, Scrub
     } state_t;
@@ -70,6 +71,8 @@ module kue #(
     assign out0 = key_valid ? q0 : 0;
     assign out1 = key_valid ? q1 : 0;
     assign wipe_req = !rst_n || state == Clean || state == Boot || state == BootClean;
+    assign idle = state == Idle;
+    assign commit = rst_n && state == Clean && engine_clean && !failed && !engine_abort;
     assign irq_done = irq_en[0] && done;
     assign irq_error = irq_en[1] && (denied || exhausted);
 
@@ -96,6 +99,7 @@ module kue #(
             valid <= 0;
             irq_en <= 0;
             engine_keygen <= 0;
+            engine_encaps <= 0;
             failed <= 0;
             done <= 0;
             denied <= 0;
@@ -146,6 +150,7 @@ module kue #(
                                     lim[target] <= use_limit;
                                     count[target] <= 0;
                                     engine_start <= 1;
+                                    engine_encaps <= 0;
                                     engine_keygen <= 1;
                                     state <= Load;
                                 end
@@ -156,8 +161,20 @@ module kue #(
                                 else if (limited) exhausted <= 1;
                                 else begin
                                     engine_start <= 1;
+                                    engine_encaps <= 0;
                                     engine_keygen <= 0;
                                     state <= Fetch;
+                                end
+                            end
+                            // Encapsulation takes a public key and never opens a slot.
+                            Encaps: begin
+                                if (target != 0 || !engine_ready || engine_abort || engine_done)
+                                    denied <= 1;
+                                else begin
+                                    engine_start <= 1;
+                                    engine_keygen <= 0;
+                                    engine_encaps <= 1;
+                                    state <= Finish;
                                 end
                             end
                             Erase: begin
@@ -196,7 +213,7 @@ module kue #(
                         end
                     end else begin
                         if (engine_keygen) valid[slot] <= 1;
-                        else if (count[slot] != 16'hffff) count[slot] <= count[slot] + 1'b1;
+                        else if (!engine_encaps && count[slot] != 16'hffff) count[slot] <= count[slot] + 1'b1;
                         done <= 1;
                         state <= Idle;
                     end
@@ -222,7 +239,7 @@ module kue #(
     wire watched_valid = valid[watch];
     wire [15:0] watched_count = count[watch];
     wire commit_use = state == Clean && engine_clean && !failed && !engine_abort &&
-                      !engine_keygen && slot == watch;
+                      !engine_keygen && !engine_encaps && slot == watch;
     wire commit_key = state == Clean && engine_clean && !failed && !engine_abort &&
                       engine_keygen && slot == watch;
     always @(posedge clk) begin
@@ -236,7 +253,11 @@ module kue #(
             if (state == Scrub || state == Load) assert(!valid[slot]);
             if (state == Load) assert(engine_keygen);
             if (state == Fetch || state == Send) assert(!engine_keygen);
-            if (active || state == Clean) begin
+            if (engine_encaps) begin
+                assert(!engine_keygen && !read_en && !key_valid && !pair_ready);
+                assert(state != Fetch && state != Send && state != Load);
+            end
+            if ((active || state == Clean) && !engine_encaps) begin
                 assert(flags[slot][2:0] == 3'b110);
                 assert(valid[slot] == !engine_keygen);
                 if (!engine_keygen) assert(lim[slot] == 0 || count[slot] < lim[slot]);
@@ -255,11 +276,12 @@ module kue #(
                 assert(idx == $past(idx) + 1'b1);
             end
             if (wiping && rst_n) assert(write_en && !read_en);
-            if (state == Finish) assert(last);
+            if (state == Finish && !engine_encaps) assert(last);
             if (engine_start) begin
                 assert($past(rst_n && state == Idle && cmd && full && engine_ready));
                 assert(slot == $past(target));
                 if (engine_keygen) assert($past(op == Keygen && provision_ok && grant_slot == target));
+                else if (engine_encaps) assert($past(op == Encaps && target == 0));
                 else assert($past(op == Decap && allowed && !limited));
             end
             if (!key_valid) assert({out0,out1} == 0);

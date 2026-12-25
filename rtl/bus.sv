@@ -230,22 +230,27 @@ module quarc_bus #(
         .bus_rdata  (trng_rdata),
         .irq_health (trng_irq)
     );
-    // KUE command/status page. Until the private engine and lifecycle
-    // controller are connected, no CPU command can provision or use a slot.
+    // Private ML-KEM engine. The shared secret terminates at the private
+    // session registers until a channel engine consumes it. No CPU readback.
     wire kue_ack, kue_done, kue_error;
     wire [31:0] kue_rdata;
-    kue u_kue (
+    wire kem_valid, kem_fail, kem_ready;
+    wire [31:0] kem_word;
+    (* keep *) wire session_valid;
+    (* keep *) wire [255:0] session0, session1;
+    kem_entropy private_entropy (
+        .clk(clk), .rst_n(rst_n), .ready(kem_ready), .valid(kem_valid),
+        .fail(kem_fail), .word_out(kem_word)
+    );
+    kem_private u_kem (
         .clk(clk), .rst_n(rst_n),
         .bus_req(data_gnt && kue_sel), .bus_we(data_we), .bus_be(data_be),
         .bus_addr(periph_addr), .bus_wdata(data_wdata),
         .bus_rdata(kue_rdata), .bus_ack(kue_ack),
         .irq_done(kue_done), .irq_error(kue_error),
-        .provision_ok(1'b0), .erase_ok(1'b0), .grant_slot(3'b0),
-        .policy(4'b0), .use_limit(16'b0),
-        .engine_ready(1'b0), .engine_done(1'b0), .engine_abort(1'b0),
-        .engine_clean(1'b1), .engine_start(), .engine_keygen(), .wipe_req(),
-        .pair_valid(1'b0), .pair_ready(), .in0(32'b0), .in1(32'b0),
-        .key_valid(), .key_ready(1'b0), .out0(), .out1()
+        .entropy_valid(kem_valid), .entropy_fail(kem_fail),
+        .entropy_word(kem_word), .entropy_ready(kem_ready),
+        .session_valid(session_valid), .session0(session0), .session1(session1)
     );
     assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq | kue_done | kue_error;
 

@@ -2,10 +2,13 @@
 
 Quarc is an open-source FPGA prototype of a post-quantum secure element
 for IoT. An Ibex RISC-V core boots from ROM and locks memory protection.
-The current ML-KEM-768 firmware uses SHA-3 and NTT accelerators and handles
-secret shares in CPU-accessible memory. Hardware key isolation and verified
-boot remain design goals. See the [security comparison](docs/security-comparison.md)
-and [IP block plan](docs/ip-block-plan.md).
+The [private ML-KEM-768 engine](docs/key-slots.md) generates
+keys in volatile slots and performs encapsulation and decapsulation in
+SystemVerilog. Ibex exchanges public keys, ciphertexts and status. Session
+shares stay in hardware. The separate C reference still uses CPU memory.
+Verified boot and the secure channel remain design goals. See the
+[security comparison](docs/security-comparison.md) and
+[IP block plan](docs/ip-block-plan.md).
 
 ## Target features
 
@@ -20,10 +23,10 @@ and [IP block plan](docs/ip-block-plan.md).
 | Phase | Deliverable                               | Status                                    |
 | :---: | ----------------------------------------- | ----------------------------------------- |
 |  0–1  | Foundation, Keccak/SHA-3                  | verified                                  |
-|   2   | Entropy (TRNG, DRBG)                      | sim-verified; TRNG source is a placeholder |
+|   2   | Entropy (TRNG, DRBG)                      | ring source needs entropy measurements   |
 |   3   | NTT engine                                | sim-verified; basemul timing closure open |
-|   4   | ML-KEM-768                                | software path passes the full KAT         |
-|  5–8  | ML-DSA, security policy, SPI, integration | not started                               |
+|   4   | ML-KEM-768                                | private engine and C reference tested     |
+|  5–8  | ML-DSA, security policy, SPI, integration | PMP and slot policy implemented           |
 
 SHA-3 and the NTT butterflies are verified on silicon (BeagleV-Fire); the full
 ML-KEM-768 KAT on the board is blocked by basemul timing closure. Details in the
@@ -36,7 +39,7 @@ git clone <repo-url> quarc && cd quarc
 git submodule update --init --recursive
 
 # host self-test, no hardware needed
-cd tools/host_test && make run    # expect: HOST KAT: PASS
+make -C tools/host_test run    # expect: HOST KAT: PASS
 
 # unit tests and lint: verilator, python3, C++ compiler
 make -j4 test
@@ -47,6 +50,8 @@ scripts/get_sv2v.sh ~/.local/bin
 make -j4 test SIM=icarus
 
 # firmware on the simulated SoC; needs sv2v and a RISC-V GCC
+make test-kem-private
+make test-mlkem-soc CROSS=riscv64-unknown-elf-
 make test-soc CROSS=riscv64-unknown-elf-
 
 # formal proofs (sby, yices), full SoC simulation, synthesis (yosys)
