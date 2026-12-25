@@ -5,13 +5,18 @@
 // The bus maps the ROM region on the data port (read-only) so .rodata and
 // .data initialisers stored in the ROM are readable by the program.
 
+#include "pmp.h"
+
     .section .text.init
     .globl _start
+    TRAP_VECTORS trap
     // Ibex boots at boot_addr[31:8]||0x80 == 0x80.
     .org 0x80
 
-    .globl _start
 _start:
+    // Memory protection comes first; nothing runs if it cannot be set up
+    PMP_LOCK hang
+
     // stack grows down from the top of DRAM (0x0001_4000 + 32 KiB)
     li      sp, 0x0001C000
 
@@ -40,4 +45,22 @@ hang:
     wfi
     j       hang
 
+// Any trap is fatal: report it and stop. C code may be broken here, so this
+// uses no stack.
+trap:
+    li      t0, 0x20000100          // UART
+    la      t1, trap_msg
+1:  lbu     t2, 0(t1)
+    beqz    t2, hang
+2:  lw      t3, 4(t0)
+    andi    t3, t3, 1
+    bnez    t3, 2b
+    sb      t2, 0(t0)
+    addi    t1, t1, 1
+    j       1b
+
+    .section .rodata
+trap_msg: .asciz "TRAP FAIL\r\n"
+
+    .section .text.init
     .size _start, . - _start

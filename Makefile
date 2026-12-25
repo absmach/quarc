@@ -172,7 +172,7 @@ sp80022: drbg-collect
 # submodule, sv2v and a RISC-V GCC. tb_entropy_soc and tb_mlkem_soc have no
 # target: the current bus does not include the TRNG, DRBG or mlkem.v.
 # ---------------------------------------------------------------------------
-SOC_TESTS := sha3 ntt ram mlkem-sw
+SOC_TESTS := sha3 ntt ram pmp mlkem-sw
 SOC_CHECKS := test-boot-soc $(addprefix test-,$(addsuffix -soc,$(SOC_TESTS)))
 test-soc: $(SOC_CHECKS)
 	@echo "ALL SOC TESTS PASSED"

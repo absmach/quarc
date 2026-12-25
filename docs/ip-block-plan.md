@@ -60,7 +60,9 @@ as supported. Anything else loses the verification behind it.
 - **Version:** v2.1.0 (`38c0709`), the one in OpenTitan's Earlgrey-PROD-M6
   production tapeout.
 - **v1 configuration:** `maxperf-pmp-bmbalanced`, with 16 PMP regions. The PMP
-  protects nothing until the boot ROM programs and locks it.
+  denies everything by default: `fw/pmp.h` programs and locks it before anything
+  else runs. Code runs only from the ROM, data is never executable, and the CPU
+  cannot reach the key store. `boot_pmp.S` tries to break this on the SoC.
 - **Final chip candidate: `opentitan`.** Adds dual-core lockstep (two CPU copies
   that check each other), an ECC-protected scrambled instruction cache and
   data-independent timing. It is the closest to Tropic Square's TROPIC01, which
