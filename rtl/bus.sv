@@ -145,6 +145,7 @@ module quarc_bus #(
     wire timer_sel       = data_periph_sel && (data_addr[15:8] == 8'h02);
     wire spi_sel         = data_periph_sel && (data_addr[15:8] == 8'h00);
     assign sha3_sel      = data_crypto_sel && (data_addr[15:8] == 8'h00);
+    wire trng_sel        = data_crypto_sel && (data_addr[15:8] == 8'h05);
     wire ntt_sel         = data_crypto_sel && (data_addr[15:8] == 8'h08);
     wire mlkem_sel       = data_crypto_sel && (data_addr[15:8] == 8'h09);
 
@@ -212,7 +213,6 @@ module quarc_bus #(
         .bus_rdata (sha3_rdata),
         .irq_done  (sha3_irq)
     );
-    assign irq_external = uart_irq | sha3_irq | ntt_irq;
 
     // ── NTT (base 0x1000_0800) ───────────────────────────────────────────────
     ntt u_ntt (
@@ -228,6 +228,26 @@ module quarc_bus #(
         .c_rdata   (), .c_ack(),
         .irq_done  (ntt_irq)
     );
+
+    // ── TRNG (base 0x1000_0500) ──────────────────────────────────────────────
+    logic        noise_en, noise, trng_irq;
+    logic [31:0] trng_rdata;
+
+    noise_source u_noise (.clk(clk), .en(noise_en), .noise(noise));
+
+    trng u_trng (
+        .clk        (clk),
+        .rst_n      (rst_n),
+        .noise_en   (noise_en),
+        .noise      (noise),
+        .bus_req    (data_gnt && trng_sel),
+        .bus_we     (data_we),
+        .bus_addr   (data_addr[7:0]),
+        .bus_wdata  (data_wdata),
+        .bus_rdata  (trng_rdata),
+        .irq_health (trng_irq)
+    );
+    assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq;
 
     // ── Data RAM (0x0001_4000, 16 KiB) ────────────────────────────────────────
     logic        ram_rvalid;
@@ -252,12 +272,13 @@ module quarc_bus #(
 
     // ── Data response mux ────────────────────────────────────────────────────
     // Latch which device responded so we can mux rdata one cycle later.
-    logic uart_sel_q, timer_sel_q, spi_sel_q, ntt_sel_q, mlkem_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
+    logic uart_sel_q, timer_sel_q, spi_sel_q, trng_sel_q, ntt_sel_q, mlkem_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
             spi_sel_q   <= 1'b0;
+            trng_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
             mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
@@ -268,6 +289,7 @@ module quarc_bus #(
             uart_sel_q  <= uart_sel;
             timer_sel_q <= timer_sel;
             spi_sel_q   <= spi_sel;
+            trng_sel_q  <= trng_sel;
             ntt_sel_q   <= ntt_sel;
             mlkem_sel_q <= mlkem_sel;
             ram_sel_q   <= data_ram_sel;
@@ -278,6 +300,7 @@ module quarc_bus #(
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
             spi_sel_q   <= 1'b0;
+            trng_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
             mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
@@ -308,6 +331,8 @@ module quarc_bus #(
             data_rdata = timer_rdata;
         else if (sha3_rsp_q)
             data_rdata = sha3_rdata;
+        else if (trng_sel_q && was_read_q)
+            data_rdata = trng_rdata;
         else if (ntt_sel_q && was_read_q)
             data_rdata = ntt_rdata;
         else if (ram_sel_q && was_read_q)

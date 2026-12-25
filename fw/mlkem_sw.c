@@ -25,7 +25,11 @@
 #else
 #define SHA3_BASE     0x10000000u
 #define NTT_BASE      0x10000800u
+#define TRNG_BASE     0x10000500u
 #endif
+#define TRNG_CTRL     0x00
+#define TRNG_STATUS   0x04
+#define TRNG_RANDOM   0x08
 #define SHA3_CTRL     0x00
 #define SHA3_STATUS   0x04
 #define SHA3_MODE     0x08
@@ -123,14 +127,25 @@ static inline u32 minu(u32 a, u32 b) { return a < b ? a : b; }
 // sha3 coprocessor: absorb a message, squeeze n bytes
 // ---------------------------------------------------------------------------
 // The SoC's masked SHA-3 refuses to run until its mask generator is seeded.
-// TODO: this seed is fixed, so the masks are predictable and protect nothing.
-// Take it from a physical noise source; rtl/trng.v is only a placeholder.
-// Older sha3 blocks ignore this register.
-static void sha3_seed(void)
+// Raw noise is enough for that; keys would need the DRBG. Returns nonzero if
+// the noise source fails its health tests. The BeagleV-Fire cape and the host
+// emulation have neither block.
+static int sha3_seed(void)
 {
-    u32 i;
+#if !defined(BVF_MMIO) && !defined(HOST_TEST)
+    u32 i, st;
 
-    for (i = 0; i < 5; i++) put32(SHA3_BASE + SHA3_SEED, 0x9E3779B9u * (i + 1));
+    put32(TRNG_BASE + TRNG_CTRL, 1);
+    for (i = 0; i < 5; i++) {
+        do {
+            st = get32(TRNG_BASE + TRNG_STATUS);
+            if (st & 0x02) return 1;
+        } while (!(st & 0x01));
+        put32(SHA3_BASE + SHA3_SEED, get32(TRNG_BASE + TRNG_RANDOM));
+    }
+    put32(TRNG_BASE + TRNG_CTRL, 0);
+#endif
+    return 0;
 }
 
 static void sha3_run(u32 mode, const u8 *msg, u32 len, u8 *out, u32 outlen)
@@ -564,7 +579,10 @@ int main(void)
     int i;
     u8 fail = 0;
 
-    sha3_seed();
+    if (sha3_seed() != 0) {
+        uart_puts("TRNG FAIL\r\n");
+        return 1;
+    }
 
     for (i = 0; i < 32; i++) { kat_d[i] = (u8)i; kat_z[i] = (u8)(32 + i); kat_m[i] = (u8)(64 + i); }
 

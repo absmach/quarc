@@ -121,7 +121,7 @@ Measured on the current tree (ECP5 `synth_ecp5` as a fabric-fit proxy):
 | TRELLIS_FF    | 10,554            | —        |
 | DP16KD (BRAM) | 32                | —        |
 
-Fits the 23k-logic-element MPFS025T with margin. Restore `trng.v`/`drbg.v`
+Fits the 23k-logic-element MPFS025T with margin. Restore `trng.sv`/`drbg.v`
 for real (non-KAT) keygen.
 
 ## 4. BeagleV-Fire board bring-up

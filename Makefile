@@ -46,9 +46,10 @@ endif
 export SIM
 
 # Plain enough SystemVerilog for every tool, so these are not converted
-SYS_SV     := rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv
+SYS_SV     := rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv \
+              rtl/trng.sv rtl/noise_source.sv
 QUARC_SRCS := $(SYS_SV) rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v \
-               rtl/mlkem.v rtl/shake_sampler.v rtl/sampling.v rtl/mldsa.v rtl/trng.v rtl/drbg.v \
+               rtl/mlkem.v rtl/shake_sampler.v rtl/sampling.v rtl/mldsa.v rtl/drbg.v \
                rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
                rtl/spi_slave.v
 # synthesis sources, then simulation sources
@@ -130,7 +131,7 @@ SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
 SRC_drbg          := $(KECCAK) rtl/drbg.v tb/tb_drbg.sv
-SRC_trng          := rtl/trng.v tb/tb_trng.sv
+SRC_trng          := rtl/trng.sv tb/tb_trng.sv
 SRC_ntt           := $(NTT_SIM) tb/tb_ntt.sv
 SRC_ntt-c         := $(NTT_SIM) tb/tb_ntt_c.sv
 SRC_ntt-rand      := $(if $(filter icarus,$(SIM)),build/v/tb_ntt_rand.v,$(NTT_SV) tb/tb_ntt_rand.sv)
@@ -194,7 +195,7 @@ synth-step1: $(STEP1_SRCS)
 pnr: synth
 	nextpnr-ecp5 --85k --package CABGA381 --json build/quarc.json \
 	             --lpf boards/ulx3s.lpf --textcfg build/quarc.config \
-	             --freq 25 --timing-allow-fail 2>&1 | tee build/pnr.log
+	             --freq 25 --timing-allow-fail --ignore-loops 2>&1 | tee build/pnr.log
 	@grep -E "Max frequency|critical path" build/pnr.log
 
 bitstream: pnr
@@ -268,7 +269,7 @@ LINT_TOPS  := sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compre
               lifecycle rollback spi_slave
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
-		verilator --lint-only -Wall $(LINT_WAIVE) -Irtl scripts/lint.vlt \
+		verilator --lint-only -Wall $(LINT_WAIVE) -DQUARC_SIM -Irtl scripts/lint.vlt \
 			$(NTT_SV) $(KMASK_SV) $(filter-out rtl/top.sv,$(SYS_SV)) $(wildcard rtl/*.v) --top-module $$t || exit 1; done
 
 clean:

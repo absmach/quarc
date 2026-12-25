@@ -1,179 +1,106 @@
-// tb_trng.sv - TRNG health-test testbench
-//
-// Samples every clock (SAMPLE_DIV=1) so the testbench controls each raw bit:
-// 1) RCT: a stuck bit for >=13 samples -> rct_fail + health_fail.
-// 2) APT: a 90%-biased stream (9 ones / 1 zero) -> apt_fail + health_fail.
-// 3) Normal (balanced) operation -> no health_fail, 32-bit words accumulate.
-
+// tb_trng.sv - health tests and word collection of the TRNG
+`default_nettype none
 `timescale 1ns/1ps
 
 module tb_trng;
-
-    reg clk = 1'b0;
+    reg clk = 0, rst_n = 0, noise = 0, req = 0, we = 0;
     always #5 clk = ~clk;
+    reg  [7:0]  addr = 0;
+    reg  [31:0] wdata = 0;
+    wire [31:0] rdata;
+    wire        noise_en, irq;
+    trng #(.SAMPLE_DIV(1)) dut (.clk(clk), .rst_n(rst_n), .noise_en(noise_en), .noise(noise),
+        .bus_req(req), .bus_we(we), .bus_addr(addr), .bus_wdata(wdata), .bus_rdata(rdata), .irq_health(irq));
 
-    reg        rst_n;
-    reg        bus_req, bus_we;
-    reg [7:0]  bus_addr;
-    reg [31:0] bus_wdata;
-    wire [31:0] bus_rdata;
-    wire        bus_ack, irq_health;
+    // Every sample the TRNG takes, to check the words against
+    reg     hist [0:262143];
+    integer n = 0;
+    always @(posedge clk) if (rst_n && dut.tick) begin hist[n] = dut.sample; n = n + 1; end
 
-    reg        inject_en_i, inject_bit_i;
+    integer errors = 0, i, k, ptr, words, zeros;
+    reg [31:0] v;
+    reg        ok;
 
-    trng #(.SAMPLE_DIV(7'd1)) dut (
-        .clk(clk), .rst_n(rst_n),
-        .bus_req(bus_req), .bus_we(bus_we),
-        .bus_addr(bus_addr), .bus_wdata(bus_wdata),
-        .bus_rdata(bus_rdata), .bus_ack(bus_ack), .irq_health(irq_health),
-        .inject_en_i(inject_en_i), .inject_bit_i(inject_bit_i)
-    );
-
-    integer failures = 0;
-
-    task bus_write;
-        input [7:0]  addr;
-        input [31:0] data;
+    task bus(input w, input [7:0] a, input [31:0] d);
         begin
+            req = 1; we = w; addr = a; wdata = d;
             @(negedge clk);
-            bus_req = 1'b1; bus_we = 1'b1;
-            bus_addr = addr; bus_wdata = data;
-            @(negedge clk);
-            bus_req = 1'b0; bus_we = 1'b0;
+            req = 0; we = 0; v = rdata;
         end
     endtask
-
-    task bus_read;
-        input  [7:0]  addr;
-        output [31:0] val;
-        begin
-            @(negedge clk);
-            bus_req = 1'b1; bus_we = 1'b0; bus_addr = addr;
-            @(posedge clk);
-            val = bus_rdata;
-            @(negedge clk);
-            bus_req = 1'b0;
-        end
+    task check(input cond, input [255:0] name);
+        if (!cond) begin errors = errors + 1; $display("FAIL: %0s", name); end
     endtask
-
-    // polls STATUS until bit `idx` == `want`; returns 1 on success
-    task wait_health_bit;
-        input [1:0] idx;
-        input       want;
-        output      ok;
-        reg [31:0] st;
-        integer t;
-        begin : wait_health_bit_body
-            ok = 1'b0;
-            t = 0;
-            repeat (100000) begin
-                bus_read(8'h04, st);
-                if (st[idx] == want) begin
-                    ok = 1'b1;
-                    disable wait_health_bit_body;
-                end
-                t = t + 1;
-            end
-            $display("[%0t] FAIL: timeout waiting STATUS[%0d]=%0d", $time, idx, want);
-            failures = failures + 1;
-        end
-    endtask
-
-    task reset_chip;
+    task restart;
         begin
-            @(negedge clk);
-            rst_n = 1'b0;
-            repeat (2) @(posedge clk);
-            rst_n = 1'b1;
-            repeat (2) @(posedge clk);
-            inject_en_i = 1'b0;
-            inject_bit_i = 1'b0;
-            bus_write(8'h00, 32'h1);   // enable
+            rst_n = 0; noise = 0;
+            repeat (2) @(negedge clk);
+            rst_n = 1; n = 0;
+            bus(1, 8'h00, 1);
         end
     endtask
 
     initial begin
-        integer i;
-        reg ok;
-        $dumpfile("build/tb_trng.vcd");
-        $dumpvars(0, tb_trng);
-
-        rst_n = 1'b0;
-        bus_req = 1'b0; bus_we = 1'b0; bus_addr = 8'h0; bus_wdata = 32'h0;
-        inject_en_i = 1'b0; inject_bit_i = 1'b0;
-        #20 rst_n = 1'b1;
-        repeat (2) @(posedge clk);
-
-        // ------------------------------------------------------------------
-        // Test 1: RCT - stuck bit for >=13 samples
-        // ------------------------------------------------------------------
-        bus_write(8'h00, 32'h1);   // enable
-        inject_en_i  = 1'b1;
-        inject_bit_i = 1'b1;
-        wait_health_bit(2, 1'b1, ok);   // STATUS[2] = rct_fail
-        if (ok && irq_health === 1'b1) begin
-            $display("[%0t] PASS (RCT): rct_fail + irq on stuck bit", $time);
-        end else begin
-            $display("[%0t] FAIL (RCT): rct_fail/irq not observed", $time);
-            failures = failures + 1;
+        // Good source: no alarm, nothing before the startup test, fresh bits only
+        restart;
+        ptr = 1024; words = 0;
+        for (i = 0; i < 200000; i = i + 1) begin
+            noise = $random;
+            if (i % 97 < 2) begin                      // often later than a word takes
+                bus(0, (i % 97 == 0) ? 8'h04 : 8'h08, 0);
+                if (i % 97 == 0) begin
+                    check(!v[1], "alarm on a good source");
+                    if (v[0]) check(n >= 1024 + 32, "output before the startup test");
+                    ok = v[0];
+                end else if (ok) begin
+                    ok = 0;                            // word must be new samples in order
+                    while (!ok && ptr + 32 <= n) begin
+                        ok = 1;
+                        for (k = 0; k < 32; k = k + 1) if (hist[ptr+k] !== v[31-k]) ok = 0;
+                        ptr = ptr + (ok ? 32 : 1);
+                    end
+                    check(ok, "word is not made of unused samples");
+                    words = words + 1;
+                end else check(v == 0, "RANDOM not zero without a word");
+            end else @(negedge clk);
         end
+        check(words > 1500, "too few words");
 
-        // ------------------------------------------------------------------
-        // Test 2: APT - 90% biased stream (9 ones / 1 zero), runs < 13
-        // ------------------------------------------------------------------
-        @(negedge clk);
-        rst_n = 1'b0;
-        repeat (2) @(posedge clk);
-        rst_n = 1'b1;
-        repeat (2) @(posedge clk);
-        inject_en_i  = 1'b0;
-        inject_bit_i = 1'b0;
-        // Inject a '1' BEFORE enabling so the APT reference bit is 1; the
-        // 9-ones/1-zero pattern then gives ~90% ones, exceeding the cutoff.
-        inject_en_i  = 1'b1;
-        inject_bit_i = 1'b1;
-        bus_write(8'h00, 32'h1);   // enable (re-asserted after reset)
-        for (i = 0; i < 700; i = i + 1) begin
-            @(posedge clk);
-            inject_bit_i = (i % 10 < 9) ? 1'b1 : 1'b0;
-        end
-        inject_en_i = 1'b0;        // stop injecting so no post-loop stuck run
-        wait_health_bit(3, 1'b1, ok);   // STATUS[3] = apt_fail
-        if (ok) begin
-            $display("[%0t] PASS (APT): apt_fail on biased stream", $time);
-        end else begin
-            $display("[%0t] FAIL (APT): apt_fail not observed", $time);
-            failures = failures + 1;
-        end
+        // Run of 60 equal samples passes, 61 fails
+        restart;
+        for (i = 0; i < 200; i = i + 1) begin noise = i[0]; @(negedge clk); end
+        noise = 0; @(negedge clk);
+        noise = 1; repeat (60) @(negedge clk);
+        noise = 0; repeat (6) @(negedge clk);
+        check(!irq, "alarm on a run of 60");
+        noise = 1; repeat (61) @(negedge clk);
+        noise = 0; repeat (6) @(negedge clk);
+        bus(0, 8'h04, 0);
+        check(irq && v[1] && v[2] && !v[3] && !v[0], "run of 61 not caught");
+        check(!noise_en, "source still on after a failure");
+        bus(0, 8'h08, 0);
+        check(v == 0, "output after a failure");
+        bus(1, 8'h00, 0); bus(1, 8'h00, 1);
+        repeat (2000) begin noise = $random; @(negedge clk); end
+        bus(0, 8'h04, 0);
+        check(v[1] && !v[0], "failure cleared without reset");
 
-        // ------------------------------------------------------------------
-        // Test 3: normal (balanced) operation -> no health_fail, word ready
-        // ------------------------------------------------------------------
-        reset_chip;
-        // sim source = balanced toggle (inject disabled)
-        wait_health_bit(0, 1'b1, ok);   // STATUS[0] = ready (32-bit word)
-        if (!ok) begin
-            $display("[%0t] FAIL (normal): word never became ready", $time);
-            failures = failures + 1;
-        end else begin
-            begin : check_health
-                reg [31:0] st;
-                bus_read(8'h04, st);
-                if (st[1] === 1'b1) begin
-                    $display("[%0t] FAIL (normal): health_fail asserted without fault", $time);
-                    failures = failures + 1;
-                end else begin
-                    $display("[%0t] PASS (normal): no health_fail, word ready", $time);
-                end
-            end
-        end
+        // 90 percent ones in short runs: only the proportion test can see it
+        restart;
+        for (i = 0; i < 3000; i = i + 1) begin noise = (i % 10 != 0); @(negedge clk); end
+        bus(0, 8'h04, 0);
+        check(v[3] && !v[2] && v[1], "bias not caught");
 
-        #10;
-        if (failures == 0)
-            $display("PASS: TRNG health tests passed");
-        else
-            $display("FAIL: %0d TRNG checks failed", failures);
+        // Disabling drops collected bits and repeats the startup test
+        restart;
+        repeat (1200) begin noise = $random; @(negedge clk); end
+        bus(0, 8'h04, 0); check(v[0] && v[4], "no word after startup");
+        bus(1, 8'h00, 0);
+        bus(0, 8'h04, 0); check(!v[0] && !v[4], "word kept after disable");
+
+        if (errors == 0) $display("PASS: TRNG, %0d words checked", words);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
-
 endmodule
+`default_nettype wire

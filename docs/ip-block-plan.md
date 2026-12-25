@@ -11,7 +11,7 @@ A full secure element can be built around it later.
 | ---------------------------------------------- | ------------------------------------- |
 | ML-KEM-768 keygen, encaps, decaps              | ML-DSA-65 (v2)                        |
 | Key slots with usage policy enforced in RTL    | Non-volatile key storage, OTP         |
-| Entropy **input** port with health/valid flags | Physical entropy source (`trng.v`)    |
+| Entropy **input** port with health/valid flags | Physical entropy source of the chip   |
 | Constant-time operation, zeroization, masking  | Fault protection (v2)                 |
 | CPU memory protection (PMP), locked at boot    | Dual-core lockstep (see CPU below)    |
 | APB host port, one interrupt                   | SPI, Noise channel, secure boot, UART |
@@ -154,9 +154,10 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    generator) takes 5,244 LUT4 and is used in the SoC. The core passes a
    simulated first-order leakage test, which does not model glitches. The ML-KEM
    firmware test takes 126 ms with it instead of 105 ms at 25 MHz.
-   It does not protect the SoC yet: firmware seeds the mask generator with a
-   fixed value, because `trng.v` is still a placeholder that repeats the same
-   bits after every reset, and the NTT and the firmware still
-   handle secrets unmasked. Open: the masking scheme for those two.
+   Firmware seeds the mask generator from the TRNG (`trng.sv`), which samples
+   eight ring oscillators on the FPGA and runs the SP 800-90B health tests. How
+   much entropy the rings give has not been measured on a board yet. The NTT and
+   the firmware still handle secrets unmasked. Open: the masking scheme for
+   those two.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

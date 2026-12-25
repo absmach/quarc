@@ -1,13 +1,14 @@
 [options]
 mode bmc
-depth 40
+depth 72
 
 [engines]
 smtbmc yices
 
 [script]
-read_verilog -sv -D FORMAL -D QUARC_SIM trng.v
+read_verilog -sv -D FORMAL trng.sv
+chparam -set SAMPLE_DIV 1 -set STARTUP 8 trng
 prep -top trng
 
 [files]
-rtl/trng.v
+rtl/trng.sv

@@ -134,13 +134,13 @@ Minimal fabric; the PQ algorithms run as firmware over MMIO coprocessors.
 | Keccak-f[1600] (`keccak_engine.v`)  | ML-KEM-768 algorithm (`mlkem_sw.c`) |
 | SHA-3/SHAKE wrapper (`sha3.v`)      | ML-KEM K-PKE encode/decode          |
 | NTT/iNTT + basemul (`ntt.v`)        | CBD sampling                        |
-| TRNG + DRBG (`trng.v`, `drbg.v`)    | keygen/encaps/decaps orchestration  |
+| TRNG + DRBG (`trng.sv`, `drbg.v`)    | keygen/encaps/decaps orchestration  |
 | Ibex RV32IMC soft core              | boot/secure-boot                    |
 | Wishbone bus, UART, timer, ROM, RAM | drivers, Noise channel, dispatcher  |
 | Lifecycle + rollback counters       | command handlers                    |
 
 > Bring-up note: the initial Step 1 build for board testing drops the
-> `trng.v`/`drbg.v` row above (KAT self-test uses fixed seeds) to fit 23k;
+> `trng.sv`/`drbg.v` row above (KAT self-test uses fixed seeds) to fit 23k;
 > they return for real keygen. See "Module LUT Budget (measured)".
 
 Hardware ML-KEM controller (`mlkem.v`), sampling datapath (`sampling.v`,
@@ -384,7 +384,7 @@ quarc/
 │   ├── ntt.v              # Shared NTT/iNTT engine (q=3329, q=8380417)
 │   ├── mlkem.v            # ML-KEM-768 controller
 │   ├── mldsa.v            # ML-DSA-65 controller
-│   ├── trng.v             # TRNG (ring oscillators + SP 800-90B health tests)
+│   ├── trng.sv             # TRNG (ring oscillators + SP 800-90B health tests)
 │   ├── drbg.v             # SHAKE-256 DRBG
 │   ├── kue.v              # Key Usage Enforcer
 │   ├── keystore.v         # Key store controller (BRAM-backed, DMA-only)
