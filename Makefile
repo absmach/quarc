@@ -47,7 +47,7 @@ export SIM
 
 # Plain enough SystemVerilog for every tool, so these are not converted
 SYS_SV     := rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv \
-              rtl/trng.sv rtl/noise_source.sv
+              rtl/trng.sv rtl/noise_source.sv rtl/clock_gen.sv
 QUARC_SRCS := $(SYS_SV) rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v \
                rtl/mlkem.v rtl/shake_sampler.v rtl/sampling.v rtl/mldsa.v rtl/drbg.v \
                rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
@@ -62,7 +62,7 @@ STEP1_SRCS := $(IBEX_V) $(SYS_SV) $(KMASK_V) $(NTT_V)
 FW_HEX     := fw/boot.hex
 
 .PHONY: all sim synth synth-step1 pnr bitstream prog formal clean fw \
-        test test-host test-soc test-leakage leakage lint check-cape-sync cape-rtl
+        test test-host test-soc test-leakage leakage $(LEAK_TESTS) lint check-cape-sync cape-rtl
 
 all: bitstream
 
@@ -126,7 +126,7 @@ SRC_keccak        := rtl/keccak.v tb/tb_keccak.sv
 SRC_keccak-masked := $(KMASK_SIM) rtl/keccak.v tb/tb_keccak_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
-SRC_bus           := $(filter-out rtl/top.sv,$(SYS_SV)) $(NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
+SRC_bus           := $(filter-out rtl/top.sv rtl/clock_gen.sv,$(SYS_SV)) $(NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
@@ -192,10 +192,12 @@ synth-step1: $(STEP1_SRCS)
 	yosys -p "read_verilog -I rtl $(filter %.v,$(STEP1_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(STEP1_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth_step1.log
 
+# Fails, and leaves no usable bitstream, if the design misses the 20 MHz clock.
 pnr: synth
+	rm -f build/quarc.config
 	nextpnr-ecp5 --85k --package CABGA381 --json build/quarc.json \
 	             --lpf boards/ulx3s.lpf --textcfg build/quarc.config \
-	             --freq 25 --timing-allow-fail --ignore-loops 2>&1 | tee build/pnr.log
+	             --freq 20 --ignore-loops > build/pnr.log 2>&1 || { tail -5 build/pnr.log; exit 1; }
 	@grep -E "Max frequency|critical path" build/pnr.log
 
 bitstream: pnr
@@ -230,15 +232,21 @@ test: test-host $(addprefix test-,$(UNIT_TESTS)) test-cape kat $(if $(filter ver
 $(addprefix test-,$(UNIT_TESTS)): test-%: $(KAT_VEC) $(NTT_SIM) $(KMASK_SIM)
 	@scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
 
-# Fixed-versus-random statistics on the masked Keccak registers (Verilator only)
-leakage: | build
-	@mkdir -p build/vl/leakage
-	verilator --cc --exe --build -j 4 -O3 -CFLAGS -O2 --public-flat-rw -Wno-fatal -Wno-lint -Wno-style \
-		--top-module keccak_masked -Mdir build/vl/leakage $(KMASK_SV) $(abspath tb/leak_keccak_masked.cpp)
-	build/vl/leakage/Vkeccak_masked
+# Fixed-versus-random statistics on shared secrets (Verilator only)
+LEAK_keccak := --top-module keccak_masked $(KMASK_SV) $(abspath tb/leak_keccak_masked.cpp)
+LEAK_ntt    := --top-module ntt -Irtl $(NTT_SV) $(abspath tb/leak_ntt.cpp)
+LEAK_TESTS  := leakage-keccak leakage-ntt
 
-test-leakage: | build
-	@scripts/check_sim.sh leakage $(MAKE) --no-print-directory leakage
+leakage: $(LEAK_TESTS)
+$(LEAK_TESTS): leakage-%: | build
+	@mkdir -p build/vl/leakage-$*
+	verilator --cc --exe --build -j 4 -O3 -CFLAGS -O2 --public-flat-rw -Wno-fatal -Wno-lint -Wno-style \
+		-Mdir build/vl/leakage-$* -o leak $(LEAK_$*)
+	build/vl/leakage-$*/leak
+
+test-leakage: $(addprefix test-,$(LEAK_TESTS))
+$(addprefix test-,$(LEAK_TESTS)): test-%: | build
+	@scripts/check_sim.sh $* $(MAKE) --no-print-directory $*
 
 test-cape: $(KAT_VEC) | build
 	@scripts/check_sim.sh cape $(MAKE) --no-print-directory sim-cape

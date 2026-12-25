@@ -21,14 +21,21 @@ module quarc_top #(
 );
 
     // Clock and reset
-    // Phase 0 uses 25 MHz directly; PLL boost to 50 MHz arrives in Phase 1+.
-    wire clk = clk_25mhz;
+    localparam int CLK_FREQ = 20_000_000;   // what clock_gen delivers
+    logic clk, locked;
+    clock_gen u_clock (.clk_in(clk_25mhz), .clk(clk), .locked(locked));
 
-    // Power-on reset: hold rst_n low for 32 cycles after configuration.
+    logic [1:0] locked_q = 2'b00;
+    always_ff @(posedge clk) locked_q <= {locked_q[0], locked};
+
+    // Power-on reset: hold rst_n low for 32 cycles once the clock is stable.
     logic [4:0] por_cnt = 5'd0;
     logic       rst_n   = 1'b0;
     always_ff @(posedge clk) begin
-        if (por_cnt != 5'd31) begin
+        if (!locked_q[1]) begin
+            por_cnt <= 5'd0;
+            rst_n   <= 1'b0;
+        end else if (por_cnt != 5'd31) begin
             por_cnt <= por_cnt + 5'd1;
             rst_n   <= 1'b0;
         end else begin
@@ -129,7 +136,7 @@ module quarc_top #(
     );
 
     // System bus + peripherals
-    quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE)) u_bus (
+    quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ)) u_bus (
         .clk          (clk),
         .rst_n        (rst_n),
         // Ibex instruction port

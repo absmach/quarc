@@ -76,8 +76,9 @@ as supported. Anything else loses the verification behind it.
 | small                     | 6,217  | 35.5 MHz | 133 ms                         |
 | maxperf-pmp-bmbalanced    | 12,898 | 25.4 MHz | 105 ms                         |
 
-**Clock:** the FPGA only proves correctness, so it runs everything at 25 MHz or
-less. The chip target is 50 MHz or more on one clock.
+**Clock:** the FPGA only proves correctness, so it runs everything on one
+20 MHz clock, made from the board's 25 MHz by a PLL (`rtl/clock_gen.sv`). `make
+pnr` fails if the design is slower than that. The chip target is 50 MHz or more on one clock.
 
 ## Licensing
 
@@ -158,8 +159,13 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    firmware test takes 126 ms with it instead of 105 ms at 25 MHz.
    Firmware seeds the mask generator from the TRNG (`trng.sv`), which samples
    eight ring oscillators on the FPGA and runs the SP 800-90B health tests. How
-   much entropy the rings give has not been measured on a board yet. The NTT and
-   the firmware still handle secrets unmasked. Open: the masking scheme for
-   those two.
+   much entropy the rings give has not been measured on a board yet.
+   The NTT needs no second multiplier: every ML-KEM operation on a secret is
+   linear, so the engine processes two random shares mod q one after the other.
+   A wipe command (256 cycles) clears its memory and data registers in between.
+   `make leakage-ntt` passes the same kind of first-order test, with the same
+   limits. The firmware wipes the engine after each use but does not split its
+   secrets yet, so key operations as a whole are still unmasked. Open: masking
+   the firmware (sampling, compression, comparison).
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

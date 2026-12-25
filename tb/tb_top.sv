@@ -9,7 +9,7 @@ module tb_top;
 
     // 25 MHz clock -> 40 ns period
     reg clk = 1'b0;
-    always #20 clk = ~clk;
+    always #25 clk = ~clk;
 
     reg [2:0] led_unused;
 

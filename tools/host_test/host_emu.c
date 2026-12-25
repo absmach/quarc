@@ -42,6 +42,7 @@ typedef uint8_t u8;
 #define NTT_OP_FWD 1
 #define NTT_OP_INV 2
 #define NTT_OP_MUL 3
+#define NTT_OP_WIPE 4
 
 // ---------------------------------------------------------------------------
 // Keccak-f[1600]
@@ -281,6 +282,10 @@ static void ntt_go(void) {
     break;
   case NTT_OP_MUL:
     ntt_basemul_c(work, work, &ram[N]);
+    break;
+  case NTT_OP_WIPE:
+    memset(work, 0, sizeof(work));
+    memset(ram, 0, sizeof(ram));
     break;
   default:
     break;

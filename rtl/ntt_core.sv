@@ -9,6 +9,11 @@
 // the operation, never on the data:
 //   forward / inverse : 7 layers * (128 butterflies + 6 drain) = 938 cycles
 //   basemul           : 128 pairs * 5 products + 7 drain       = 647 cycles
+//   wipe              : 256 rows                               = 256 cycles
+//
+// Masking: every operation is linear in A, and in B. A secret split into two
+// random shares is processed one share at a time, with a wipe in between so
+// that no register or memory word goes from one share to the other.
 //
 // The host may access the memory only while busy_o is low; host accesses are
 // ignored otherwise. host_rdata_o is valid the cycle after a read and holds.
@@ -38,7 +43,7 @@ module ntt_core
   localparam logic [2:0] MulDrain  = 3'd7;
   localparam int unsigned MulLat   = 4;
 
-  typedef enum logic [2:0] {StIdle, StBfly, StBflyDrain, StMul, StMulDrain} state_e;
+  typedef enum logic [2:0] {StIdle, StBfly, StBflyDrain, StMul, StMulDrain, StWipe} state_e;
 
   // What a multiplier slot computes. Mul11 is not collected from the pipeline:
   // its result is consumed directly as the operand of MulZ.
@@ -84,6 +89,7 @@ module ntt_core
           unique case (op_i)
             OpFwd, OpInv: state_d = StBfly;
             OpMul:        state_d = StMul;
+            OpWipe:       state_d = StWipe;
             default:      done_d  = 1'b1;     // nothing to do
           endcase
         end
@@ -128,6 +134,17 @@ module ntt_core
         end
       end
 
+      StWipe: begin                           // row {layer_q[0], cnt_q}
+        cnt_d = cnt_q + 7'd1;
+        if (cnt_q == 7'd127) begin
+          layer_d = 3'd1;
+          if (layer_q[0]) begin
+            state_d = StIdle;
+            done_d  = 1'b1;
+          end
+        end
+      end
+
       default: state_d = StIdle;
     endcase
   end
@@ -152,7 +169,9 @@ module ntt_core
     end
   end
 
+  logic wipe;
   assign busy_o = (state_q != StIdle);
+  assign wipe   = (state_q == StWipe);
 
   // ------------------------------------------------------------------
   // Butterfly addresses and twiddle index
@@ -221,12 +240,25 @@ module ntt_core
         raddr_x = {phase_q[0], cnt_q, 1'b0};    // phase 0: A, phase 1: B
         raddr_y = {phase_q[0], cnt_q, 1'b1};
       end
+      StWipe: begin                           // row 0, once it is cleared
+        rd_x    = layer_q[0];
+        rd_y    = layer_q[0];
+        raddr_x = 9'd0;
+        raddr_y = 9'd1;
+      end
       default: ;
     endcase
   end
 
   always_comb begin
-    if (busy_o) begin
+    if (wipe) begin
+      wr_x    = 1'b1;
+      wr_y    = 1'b1;
+      waddr_x = {layer_q[0], cnt_q, 1'b0};
+      waddr_y = {layer_q[0], cnt_q, 1'b1};
+      wdata_x = '0;
+      wdata_y = '0;
+    end else if (busy_o) begin
       wr_x    = wr_q;
       wr_y    = wr_q;
       waddr_x = waddr_x_q;
@@ -299,6 +331,9 @@ module ntt_core
     if (mul_run && phase_q == 3'd1) begin
       a0_q <= ram_x;
       a1_q <= ram_y;
+    end else if (wipe) begin
+      a0_q <= '0;
+      a1_q <= '0;
     end
   end
 
@@ -381,7 +416,13 @@ module ntt_core
       Slot01:  m01_q   <= mul_r;
       Slot10:  out_y_q <= add_q(m01_q, mul_r);
       SlotZ:   out_x_q <= res.neg ? sub_q(m00_q, mul_r) : add_q(m00_q, mul_r);
-      default: ;
+      default: if (wipe) begin
+        // The multiplier pipeline clears itself: its inputs are 0 when idle
+        out_x_q <= '0;
+        out_y_q <= '0;
+        m00_q   <= '0;
+        m01_q   <= '0;
+      end
     endcase
   end
 

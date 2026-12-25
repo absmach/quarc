@@ -25,7 +25,8 @@
 `timescale 1ns/1ps
 
 module quarc_bus #(
-    parameter BOOT_ROM_FILE = "fw/boot.hex"
+    parameter BOOT_ROM_FILE = "fw/boot.hex",
+    parameter int CLK_FREQ  = 20_000_000
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -157,7 +158,7 @@ module quarc_bus #(
     logic [31:0] uart_rdata;
     logic        uart_irq;
 
-    uart u_uart (
+    uart #(.CLK_FREQ(CLK_FREQ)) u_uart (
         .clk       (clk),
         .rst_n     (rst_n),
         .bus_req   (data_gnt && uart_sel),
@@ -177,7 +178,7 @@ module quarc_bus #(
     logic        timer_irq;
     logic        wdt_rst;
 
-    timer u_timer (
+    timer #(.CLK_FREQ(CLK_FREQ), .WDT_DEFAULT(CLK_FREQ / 10)) u_timer (
         .clk       (clk),
         .rst_n     (rst_n),
         .bus_req   (data_gnt && timer_sel),

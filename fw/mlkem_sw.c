@@ -64,6 +64,7 @@
 #define NTT_OP_FWD  1
 #define NTT_OP_INV  2
 #define NTT_OP_MUL  3
+#define NTT_OP_WIPE 4
 
 typedef unsigned int   u32;
 typedef unsigned short u16;
@@ -213,6 +214,8 @@ static void ntt_op(u32 op, const u16 *a, const u16 *b, u16 *out)
     put32(NTT_BASE + NTT_CTRL, op | 0x10);                // go
     while (!(get32(NTT_BASE + NTT_STATUS) & 0x02)) ;      // done
     for (i = 0; i < N; i++) out[i] = (u16)(get32(NTT_BASE + NTT_COEFF) & 0xFFF);
+    put32(NTT_BASE + NTT_CTRL, NTT_OP_WIPE | 0x10);       // leave nothing behind
+    while (!(get32(NTT_BASE + NTT_STATUS) & 0x02)) ;
 }
 
 static void ntt_fwd(const u16 *a, u16 *out)   { ntt_op(NTT_OP_FWD, a, 0, out); }

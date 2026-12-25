@@ -261,6 +261,7 @@ module ntt_core (
 					case (op_i)
 						3'd1, 3'd2: state_d = 3'd1;
 						3'd3: state_d = 3'd3;
+						3'd4: state_d = 3'd5;
 						default: done_d = 1'b1;
 					endcase
 				end
@@ -300,6 +301,16 @@ module ntt_core (
 					done_d = 1'b1;
 				end
 			end
+			3'd5: begin
+				cnt_d = cnt_q + 7'd1;
+				if (cnt_q == 7'd127) begin
+					layer_d = 3'd1;
+					if (layer_q[0]) begin
+						state_d = 3'd0;
+						done_d = 1'b1;
+					end
+				end
+			end
 			default: state_d = 3'd0;
 		endcase
 	end
@@ -322,7 +333,9 @@ module ntt_core (
 			phase_q <= phase_d;
 			done_o <= done_d;
 		end
+	wire wipe;
 	assign busy_o = state_q != 3'd0;
+	assign wipe = state_q == 3'd5;
 	wire [2:0] span;
 	wire [7:0] low_mask;
 	wire [7:0] block;
@@ -400,6 +413,12 @@ module ntt_core (
 				raddr_x = {phase_q[0], cnt_q, 1'b0};
 				raddr_y = {phase_q[0], cnt_q, 1'b1};
 			end
+			3'd5: begin
+				rd_x = layer_q[0];
+				rd_y = layer_q[0];
+				raddr_x = 9'd0;
+				raddr_y = 9'd1;
+			end
 			default:
 				;
 		endcase
@@ -407,7 +426,15 @@ module ntt_core (
 	always @(*) begin
 		if (_sv2v_0)
 			;
-		if (busy_o) begin
+		if (wipe) begin
+			wr_x = 1'b1;
+			wr_y = 1'b1;
+			waddr_x = {layer_q[0], cnt_q, 1'b0};
+			waddr_y = {layer_q[0], cnt_q, 1'b1};
+			wdata_x = 1'sb0;
+			wdata_y = 1'sb0;
+		end
+		else if (busy_o) begin
 			wr_x = wr_q;
 			wr_y = wr_q;
 			waddr_x = waddr_x_q;
@@ -478,6 +505,10 @@ module ntt_core (
 		if (mul_run && (phase_q == 3'd1)) begin
 			a0_q <= ram_x;
 			a1_q <= ram_y;
+		end
+		else if (wipe) begin
+			a0_q <= 1'sb0;
+			a1_q <= 1'sb0;
 		end
 	end
 	reg [11:0] mul_a;
@@ -614,7 +645,12 @@ module ntt_core (
 			3'd5: out_y_q <= ntt_pkg_add_q(m01_q, mul_r);
 			3'd6: out_x_q <= (res[0] ? ntt_pkg_sub_q(m00_q, mul_r) : ntt_pkg_add_q(m00_q, mul_r));
 			default:
-				;
+				if (wipe) begin
+					out_x_q <= 1'sb0;
+					out_y_q <= 1'sb0;
+					m00_q <= 1'sb0;
+					m01_q <= 1'sb0;
+				end
 		endcase
 	end
 	initial _sv2v_0 = 0;

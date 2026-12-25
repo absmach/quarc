@@ -11,7 +11,8 @@ package ntt_pkg;
     OpNone = 3'd0,
     OpFwd  = 3'd1,   // forward NTT of polynomial A
     OpInv  = 3'd2,   // inverse NTT of polynomial A, including the 1/128 scaling
-    OpMul  = 3'd3    // A <- A * B in the NTT domain (basemul)
+    OpMul  = 3'd3,   // A <- A * B in the NTT domain (basemul)
+    OpWipe = 3'd4    // clear all coefficients and data registers
   } ntt_op_e;
 
   // All helpers take and return fully reduced values (0 .. q-1).

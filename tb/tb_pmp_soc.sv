@@ -8,7 +8,7 @@
 
 module tb_pmp_soc;
     reg clk = 1'b0;
-    always #20 clk = ~clk;
+    always #25 clk = ~clk;
     wire       uart_tx, spi_miso;
     wire [2:0] led;
 

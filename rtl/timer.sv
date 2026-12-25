@@ -9,7 +9,7 @@
 //   0x10  WDT_LOAD     WO  write any value to reset watchdog
 //   0x14  WDT_CTRL     WO  [0]=enable watchdog
 //   0x18  WDT_PERIOD   WO  watchdog timeout in clock cycles
-//                          default: 25_000_000 / 10 = 2_500_000 (100 ms @ 25 MHz)
+//                          default: 100 ms
 //
 // timer_irq asserts whenever mtime >= mtimecmp.
 // wdt_rst pulses high for one cycle on watchdog timeout.
@@ -18,8 +18,8 @@
 `timescale 1ns/1ps
 
 module timer #(
-    parameter int CLK_FREQ        = 25_000_000,
-    parameter int WDT_DEFAULT     = 2_500_000  // 100 ms @ 25 MHz
+    parameter int CLK_FREQ        = 20_000_000,
+    parameter int WDT_DEFAULT     = CLK_FREQ / 10  // 100 ms
 ) (
     input  wire         clk,
     input  wire         rst_n,

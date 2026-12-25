@@ -9,7 +9,7 @@
 module tb_ram_soc;
 
     reg clk = 1'b0;
-    always #20 clk = ~clk;
+    always #25 clk = ~clk;
 
     wire uart_tx;
     reg  uart_rx   = 1'b1;

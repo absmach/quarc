@@ -1,7 +1,8 @@
 // ntt.sv - register interface for the ML-KEM NTT engine (ntt_core)
 //
 // MMIO (base 0x1000_0800):
-//   0x00  CTRL    [2:0] op (1=forward NTT, 2=inverse NTT, 3=basemul), [4] go
+//   0x00  CTRL    [2:0] op (1=forward NTT, 2=inverse NTT, 3=basemul,
+//                 4=wipe), [4] go
 //                 Any CTRL write resets the streaming coefficient pointers.
 //   0x04  STATUS  [0] busy, [1] done (cleared by go)
 //   0x08  COEFF   streaming 12-bit coefficient port. Each write stores one
@@ -11,6 +12,10 @@
 // Coefficients must be reduced (0..3328). 0..255 is polynomial A and receives
 // every result; 256..511 is basemul operand B. While busy, go and coefficient
 // accesses are ignored.
+//
+// Secrets: split them into two random shares mod q, run each share on its own
+// and wipe after each one. This holds for basemul when the other operand is
+// public, which is the only case ML-KEM needs.
 
 module ntt
   import ntt_pkg::*;

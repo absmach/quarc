@@ -28,6 +28,7 @@ module tb_ntt;
 
     integer failures = 0;
     integer tests    = 0;
+    integer k;
 
     reg [11:0] poly_a [0:255];
     reg [11:0] poly_b [0:255];
@@ -179,9 +180,26 @@ module tb_ntt;
         read_result;
         check_result(4);
 
+        // ---- wipe clears both polynomials, and the engine works afterwards
+        for (k = 0; k < 256; k = k + 1) expo[k] = 12'h0;
+        load_poly;
+        load_poly_hi;
+        run_op(3'd4);
+        read_result;
+        check_result(5);
+        read_result;            // the read pointer goes on into polynomial B
+        check_result(6);
+        $readmemh("kat/ntt_in1.txt", poly_a);
+        $readmemh("kat/ntt_fwd1.txt", expo);
+        bus_write(8'h00, 32'h0);
+        load_poly;
+        run_op(3'd1);
+        read_result;
+        check_result(7);
+
         $display("------------------------------------------------");
         if (failures == 0)
-            $display("PASS: %0d/4 NTT test groups passed", tests);
+            $display("PASS: %0d/7 NTT test groups passed", tests);
         else
             $display("FAIL: %0d of %0d NTT test groups failed", failures, tests);
         $finish;
