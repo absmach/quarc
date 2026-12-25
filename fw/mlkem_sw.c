@@ -33,6 +33,7 @@
 #define SHA3_DATA_OUT 0x10
 #define SHA3_LEN      0x14
 #define SHA3_SQ_LEN   0x18
+#define SHA3_SEED     0x2C
 
 #define NTT_CTRL      0x00
 #define NTT_STATUS    0x04
@@ -121,6 +122,16 @@ static inline u32 minu(u32 a, u32 b) { return a < b ? a : b; }
 // ---------------------------------------------------------------------------
 // sha3 coprocessor: absorb a message, squeeze n bytes
 // ---------------------------------------------------------------------------
+// The SoC's masked SHA-3 refuses to run until its mask generator is seeded.
+// TODO: this seed is fixed, so the masks are predictable and protect nothing.
+// Take it from the TRNG once that is on the bus. Older sha3 blocks ignore it.
+static void sha3_seed(void)
+{
+    u32 i;
+
+    for (i = 0; i < 5; i++) put32(SHA3_BASE + SHA3_SEED, 0x9E3779B9u * (i + 1));
+}
+
 static void sha3_run(u32 mode, const u8 *msg, u32 len, u8 *out, u32 outlen)
 {
     u32 i;
@@ -551,6 +562,8 @@ int main(void)
 #endif
     int i;
     u8 fail = 0;
+
+    sha3_seed();
 
     for (i = 0; i < 32; i++) { kat_d[i] = (u8)i; kat_z[i] = (u8)(32 + i); kat_m[i] = (u8)(64 + i); }
 

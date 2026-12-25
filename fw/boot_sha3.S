@@ -17,6 +17,7 @@
 #define DATA_OUT    0x10
 #define LEN_REG     0x14
 #define SQ_LEN      0x18
+#define SEED        0x2C
 
 #define UART_BASE    0x20000100
 #define UART_TX_DATA 0x00
@@ -27,6 +28,14 @@ _start:
     li      sp, 0x00018000
     li      s0, SHA3_BASE
     li      s1, UART_BASE
+
+    // Seed the mask generator. A fixed seed is only good enough for this test.
+    li      a0, 0x9E3779B9
+    sw      a0, SEED(s0)
+    sw      a0, SEED(s0)
+    sw      a0, SEED(s0)
+    sw      a0, SEED(s0)
+    sw      a0, SEED(s0)
 
     // MODE = SHA3-256
     li      a0, 0

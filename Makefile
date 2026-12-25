@@ -13,8 +13,9 @@ IBEX_V     := build/ibex.v
 SV2V   ?= sv2v
 NTT_SV := rtl/ntt_pkg.sv rtl/prim_ram_1r1w.sv rtl/ntt_mulmod.sv rtl/ntt_core.sv rtl/ntt.sv
 NTT_V  := build/v/ntt.v
-KMASK_SV := rtl/keccak_masked.sv
-KMASK_V  := build/v/keccak_masked.v
+# Masked SHA-3
+KMASK_SV := rtl/mask_prng.sv rtl/keccak_masked.sv rtl/sha3_masked.sv
+KMASK_V  := build/v/sha3_masked.v
 
 # Simulator: verilator (default) or icarus. Icarus is slower on long tests but
 # is 4-state, so it also catches use of uninitialized values.
@@ -49,12 +50,12 @@ QUARC_SRCS := rtl/top.v rtl/bus.v rtl/boot_rom.v rtl/data_ram.v rtl/keccak.v rtl
                rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
                rtl/spi_slave.v rtl/uart.v rtl/timer.v
 # synthesis sources, then simulation sources
-ALL_SRCS   := $(IBEX_V) $(QUARC_SRCS) $(NTT_V)
-SOC_SIM    := $(IBEX_V) $(QUARC_SRCS) $(NTT_SIM)
+ALL_SRCS   := $(IBEX_V) $(QUARC_SRCS) $(NTT_V) $(KMASK_V)
+SOC_SIM    := $(IBEX_V) $(QUARC_SRCS) $(NTT_SIM) $(KMASK_SIM)
 # Step 1 bring-up build: hardware ML-KEM/ML-DSA controllers, KUE/keystore/
 # lifecycle/rollback/SPI, and (for bring-up) TRNG/DRBG are all omitted.
 STEP1_SRCS := $(IBEX_V) rtl/top.v rtl/bus.v rtl/boot_rom.v rtl/data_ram.v \
-              rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v $(NTT_V) \
+              $(KMASK_V) $(NTT_V) \
               rtl/uart.v rtl/timer.v
 
 FW_HEX     := fw/boot.hex
@@ -85,7 +86,7 @@ $(NTT_V): $(NTT_SV) rtl/ntt_zetas.vh
 
 $(KMASK_V): $(KMASK_SV)
 	@mkdir -p $(@D)
-	$(SV2V) $< > $@.tmp
+	$(SV2V) $(KMASK_SV) > $@.tmp
 	mv $@.tmp $@
 
 fw: $(FW_HEX)
@@ -122,6 +123,8 @@ KECCAK := rtl/keccak.v rtl/keccak_engine.v
 
 SRC_keccak        := rtl/keccak.v tb/tb_keccak.sv
 SRC_keccak-masked := $(KMASK_SIM) rtl/keccak.v tb/tb_keccak_masked.sv
+SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
+SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
@@ -137,7 +140,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
 
-UNIT_TESTS := keccak keccak-c2 keccak-masked sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := keccak keccak-c2 keccak-masked mask-prng sha3-masked sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -260,7 +263,7 @@ check-cape-sync: $(CAPE_COPIES)
 # (latches, multiple drivers, missing pins, ...) is an error.
 LINT_WAIVE := -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
               -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-CASEINCOMPLETE -Wno-SYNCASYNCNET -Wno-TIMESCALEMOD
-LINT_TOPS  := keccak_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
+LINT_TOPS  := sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
               lifecycle rollback spi_slave
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \

@@ -16,7 +16,7 @@
 //
 // Bus protocol (Ibex memory interface):
 //   * master asserts req (with addr/we/be/wdata)
-//   * slave asserts gnt the same cycle (always grant in Phase 0)
+//   * slave asserts gnt the same cycle, or later if it is busy (SHA-3 only)
 //   * slave asserts rvalid exactly one cycle later, with rdata for reads
 //   * data_err follows the same timing as rvalid
 
@@ -61,9 +61,11 @@ module quarc_bus #(
     output reg  [2:0]  led
 );
 
-    // ── Always-grant ─────────────────────────────────────────────────────────
+    // ── Grant ────────────────────────────────────────────────────────────────
+    // Everything accepts a request at once, except SHA-3 while it is working.
+    wire        sha3_sel, sha3_gnt;
     assign instr_gnt = instr_req;
-    assign data_gnt  = data_req;
+    assign data_gnt  = data_req && (!sha3_sel || sha3_gnt);
 
     // ── Instruction port: route to Boot ROM ──────────────────────────────────
     // The data port also maps the ROM region (read-only) so C firmware can
@@ -117,7 +119,7 @@ module quarc_bus #(
     wire uart_sel        = data_periph_sel && (data_addr[15:8] == 8'h01);
     wire timer_sel       = data_periph_sel && (data_addr[15:8] == 8'h02);
     wire spi_sel         = data_periph_sel && (data_addr[15:8] == 8'h00);
-    wire sha3_sel        = data_crypto_sel && (data_addr[15:8] == 8'h00);
+    assign sha3_sel      = data_crypto_sel && (data_addr[15:8] == 8'h00);
     wire ntt_sel         = data_crypto_sel && (data_addr[15:8] == 8'h08);
     wire mlkem_sel       = data_crypto_sel && (data_addr[15:8] == 8'h09);
 
@@ -175,40 +177,26 @@ module quarc_bus #(
 
     assign irq_timer    = timer_irq;
 
-    // Shared Keccak engine client wires (declared before use)
-    wire             sha3_perm_req;
-    wire [1599:0]    sha3_perm_state_in;
-    wire             sha3_perm_done;
-    wire [1599:0]    sha3_perm_state_out;
-
     // NTT wires (declared before use in irq_external)
     wire        ntt_ack;
     wire [31:0] ntt_rdata;
     wire        ntt_irq;
 
     // ── SHA-3 / SHAKE (base 0x1000_0000) ─────────────────────────────────────
-    // OUT_MAX >= 768 (SampleNTT squeeze), MSG_MAX >= 2272 (H(c||ek) in decaps)
-    wire        sha3_ack;
+    // Masked core. It holds off the CPU with sha3_gnt while it is working.
     wire [31:0] sha3_rdata;
     wire        sha3_irq;
 
-    sha3 #(
-        .OUT_MAX(1024),
-        .MSG_MAX(2560)
-    ) u_sha3 (
+    sha3_masked u_sha3 (
         .clk       (clk),
         .rst_n     (rst_n),
         .bus_req   (data_req && sha3_sel),
         .bus_we    (data_we),
         .bus_addr  (data_addr[7:0]),
         .bus_wdata (data_wdata),
+        .bus_gnt   (sha3_gnt),
         .bus_rdata (sha3_rdata),
-        .bus_ack   (sha3_ack),
-        .irq_done  (sha3_irq),
-        .perm_req       (sha3_perm_req),
-        .perm_state_in  (sha3_perm_state_in),
-        .perm_done      (sha3_perm_done),
-        .perm_state_out (sha3_perm_state_out)
+        .irq_done  (sha3_irq)
     );
     assign irq_external = uart_irq | sha3_irq | ntt_irq;
 
@@ -225,20 +213,6 @@ module quarc_bus #(
         .c_req     (1'b0), .c_we(1'b0), .c_addr(8'h00), .c_wdata(32'h0),
         .c_rdata   (), .c_ack(),
         .irq_done  (ntt_irq)
-    );
-
-    // ── Shared Keccak engine (client 0 = SHA-3 only) ─────────────────────────
-    keccak_engine u_keccak (
-        .clk        (clk),
-        .rst_n      (rst_n),
-        .c0_req      (sha3_perm_req),
-        .c0_state_in (sha3_perm_state_in),
-        .c0_done     (sha3_perm_done),
-        .c0_state_out(sha3_perm_state_out),
-        .c1_req      (1'b0),
-        .c1_state_in (1600'b0),
-        .c1_done     (),
-        .c1_state_out()
     );
 
     // ── Data RAM (0x0001_4000, 16 KiB) ────────────────────────────────────────
@@ -277,7 +251,7 @@ module quarc_bus #(
             rom_sel_q   <= 1'b0;
             unmapped_q  <= 1'b0;
             was_read_q  <= 1'b0;
-        end else if (data_req) begin
+        end else if (data_gnt) begin
             uart_sel_q  <= uart_sel;
             timer_sel_q <= timer_sel;
             spi_sel_q   <= spi_sel;
@@ -305,7 +279,7 @@ module quarc_bus #(
     reg data_req_q;
     always @(posedge clk) begin
         if (!rst_n) data_req_q <= 1'b0;
-        else        data_req_q <= data_req;
+        else        data_req_q <= data_gnt;
     end
 
     always @(*) begin
@@ -331,7 +305,7 @@ module quarc_bus #(
 
     // Touch the ack signals so synth doesn't warn — they're not used in Phase 0
     // because we always rvalid one cycle after req.
-    wire ack_unused = &{1'b0, uart_ack, timer_ack, sha3_ack, ntt_ack};
+    wire ack_unused = &{1'b0, uart_ack, timer_ack, ntt_ack};
 
     // ── LEDs ─────────────────────────────────────────────────────────────────
     // led[0]: heartbeat from timer IRQ (toggled in firmware via memory write)

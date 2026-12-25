@@ -149,11 +149,13 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    trades speed for area. OpenTitan's KMAC gives correct hashes on a
    request/grant bus but is too large: 52,880 LUT4 masked on ECP5, or 28,724 for
    its SHA-3 core without the randomness generator, against 7,721 for our
-   unmasked SHA-3. It stays a reference to test against. `rtl/keccak_masked.sv`
-   takes 4,227 LUT4 and 1,824 cycles per permutation, routes alone at 30 MHz on
-   ECP5 and passes a simulated first-order leakage test. That test does not
-   model glitches, and the core is not connected to the SoC yet: it still needs
-   a masked SHA-3 wrapper and a randomness generator. Open: the masking scheme
-   for the NTT and the sequencer.
+   unmasked SHA-3. It stays a reference to test against. Ours
+   (`rtl/sha3_masked.sv`, with the Keccak core, padding and a Trivium mask
+   generator) takes 5,244 LUT4 and is used in the SoC. The core passes a
+   simulated first-order leakage test, which does not model glitches. The ML-KEM
+   firmware test takes 126 ms with it instead of 105 ms at 25 MHz.
+   It does not protect the SoC yet: firmware seeds the mask generator with a
+   fixed value until the TRNG is on the bus, and the NTT and the firmware still
+   handle secrets unmasked. Open: the masking scheme for those two.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.
