@@ -10,7 +10,7 @@ module tb_policy_store;
     wire [67:0] bank_data;
     wire [31:0] version_floor;
     wire ready, fault, done, denied, selector_we;
-    policy_store dut (.*);
+    policy_store dut (.program_ack(1'b1), .*);
     always #5 clk = !clk;
     // Storage domain has no connection to controller reset.
     always @(posedge clk) begin

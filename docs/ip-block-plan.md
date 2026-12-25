@@ -1,9 +1,14 @@
-# Quarc IP block plan (draft)
+# Quarc Crypto accelerator component plan (draft)
 
-Goal: an open-source post-quantum crypto block that chip teams put in their SoC.
-FPGA boards are the test platform, not the product.
-The host asks for operations on key slots and never sees a private key.
-A full secure element can be built around it later.
+The full [Quarc Crypto profile](ip-family.md#quarc-crypto--cryptographic-subsystem)
+includes [Quarc RoT](rot.md). This document specifies a separately buildable
+ML-KEM accelerator component within Crypto. Its v1 exclusions apply to the
+component only. A complete Crypto integration must provide the inherited
+RoT services and gate key operations on the resulting policy.
+
+FPGA boards are the test platform. The host requests operations on key
+slots and never receives a private key. The standalone [Quarc SE](roadmap.md)
+adds device services and physical integration.
 
 ## Scope of v1
 

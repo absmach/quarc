@@ -1,5 +1,10 @@
 # Secure element roadmap
 
+This roadmap covers the standalone SE product, which incorporates Crypto
+and RoT. See the [IP family strategy](ip-family.md) for portfolio decisions
+and the [embedded RoT contract](rot.md) for the CPU-independent interface.
+The SE uses the same policy primitives with its own boot sequence.
+
 ## Baseline at `a71986b`
 
 The active SoC uses SystemVerilog, Ibex with 16 locked PMP regions, bus

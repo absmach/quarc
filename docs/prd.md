@@ -2,6 +2,12 @@
 
 ## Product Requirements Document v1.1 — 2025
 
+> Historical SE requirements. The [IP family strategy](ip-family.md) and
+> [technical decisions](ip-decisions.md) govern current profile scope.
+> The original Verilog-only requirement, including P3, the language decision
+> in section 8 and legacy build examples, has been superseded. New Quarc RTL
+> uses SystemVerilog. See the [SE roadmap](roadmap.md) for migration status.
+
 ### PROPRIETARY & CONFIDENTIAL
 
 ---

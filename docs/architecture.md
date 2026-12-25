@@ -1,5 +1,9 @@
 # Quarc — Architecture & Technical Reference
 
+This reference describes the standalone SE target and prototype. Use the
+[family strategy](ip-family.md) and [technical decisions](ip-decisions.md)
+for reusable profiles. The [roadmap](roadmap.md) tracks remaining SE work.
+
 SoC architecture, deployment partitioning, measured budgets, memory map,
 command set, security properties, toolchain, and conventions.
 
@@ -277,9 +281,10 @@ make clean
 
 ## RTL Coding Conventions
 
-- **Verilog 2005 only** in `rtl/` — no SystemVerilog constructs (Ibex is the sole exception, lives in `ibex/`)
+- Write new RTL in **SystemVerilog**. Keep Ibex upstream sources in `ibex/`.
+  Generate Verilog with sv2v where required by downstream tools.
 - One module per file, max 500 lines per file
-- No `initial` blocks in synthesizable RTL
+- Portable ASIC RTL needs explicit cold initialization. Track FPGA initialization dependencies in the profile manifest.
 - No `$display`, `$finish`, `$dumpvars` in synthesizable RTL
 - No FPGA-specific primitives in core logic — inferred only
 - All constants via `parameter` — no magic numbers
@@ -304,7 +309,7 @@ quarc/
 ├── docs/                  # all documentation
 ├── ibex/                  # Git submodule — do not edit
 │   └── rtl/               # Ibex SystemVerilog sources
-├── rtl/                   # ALL Quarc RTL — Verilog 2005 only
+├── rtl/                   # SystemVerilog sources and legacy blocks
 │   ├── top.sv              # SoC top-level
 │   ├── bus.sv              # Wishbone-lite bus + address decoder
 │   ├── boot_rom.sv         # Immutable boot ROM

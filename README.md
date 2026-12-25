@@ -1,7 +1,21 @@
 # Quarc
 
-Quarc is an open-source FPGA prototype of a post-quantum secure element
-for IoT. Hardware [checks the fixed ROM and version](docs/boot.md)
+Quarc is the open-source security IP family of Abstract Machines. Its
+[product strategy](docs/ip-family.md) defines three cumulative configurations.
+
+| Profile | Scope | First use |
+| --- | --- | --- |
+| [Quarc RoT](docs/rot.md) | Boot authorization, lifecycle, rollback and protection interfaces | [Standalone policy fixture](tb/tb_quarc_rot.sv) |
+| [Quarc Crypto](docs/ip-family.md#quarc-crypto--cryptographic-subsystem) | RoT plus cryptographic acceleration, private key slots and entropy | [ML-KEM component program](docs/ip-block-plan.md) |
+| [Quarc SE](docs/roadmap.md) | Crypto plus isolated compute, memory, identity and secure host services | Standalone secure element FPGA prototype |
+
+The [technical decisions](docs/ip-decisions.md) distinguish the target
+architecture from delivered components and open integration questions.
+The [RoT design record](docs/rot-design-record.md) explains the integration boundary.
+
+## Standalone secure element today
+
+Hardware [checks the fixed ROM and version](docs/boot.md)
 before releasing Ibex, which locks memory protection.
 The [private ML-KEM-768 engine](docs/key-slots.md) generates
 keys in volatile slots and performs encapsulation and decapsulation in
@@ -13,7 +27,7 @@ Signed updates, persistent anti-rollback and the secure channel remain design go
 [security comparison](docs/security-comparison.md) and
 [IP block plan](docs/ip-block-plan.md).
 
-## Target features
+## Standalone SE target features
 
 - ML-KEM-768 and ML-DSA-65 per FIPS 203/204
 - Key usage enforced in RTL, not firmware convention
@@ -21,7 +35,7 @@ Signed updates, persistent anti-rollback and the secure channel remain design go
 - Noise IK host channel (ML-KEM + X25519 hybrid, AES-256-GCM)
 - TRNG with SP 800-90B health tests, SHAKE-256 DRBG
 
-## Status
+## Standalone SE status
 
 See the [secure element roadmap](docs/roadmap.md) for current priorities.
 
@@ -80,6 +94,7 @@ To bring up real hardware, follow [Guide 1](docs/guides/beaglev-fire-bringup.md)
 
 All documentation is under [`docs/`](docs/README.md):
 
+- [Quarc RoT integration contract](docs/rot.md)
 - [Product requirements](docs/prd.md)
 - [Implementation plan](docs/implementation-plan.md)
 - [Architecture reference](docs/architecture.md)

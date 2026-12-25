@@ -8,7 +8,10 @@
 
 ## How to Use This Document
 
-This document is the single source of truth for implementing Quarc v1. Each task is:
+This historical task sequence covers the standalone SE. The
+[family strategy](ip-family.md) defines current scope. See the
+[SE roadmap](roadmap.md) for active milestones. The original task ordering
+below applies within the historical plan only. Each task is
 
 - **Self-contained** — has all information needed to implement it
 - **Ordered** — must be completed in the sequence given; later tasks depend on earlier ones
@@ -20,8 +23,8 @@ This document is the single source of truth for implementing Quarc v1. Each task
 1. Never start Task N+1 until Task N passes all acceptance criteria
 2. Never skip acceptance criteria — they exist to catch integration bugs early
 3. If a task is ambiguous, refer to the PRD ([`prd.md`](prd.md)) for the authoritative definition
-4. All RTL files are Verilog 2005 — no SystemVerilog constructs in any file under `rtl/`
-5. Ibex is the only exception — it lives under `ibex/` and is converted by sv2v, never edited
+4. Write new RTL in SystemVerilog. Legacy file names below record earlier work.
+5. Keep Ibex sources unmodified under `ibex/`. Use sv2v for generated build inputs where required.
 
 ---
 
@@ -75,7 +78,7 @@ quarc/
 │   └── ulx3s.lpf              # Pin constraint file for ULX3S ECP5-85K
 ├── ibex/                      # Git submodule — do not edit
 │   └── rtl/                   # Ibex SystemVerilog sources
-├── rtl/                       # ALL Quarc RTL — Verilog 2005 only
+├── rtl/                       # SystemVerilog sources and legacy blocks
 │   ├── top.v                  # SoC top-level
 │   ├── bus.v                  # Wishbone-lite bus + address decoder
 │   ├── boot_rom.v             # Immutable boot ROM

@@ -10,7 +10,7 @@ module policy_store_proof(input wire clk, rst_n, advance, confirm,
     wire [67:0] bank_data;
     wire [31:0] version_floor;
     wire ready, fault, done, denied, selector_we;
-    policy_store dut (.*);
+    policy_store dut (.program_ack(1'b1), .*);
     wire [67:0] active = selector[0] ? bank1 : bank0;
     wire [67:0] write_data = torn ? debris : bank_data;
     reg started = 0;

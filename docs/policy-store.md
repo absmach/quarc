@@ -25,9 +25,11 @@ blank device or falls back to an older bank.
 Storage must protect both banks and the selector against replacement,
 replay and unauthorized programming. A write to one bank must leave the
 other and the selector intact. The selector must change atomically.
-The interface assumes combinational reads and durable programming by the
-following rising edge. Slower media need a controller handshake before
-integration. Complement checks detect single-bit errors. They provide no
+The controller holds each programming request until `program_ack`.
+Keep the current sense values stable through acknowledgement and supply
+durable readback by the next edge. The standalone FPGA ties acknowledgement
+high for single-cycle writes. The [RoT profile](rot.md) exposes the handshake
+and gates access on storage validity and errors. Complement checks detect single-bit errors. They provide no
 authentication. The banks contain no device secrets.
 
 ## Transaction and reset behavior

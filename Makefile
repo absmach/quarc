@@ -339,3 +339,12 @@ lint:
 clean:
 	rm -rf build/
 	$(MAKE) -C fw clean
+
+# Standalone Quarc RoT profile. No Ibex checkout or firmware build required.
+.PHONY: test-rot lint-rot
+test-rot: | build
+	iverilog -g2012 -s tb_quarc_rot -o build/rot.vvp -f rtl/rot/quarc_rot_v1.f tb/tb_quarc_rot.sv
+	vvp build/rot.vvp
+
+lint-rot:
+	verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL --top-module quarc_rot_v1 -f rtl/rot/quarc_rot_v1.f

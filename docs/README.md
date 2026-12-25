@@ -1,17 +1,23 @@
 # Quarc documentation
 
+Start with the [IP family strategy](ip-family.md) for the Abstract Machines
+portfolio, cumulative product configurations and delivery milestones.
+The [technical decisions](ip-decisions.md) explain the trust boundaries.
+The [RoT design record](rot-design-record.md) tracks the rationale and recovery examples.
+
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [rot.md](rot.md) | Quarc RoT 0.1.0 draft, integration contract and focused verification |
 | [prd.md](prd.md)                                                 | Product requirements: objectives, threat model, security policy, test strategy             |
 | [implementation-plan.md](implementation-plan.md)                 | Phase-by-phase build plan (Phase 0–8) with acceptance criteria, register maps              |
 | [architecture.md](architecture.md)                               | SoC diagram, memory map, SPI command set, measured LUT budgets, toolchain, RTL conventions |
 | [guides/beaglev-fire-bringup.md](guides/beaglev-fire-bringup.md) | Board bring-up: host self-test, cape layout, MMIO map, on-board KAT                        |
 | [guides/gateware-build-flash.md](guides/gateware-build-flash.md) | Gateware build, flashing, verification, benchmarks, timing investigation                   |
 
-Read the PRD first if you want the why; the implementation plan for the how;
-the guides when you have a board in front of you.
+The PRD and implementation plan cover the original SE project. Use the
+family strategy for current product scope and the guides for board work.
 
-## Current status
+## Standalone SE status
 
 See the [secure element roadmap](roadmap.md) for milestones and acceptance checks.
 

@@ -14,8 +14,9 @@ module policy_store #(
     output logic done, denied,
     output wire [1:0] state,
     output wire [31:0] version_floor,
-    // Combinational sense, synchronous program. A physical adapter must
-    // guarantee durable readback before the following rising edge.
+    // Hold requests until program_ack. Keep the old sense values stable
+    // through that edge and present durable readback on the next cycle.
+    input wire program_ack,
     input wire [67:0] bank0, bank1,
     input wire [1:0] selector,
     output wire [1:0] bank_we, selector_data,
@@ -78,12 +79,16 @@ module policy_store #(
                     else if (advance || confirm) denied <= 1;
                 end else phase <= Halt;
             end
-            ProgramBank: if (consistent) phase <= CheckBank;
-                         else phase <= Halt;
+            ProgramBank: begin
+                if (!consistent) phase <= Halt;
+                else if (program_ack) phase <= CheckBank;
+            end
             CheckBank: if (staged) phase <= Publish;
                        else phase <= Halt;
-            Publish: if (staged) phase <= CheckSelect;
-                     else phase <= Halt;
+            Publish: begin
+                if (!staged) phase <= Halt;
+                else if (program_ack) phase <= CheckSelect;
+            end
             CheckSelect: begin
                 if (valid && selector == selector_data && active == bank_data) begin
                     current <= pending;

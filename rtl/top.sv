@@ -214,6 +214,7 @@ module quarc_top #(
         else if (boot_confirm) confirming <= 1;
     end
     policy_store #(.MinimumVersion(MIN_VERSION)) u_store (
+        .program_ack(1'b1),
         .clk(clk), .rst_n(por_n),
         .advance(lc_advance), .target(lc_target),
         .confirm(boot_confirm), .verified_version(measured_version),
