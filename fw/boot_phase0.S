@@ -3,17 +3,19 @@
 // Pure assembly: no .rodata, no stack pushes (the data port only maps
 // the peripheral region in Phase 0), no interrupt handlers.
 
-    .section .text.init
-    .globl _start
-    // Ibex boots at boot_addr[31:8]||0x80 == 0x80.
-    .org 0x80
+#include "pmp.h"
 
 #define UART_BASE    0x20000100
 #define UART_TX_DATA 0x00
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     // Set up stack pointer to top of (planned) Data RAM. Not used in Phase 0
     // because we never call into a function that pushes — but conventional.
     li      sp, 0x00018000

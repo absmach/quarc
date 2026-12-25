@@ -3,10 +3,7 @@
 // generates 32 bytes, checks they are non-zero, and prints "ENT OK\r\n"
 // or "ENT FAIL\r\n" over UART.
 
-    .section .text.init
-    .globl _start
-    // Ibex boots at boot_addr[31:8]||0x80 == 0x80.
-    .org 0x80
+#include "pmp.h"
 
 #define TRNG_BASE    0x10000500
 #define TRNG_CTRL    0x00
@@ -24,7 +21,12 @@
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     li      sp, 0x00018000
     li      s0, TRNG_BASE
     li      s1, DRBG_BASE

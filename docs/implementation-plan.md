@@ -194,6 +194,9 @@ Offset  Name          RW   Description
 
 ### KUE (base: 0x1000_0400)
 
+The [implemented interface](key-slots.md) supersedes the draft registers
+below and the original unmasked storage plan in Tasks 4.2 and 4.3.
+
 ```
 Offset  Name          RW   Description
 0x00    CMD           WO   [7:4]=slot [3:0]=op (0=sign 1=decap 2=keygen 3=store 4=erase)

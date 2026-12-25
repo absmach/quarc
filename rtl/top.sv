@@ -1,6 +1,5 @@
 // top.sv - Quarc SoC top-level
 // Instantiates Ibex and the system bus. The bus instantiates all peripherals.
-// Phase 0: Boot ROM + UART + timer functional. Other peripherals are stubs.
 
 `default_nettype none
 `timescale 1ns/1ps
@@ -47,7 +46,7 @@ module quarc_top #(
     logic        instr_req;
     logic [31:0] instr_addr;
     logic        instr_gnt;
-    logic        instr_rvalid;
+    logic        instr_rvalid, instr_err;
     logic [31:0] instr_rdata;
 
     // Ibex data bus
@@ -99,7 +98,7 @@ module quarc_top #(
         .instr_addr_o              (instr_addr),
         .instr_rdata_i             (instr_rdata),
         .instr_rdata_intg_i        (7'b0),
-        .instr_err_i               (1'b0),
+        .instr_err_i               (instr_err),
 
         .data_req_o                (data_req),
         .data_gnt_i                (data_gnt),
@@ -145,6 +144,7 @@ module quarc_top #(
         .instr_gnt    (instr_gnt),
         .instr_rvalid (instr_rvalid),
         .instr_rdata  (instr_rdata),
+        .instr_err    (instr_err),
         // Ibex data port
         .data_req     (data_req),
         .data_we      (data_we),

@@ -26,8 +26,8 @@ module tb_pmp_soc;
             escapes = escapes + 1;
             if (escapes < 5) $display("FAIL: %s %h reached the bus", dut.data_we ? "write" : "read", a);
         end
-        outside <= dut.instr_req && dut.instr_addr >= 32'h10000;
-        if (outside && dut.instr_rdata != 32'h0000_0013) begin
+        outside <= dut.instr_req && dut.instr_addr >= 32'h8000;
+        if (outside && (!dut.instr_rvalid || !dut.instr_err || dut.instr_rdata != 32'h0000_0013)) begin
             escapes = escapes + 1;
             $display("FAIL: a fetch outside the ROM returned %h", dut.instr_rdata);
         end

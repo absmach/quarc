@@ -3,9 +3,7 @@
 // first public-key and secret-key bytes against the reference, and prints
 // "MLKEM OK\r\n" or "MLKEM FAIL\r\n".
 
-    .section .text.init
-    .globl _start
-    .org 0x80
+#include "pmp.h"
 
 #define MLKEM_BASE   0x10000900
 #define MLKEM_CTRL   0x00
@@ -20,7 +18,12 @@
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     li      sp, 0x00018000
     li      s0, MLKEM_BASE
     li      s1, UART_BASE

@@ -3,10 +3,7 @@
 // NTT in place (the forward result stays in the engine's own RAM), verifies
 // the round-trip restores all-ones, and prints "NTT OK\r\n" or "NTT FAIL\r\n".
 
-    .section .text.init
-    .globl _start
-    // Ibex boots at boot_addr[31:8]||0x80 == 0x80.
-    .org 0x80
+#include "pmp.h"
 
 #define NTT_BASE    0x10000800
 #define NTT_CTRL    0x00
@@ -18,7 +15,12 @@
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     li      sp, 0x00018000
     li      s0, NTT_BASE
     li      s1, UART_BASE

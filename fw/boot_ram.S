@@ -3,12 +3,7 @@
 // it, then exercises byte-enable stores, and prints "RAM OK\r\n" or
 // "RAM FAIL\r\n".
 
-    .section .text.init
-    .globl _start
-    // Ibex boots at boot_addr[31:8]||0x80 == 0x80 (see ibex_if_stage PC_BOOT),
-    // so the real entry point must sit at offset 0x80.
-    .org 0x80
-_start:
+#include "pmp.h"
 
 #define RAM_BASE     0x00014000
 #define UART_BASE    0x20000100
@@ -16,7 +11,12 @@ _start:
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     li      sp, 0x00018000
     li      s0, RAM_BASE
     li      s1, UART_BASE

@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv keystore.sv kue.sv
+prep -top kue
+
+[files]
+rtl/keystore.sv
+rtl/kue.sv

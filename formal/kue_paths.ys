@@ -1,0 +1,8 @@
+# Check transitive fanout through combinational logic, registers and memories.
+# Each private input must reach its own output and no other module output.
+read_verilog -sv rtl/keystore.sv rtl/kue.sv
+prep -flatten -top kue
+select -assert-count 1 w:in0 %co* o:out0 %i
+select -assert-count 1 w:in1 %co* o:out1 %i
+select -assert-none w:in0 w:q0 %u %co* o:* %i o:out0 %d
+select -assert-none w:in1 w:q1 %u %co* o:* %i o:out1 %d

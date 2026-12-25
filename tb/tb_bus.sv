@@ -14,11 +14,15 @@ module tb_bus;
     reg  [3:0]  be = 4'hF;
     reg  [31:0] addr = 0, wdata = 0;
     wire        gnt, rvalid, err;
-    wire [31:0] rdata;
+    wire [31:0] rdata, instr_data;
+    reg instr_req = 0;
+    reg [31:0] pc = 0;
+    wire instr_valid, instr_err;
 
     quarc_bus #(.BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
         .clk(clk), .rst_n(rst_n),
-        .instr_req(1'b0), .instr_addr(32'h0), .instr_gnt(), .instr_rvalid(), .instr_rdata(),
+        .instr_req(instr_req), .instr_addr(pc), .instr_gnt(), .instr_rvalid(instr_valid),
+        .instr_rdata(instr_data), .instr_err(instr_err),
         .data_req(req), .data_we(we), .data_be(be), .data_addr(addr), .data_wdata(wdata),
         .data_gnt(gnt), .data_rvalid(rvalid), .data_rdata(rdata), .data_err(err),
         .irq_timer(), .irq_external(), .uart_tx(), .uart_rx(1'b1),
@@ -61,6 +65,25 @@ module tb_bus;
     integer    i, errors = 0;
     reg [31:0] v;
 
+    // Check the decoder directly, independently of the CPU's PMP settings.
+    task fetch(input [31:0] a, input fault);
+        begin
+            instr_req = 1; pc = a;
+            @(negedge clk);
+            if (instr_valid !== 1 || instr_err !== fault ||
+                (fault && instr_data !== 32'h0000_0013))
+                $fatal(1, "FAIL: fetch %h", a);
+            instr_req = 0;
+        end
+    endtask
+    task denied(input w, input [31:0] a);
+        begin
+            issue(w, a, 32'hDEADBEEF);
+            if (rvalid !== 1 || err !== 1 || rdata !== 0)
+                $fatal(1, "FAIL: expected access fault at %h", a);
+        end
+    endtask
+
     initial begin
         repeat (4) @(negedge clk);
         rst_n = 1;
@@ -85,6 +108,20 @@ module tb_bus;
         if (v !== 32'h2D175C04) begin errors = errors + 1; $display("FAIL: digest word 2 is %h", v); end
         rd(32'h5000_0000, v);          // unmapped
         if (errs != 1) begin errors = errors + 1; $display("FAIL: %0d bus errors, expected 1", errs); end
+        fetch(32'h7FFC, 0);
+        fetch(32'h8000, 1);
+        fetch(RAM, 1);
+        fetch(32'h0002_0000, 1);
+        fetch(0, 0);
+        denied(1, 0);
+        denied(0, 32'h8000);
+        denied(0, 32'h0002_0000);
+        denied(1, 32'h0002_0FFC);
+        denied(0, SHA + 32'h900);
+        denied(1, UART + 32'h10000);
+        denied(0, SHA + 32'h10000);
+        denied(0, 32'h2000_0000);
+        idle;
         // A write request that is never made must not write either
         we = 1; addr = RAM + 32'h100; wdata = 32'hDEADBEEF;
         repeat (3) @(negedge clk);

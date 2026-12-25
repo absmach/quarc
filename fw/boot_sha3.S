@@ -4,10 +4,7 @@
 // over UART. Pure immediate program: no .rodata (the data port does not map
 // the boot ROM region), no stack pushes.
 
-    .section .text.init
-    .globl _start
-    // Ibex boots at boot_addr[31:8]||0x80 == 0x80.
-    .org 0x80
+#include "pmp.h"
 
 #define SHA3_BASE   0x10000000
 #define CTRL        0x00
@@ -24,7 +21,12 @@
 #define UART_STATUS  0x04
 #define UART_TXBUSY  0x01
 
+    .section .text.init
+    .globl _start
+    TRAP_VECTORS hang
+    .org 0x80
 _start:
+    PMP_LOCK hang
     li      sp, 0x00018000
     li      s0, SHA3_BASE
     li      s1, UART_BASE

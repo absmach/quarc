@@ -1,12 +1,13 @@
 # Quarc
 
-Quarc is a post-quantum Secure Element for IoT. It runs ML-KEM-768 and
-ML-DSA-65 (NIST FIPS 203/204) in FPGA fabric, keeps key material out of
-firmware reach, and verifies every boot image against a monotonic rollback
-counter. Built entirely with open tooling (Yosys, nextpnr, SymbiYosys);
-no Vivado, no Quartus.
+Quarc is an open-source FPGA prototype of a post-quantum secure element
+for IoT. An Ibex RISC-V core boots from ROM and locks memory protection.
+The current ML-KEM-768 firmware uses SHA-3 and NTT accelerators and handles
+secret shares in CPU-accessible memory. Hardware key isolation and verified
+boot remain design goals. See the [security comparison](docs/security-comparison.md)
+and [IP block plan](docs/ip-block-plan.md).
 
-## Features
+## Target features
 
 - ML-KEM-768 and ML-DSA-65 per FIPS 203/204
 - Key usage enforced in RTL, not firmware convention

@@ -1,19 +1,8 @@
-// bus.sv - Wishbone-lite system bus and peripheral instantiation
-// Phase 0: Boot ROM (instr port), UART + timer (data port). All other
-// peripherals are stubs returning bus_err for data accesses.
-//
-// Address map enforced here:
-//   0x0000_0000 .. 0x0000_3FFF   Boot ROM        (R-X)
-//   0x0000_4000 .. 0x0001_3FFF   Firmware IRAM   (Phase 1+)
-//   0x0001_4000 .. 0x0001_7FFF   Data RAM        (Phase 1+)
-//   0x0002_0000 .. 0x0002_0FFF   Key store       (Phase 4+)
-//   0x1000_0000 .. 0x1000_05FF   Crypto MMIO     (Phase 1+)
-//   0x2000_0000 .. 0x2000_00FF   SPI slave       (Phase 7)
-//   0x2000_0100 .. 0x2000_01FF   UART
-//   0x2000_0200 .. 0x2000_02FF   Timer / WDT
-//   0x3000_0000 .. 0x3000_001F   Lifecycle       (Phase 6)
-//   0x3000_0100 .. 0x3000_011F   Rollback ctr    (Phase 6)
-//
+// bus.sv - Ibex instruction and data ports
+// Boot ROM 0x0000_0000..0x0000_7fff is read/execute only.
+// RAM 0x0001_4000..0x0001_bfff and MMIO are data only.
+// Key slots have no CPU mapping. Unmapped requests return an access error.
+
 // Bus protocol (Ibex memory interface):
 //   * master asserts req (with addr/we/be/wdata)
 //   * slave asserts gnt the same cycle, unless a SHA-3 access is pending
@@ -37,6 +26,7 @@ module quarc_bus #(
     output logic        instr_gnt,
     output logic        instr_rvalid,
     output logic [31:0] instr_rdata,
+    output logic        instr_err,
 
     // Ibex data port
     input  wire         data_req,
@@ -96,8 +86,8 @@ module quarc_bus #(
     // ── Instruction port: route to Boot ROM ──────────────────────────────────
     // The data port also maps the ROM region (read-only) so C firmware can
     // read its .rodata/.data constants from memory instead of immediates.
-    wire        rom_instr_req   = instr_req && (instr_addr[31:16] == 16'h0000);
-    wire        rom_data_req    = data_gnt && !data_we && (data_addr[31:16] == 16'h0000);
+    wire        rom_instr_req   = instr_req && (instr_addr[31:15] == 17'h0);
+    wire        rom_data_req    = data_gnt && !data_we && (data_addr[31:15] == 17'h0);
     logic        rom_instr_rvalid;
     logic [31:0] rom_instr_rdata;
     logic        rom_data_rvalid;
@@ -116,39 +106,31 @@ module quarc_bus #(
         .data_rdata  (rom_data_rdata)
     );
 
-    // Track unmapped instruction fetches: deliver a bubble (rvalid+rdata=0)
-    // one cycle later so Ibex doesn't hang. Real fault handling lands in
-    // Phase 6 with PMP.
-    logic instr_unmapped_q;
+    // Return a fault with the response even before boot locks PMP.
     always_ff @(posedge clk) begin
         if (!rst_n)
-            instr_unmapped_q <= 1'b0;
+            instr_err <= 1'b0;
         else
-            instr_unmapped_q <= instr_req && (instr_addr[31:16] != 16'h0000);
+            instr_err <= instr_req && !rom_instr_req;
     end
 
     always_comb begin
-        instr_rvalid = rom_instr_rvalid || instr_unmapped_q;
+        instr_rvalid = rom_instr_rvalid || instr_err;
         instr_rdata  = rom_instr_rvalid ? rom_instr_rdata : 32'h0000_0013; // NOP (addi x0,x0,0)
     end
 
     // ── Data port decode ─────────────────────────────────────────────────────
-    // High-level decode by addr[31:24]:
-    //   0x10 -> crypto region (Keccak/SHA-3 at 0x1000_0000)
-    //   0x20 -> peripheral region (SPI/UART/Timer)
-    //   else -> bus_err
-    // Within each region, addr[15:8] selects the device.
-    wire data_crypto_sel = (data_addr[31:24] == 8'h10);
-    wire data_periph_sel = (data_addr[31:24] == 8'h20);
+    // Decode the entire page address so MMIO cannot alias at other bases.
+    wire data_crypto_sel = (data_addr[31:12] == 20'h10000);
+    wire data_periph_sel = (data_addr[31:12] == 20'h20000);
     wire data_ram_sel    = (data_addr[31:16] == 16'h0001) && (data_addr[15:14] == 2'b01 || data_addr[15:14] == 2'b10);
-    wire data_rom_sel    = (data_addr[31:16] == 16'h0000) && !data_we;
-    wire uart_sel        = data_periph_sel && (data_addr[15:8] == 8'h01);
-    wire timer_sel       = data_periph_sel && (data_addr[15:8] == 8'h02);
-    wire spi_sel         = data_periph_sel && (data_addr[15:8] == 8'h00);
-    assign sha3_sel      = data_crypto_sel && (data_addr[15:8] == 8'h00);
-    wire trng_sel        = data_crypto_sel && (data_addr[15:8] == 8'h05);
-    wire ntt_sel         = data_crypto_sel && (data_addr[15:8] == 8'h08);
-    wire mlkem_sel       = data_crypto_sel && (data_addr[15:8] == 8'h09);
+    wire data_rom_sel    = (data_addr[31:15] == 17'h0) && !data_we;
+    wire uart_sel        = data_periph_sel && (data_addr[11:8] == 4'h1);
+    wire timer_sel       = data_periph_sel && (data_addr[11:8] == 4'h2);
+    assign sha3_sel      = data_crypto_sel && (data_addr[11:8] == 4'h0);
+    wire kue_sel         = data_crypto_sel && (data_addr[11:8] == 4'h4);
+    wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5);
+    wire ntt_sel         = data_crypto_sel && (data_addr[11:8] == 4'h8);
 
     // Local 8-bit register offset for each peripheral
     wire [7:0] periph_addr = data_addr[7:0];
@@ -248,9 +230,26 @@ module quarc_bus #(
         .bus_rdata  (trng_rdata),
         .irq_health (trng_irq)
     );
-    assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq;
+    // KUE command/status page. Until the private engine and lifecycle
+    // controller are connected, no CPU command can provision or use a slot.
+    wire kue_ack, kue_done, kue_error;
+    wire [31:0] kue_rdata;
+    kue u_kue (
+        .clk(clk), .rst_n(rst_n),
+        .bus_req(data_gnt && kue_sel), .bus_we(data_we), .bus_be(data_be),
+        .bus_addr(periph_addr), .bus_wdata(data_wdata),
+        .bus_rdata(kue_rdata), .bus_ack(kue_ack),
+        .irq_done(kue_done), .irq_error(kue_error),
+        .provision_ok(1'b0), .erase_ok(1'b0), .grant_slot(3'b0),
+        .policy(4'b0), .use_limit(16'b0),
+        .engine_ready(1'b0), .engine_done(1'b0), .engine_abort(1'b0),
+        .engine_clean(1'b1), .engine_start(), .engine_keygen(), .wipe_req(),
+        .pair_valid(1'b0), .pair_ready(), .in0(32'b0), .in1(32'b0),
+        .key_valid(), .key_ready(1'b0), .out0(), .out1()
+    );
+    assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq | kue_done | kue_error;
 
-    // ── Data RAM (0x0001_4000, 16 KiB) ────────────────────────────────────────
+    // ── Data RAM (0x0001_4000, 32 KiB) ────────────────────────────────────────
     logic        ram_rvalid;
     logic [31:0] ram_rdata;
 
@@ -273,15 +272,13 @@ module quarc_bus #(
 
     // ── Data response mux ────────────────────────────────────────────────────
     // Latch which device responded so we can mux rdata one cycle later.
-    logic uart_sel_q, timer_sel_q, spi_sel_q, trng_sel_q, ntt_sel_q, mlkem_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
+    logic uart_sel_q, timer_sel_q, trng_sel_q, ntt_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
-            spi_sel_q   <= 1'b0;
             trng_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
-            mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
             rom_sel_q   <= 1'b0;
             unmapped_q  <= 1'b0;
@@ -289,21 +286,18 @@ module quarc_bus #(
         end else if (data_gnt) begin
             uart_sel_q  <= uart_sel;
             timer_sel_q <= timer_sel;
-            spi_sel_q   <= spi_sel;
             trng_sel_q  <= trng_sel;
             ntt_sel_q   <= ntt_sel;
-            mlkem_sel_q <= mlkem_sel;
             ram_sel_q   <= data_ram_sel;
             rom_sel_q   <= data_rom_sel;
-            unmapped_q  <= !data_periph_sel && !data_crypto_sel && !data_ram_sel && !data_rom_sel;
+            unmapped_q  <= !(data_ram_sel || data_rom_sel || uart_sel || timer_sel ||
+                               sha3_sel || kue_sel || trng_sel || ntt_sel);
             was_read_q  <= !data_we;
         end else begin
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
-            spi_sel_q   <= 1'b0;
             trng_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
-            mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
             rom_sel_q   <= 1'b0;
             unmapped_q  <= 1'b0;
@@ -332,6 +326,8 @@ module quarc_bus #(
             data_rdata = timer_rdata;
         else if (sha3_rsp_q)
             data_rdata = sha3_rdata;
+        else if (kue_ack)
+            data_rdata = kue_rdata;
         else if (trng_sel_q && was_read_q)
             data_rdata = trng_rdata;
         else if (ntt_sel_q && was_read_q)
@@ -340,8 +336,6 @@ module quarc_bus #(
             data_rdata = ram_rdata;
         else if (rom_sel_q && was_read_q)
             data_rdata = rom_data_rdata;
-        else if (spi_sel_q && was_read_q)
-            data_rdata = 32'h0; // stub
         else
             data_rdata = 32'h0;
     end

@@ -10,6 +10,7 @@
 #define KEYS      0x00020000
 #define RAM       0x00014000
 #define RAM_LAST  0x0001BFFC
+#define KUE       0x10000400
 #define SHA3      0x10000000
 #define UART      0x20000100
 
@@ -58,7 +59,7 @@ _start:
     EXPECT CAUSE_STORE              // D: write to the ROM
     sw      zero, 0x80(zero)
     END_EXPECT
-    EXPECT CAUSE_LOAD               // E: ROM alias above 32 KiB, which the bus would answer
+    EXPECT CAUSE_LOAD               // E: address above the 32 KiB ROM
     li      t0, 0x0000C000
     lw      a0, 0(t0)
     END_EXPECT
@@ -136,6 +137,20 @@ user:
     addi    s8, s8, 1
     li      t0, 12
     bne     s11, t0, fail
+
+    // P: the command port is reachable, but firmware cannot provision a key.
+    addi    s8, s8, 1
+    li      t0, KUE
+1:  lw      t1, 4(t0)
+    andi    t1, t1, 1
+    beqz    t1, 1b
+    li      t1, 2
+    sw      t1, 0(t0)
+    lw      t1, 4(t0)
+    li      t2, 5                   // ready + policy error
+    bne     t1, t2, fail
+    lw      t1, 0x14(t0)
+    bnez    t1, fail
 
     la      a1, msg_ok
     jal     puts

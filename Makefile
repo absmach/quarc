@@ -46,17 +46,18 @@ endif
 export SIM
 
 # Plain enough SystemVerilog for every tool, so these are not converted
-SYS_SV     := rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv \
+KUE_SV     := rtl/keystore.sv rtl/kue.sv
+SYS_SV     := $(KUE_SV) rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv \
               rtl/trng.sv rtl/noise_source.sv rtl/clock_gen.sv
 QUARC_SRCS := $(SYS_SV) rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v \
                rtl/mlkem.v rtl/shake_sampler.v rtl/sampling.v rtl/mldsa.v rtl/drbg.v \
-               rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
+               rtl/lifecycle.v rtl/rollback.v \
                rtl/spi_slave.v
 # synthesis sources, then simulation sources
 ALL_SRCS   := $(IBEX_V) $(QUARC_SRCS) $(NTT_V) $(KMASK_V)
 SOC_SIM    := $(IBEX_V) $(QUARC_SRCS) $(NTT_SIM) $(KMASK_SIM)
-# Step 1 bring-up build: hardware ML-KEM/ML-DSA controllers, KUE/keystore/
-# lifecycle/rollback/SPI, and (for bring-up) TRNG/DRBG are all omitted.
+# Bring-up includes the disabled KUE command page and TRNG. The hardware
+# ML-KEM/ML-DSA controllers, lifecycle, rollback, SPI and DRBG are omitted.
 STEP1_SRCS := $(IBEX_V) $(SYS_SV) $(KMASK_V) $(NTT_V)
 
 FW_HEX     := fw/boot.hex
@@ -127,6 +128,7 @@ SRC_keccak-masked := $(KMASK_SIM) rtl/keccak.v tb/tb_keccak_masked.sv
 SRC_mlkem-masked  := rtl/cbd_masked.sv rtl/range_masked.sv tb/tb_mlkem_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
+SRC_kue           := $(KUE_SV) tb/tb_kue.sv
 SRC_bus           := $(filter-out rtl/top.sv rtl/clock_gen.sv,$(SYS_SV)) $(NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
@@ -143,7 +145,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
 
-UNIT_TESTS := mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -225,9 +227,14 @@ bitstream: pnr
 prog: build/quarc.bit
 	openFPGALoader -b ulx3s build/quarc.bit
 
-# bus_decoder, pmp_config, kue_policy and lifecycle_fsm proofs are planned for
+# bus_decoder, pmp_config and lifecycle_fsm proofs are planned for
 # Phase 6; add them here once they exist.
-formal:
+.PHONY: formal-kue_policy
+formal-kue_policy:
+	yosys -q formal/kue_paths.ys
+	sby -f formal/kue_policy.sby
+
+formal: formal-kue_policy
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
 

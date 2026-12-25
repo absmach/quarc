@@ -42,6 +42,10 @@ No shipping SE today provides hardware-accelerated PQC. Quarc addresses that gap
 
 ## SoC Architecture
 
+The diagram shows the longer-term secure element. The current SoC executes
+from ROM only. See the [IP block plan](ip-block-plan.md) and
+[security comparison](security-comparison.md) for the current priorities.
+
 ```
 Host MCU (STM32 / ESP32)
     │
@@ -51,8 +55,8 @@ Host MCU (STM32 / ESP32)
 │                 QUARC SoC (ECP5-85K)               │
 │                                                    │
 │  Boot ROM (immutable, synthesis-time loaded)       │
+│    → PMP configure + lock (16 regions)             │
 │    → TRNG startup health test                      │
-│    → PMP configure + lock (8 regions)              │
 │    → ML-DSA verify firmware + rollback check       │
 │    → jump to firmware                              │
 │                                                    │
@@ -68,15 +72,15 @@ Host MCU (STM32 / ESP32)
 │  TRNG + DRBG                                       │
 └────────────────────────────────────────────────────┘
 
-Hardware ML-KEM/ML-DSA controllers, KUE, keystore, and SPI slave are
+Hardware ML-KEM/ML-DSA controllers and SPI slave are
 **not in the Step 1 fabric** — ML-KEM runs in C (`fw/mlkem_sw.c`) over the
 SHA-3 + NTT MMIO engines (see two-step plan below).
 ```
 
 **Key invariant (Step 2 fabric):** Firmware never reads key bytes. The Key Usage Enforcer (KUE) DMA's key material directly from the key store into crypto engine internal registers. PMP Region 3 blocks all firmware access to the key store at the hardware level.
 
-> Step 1 note: the key store and KUE are **not** in the Step 1 fabric (ML-KEM
-> runs in C). In Step 1, ML-KEM decapsulation keys live in firmware memory;
+> Step 1 note: the [key slot command page](key-slots.md) rejects operations
+> until the private engine is connected. In Step 1, ML-KEM decapsulation keys live in firmware memory;
 > the key-store/KUE boundary is enforced once Step 2 hardware lands.
 
 ### Module LUT Budget (measured)
@@ -143,10 +147,10 @@ Minimal fabric; the PQ algorithms run as firmware over MMIO coprocessors.
 > `trng.sv`/`drbg.v` row above (KAT self-test uses fixed seeds) to fit 23k;
 > they return for real keygen. See "Module LUT Budget (measured)".
 
-Hardware ML-KEM controller (`mlkem.v`), sampling datapath (`sampling.v`,
-`shake_sampler.v`), ML-DSA controller (`mldsa.v`), KUE, keystore, and SPI slave
-are **not** instantiated at this step — `mlkem_sw.c` drives `sha3.v` + `ntt.v`
-over MMIO instead.
+The current Ibex build includes the key enforcer with its private port
+disabled. The masked C reference drives `sha3_masked.sv` and `ntt.sv`
+over MMIO. The hardware ML-KEM and ML-DSA controllers and SPI slave
+remain outside this build.
 
 ### Step 2 — ULX3S, ECP5-85K (84k LUTs) — move crypto back into fabric
 
@@ -180,25 +184,25 @@ C layer reverts to orchestration.
 
 ---
 
-## Memory Map
+## Current Ibex memory map
+
+`fw/pmp.h` locks all 16 entries, including the ten unused entries, and sets
+MMWP and MML. The CPU runs in machine mode. The bus independently restricts
+fetches to ROM and rejects unmapped pages inside the two MMIO windows.
 
 ```
-0x0000_0000  16KB   Boot ROM         R-X  PMP Region 0 (locked)
-0x0000_4000  64KB   Firmware IRAM    R-X  PMP Region 1 (locked)
-0x0001_4000  16KB   Data RAM         RW   PMP Region 2 (locked)
-0x0002_0000   4KB   Key store        ---  PMP Region 3 (NO ACCESS from firmware)
-0x1000_0000  256B   Keccak/SHAKE MMIO     PMP Region 4
-0x1000_0800  256B   NTT MMIO
-0x1000_0200  256B   ML-KEM MMIO
-0x1000_0300  256B   ML-DSA MMIO
-0x1000_0400  256B   KUE MMIO
-0x1000_0500  256B   TRNG/DRBG MMIO
-0x2000_0000  256B   SPI slave MMIO        PMP Region 5
-0x2000_0100  256B   UART MMIO
-0x2000_0200  256B   Timer/WDT MMIO
-0x3000_0000   32B   Lifecycle register    PMP Region 6
-0x3000_0100   32B   Rollback counter      PMP Region 7 (R only)
+0x0000_0000  32 KiB   Boot ROM       R-X  PMP 0
+0x0001_4000  16 KiB   Data RAM       RW-  PMP 1
+0x0001_8000  16 KiB   Data RAM       RW-  PMP 2
+0x0002_0000   4 KiB   Reserved keys  ---  PMP 3, no bus mapping
+0x1000_0000   4 KiB   Crypto         RW-  PMP 4
+    0x1000_0000 SHA-3, 0x1000_0400 KUE, 0x1000_0500 TRNG, 0x1000_0800 NTT
+0x2000_0000   4 KiB   Peripherals    RW-  PMP 5
+    0x2000_0100 UART, 0x2000_0200 timer/watchdog
 ```
+
+Each listed MMIO device occupies 256 bytes. SPI, lifecycle, rollback and
+hardware ML-KEM have no CPU mapping in this build.
 
 ---
 
@@ -241,7 +245,7 @@ State transitions are enforced in RTL — one-way, irreversible, not firmware-wr
 
 | Property                                 | Mechanism                                                                    |
 | ---------------------------------------- | ---------------------------------------------------------------------------- |
-| Key material never leaves trust boundary | KUE DMA-only; PMP Region 3 blocks firmware; bus decoder formally verified    |
+| Key material never leaves trust boundary | KUE DMA-only; PMP Region 3 blocks firmware; bus decoder proof pending    |
 | Firmware cannot read key bytes           | Hardware key usage policy (KUE RTL), not firmware convention                 |
 | Boot integrity                           | ML-DSA signature verified by Boot ROM before any firmware executes           |
 | Anti-rollback                            | Monotonic counter in Boot ROM address space; firmware cannot write           |

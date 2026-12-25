@@ -19,47 +19,47 @@ A full secure element can be built around it later.
 v1 must not be described as resistant to power analysis until the masked design
 has been evaluated, nor as resistant to fault attacks.
 
-## Main design decision: who runs ML-KEM?
+## Ibex and the ML-KEM engine
 
-Today `fw/mlkem_sw.c` runs on the host CPU, so private keys pass through host
-memory. That defeats the key-slot promise. The options:
+**Keep Ibex in the chip.** Its boot ROM locks memory protection. Firmware
+handles host commands, sequencing, and errors. It requests cryptographic
+operations by slot number. Hardware independently enforces slot permissions
+and runs the secret-bearing steps of ML-KEM.
 
-| Option                             | For                                                              | Against                                                    |
-| ---------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| A. Private Ibex inside the block   | Reuses C code that passes KATs for all three operations; small RTL | ROM firmware becomes part of the trusted boundary          |
-| B. Hardware controller (`mlkem.v`) | Fastest; no CPU in the boundary                                  | Only keygen exists; full design measured at ~150k LUT4     |
+Today the Ibex SoC runs the masked C reference (`fw/mlkem_sw.c`) using SHA-3
+and NTT over MMIO. Firmware handles both shares. The [hardware key slots](key-slots.md)
+have a CPU command page. Their private engine and provisioning ports are
+disabled in the SoC. The target below requires private working RAM and dedicated paths
+for keys and intermediate values. CPU-readable accelerator registers must
+never expose that state, including during abort, reset, or reuse.
 
-**Decided: B.** ML-KEM runs entirely in hardware, new and masked, in SystemVerilog.
-The final chip has no CPU at all: a hardware command unit takes commands from the
-host and starts operations on key slots. The Ibex SoC stays only as a test
-platform until the hardware replaces it. The
-150k LUT4 above come from an old unmasked design; the new one reuses our compact
-Keccak and NTT and trades speed for area. The masked firmware that exists
-(`fw/mlkem_sw.c`) is the reference the hardware is tested against.
+## Target structure
 
-## Structure
-
-    host --APB--> command unit --> key enforcer --> ML-KEM controller (hardware FSM)
-                                  |                 |
-                              key slots         Keccak, NTT, noise sampler,
-                                                range check, share RAM
-    entropy port --> DRBG ------------------------> |
+    host --APB--> mailbox <--> Ibex + locked PMP + ROM + data RAM
+                                  |
+                            command / status
+                                  |
+                             key enforcer ----> masked ML-KEM controller
+                                  |                  |
+                             private slots      Keccak, NTT, sampler,
+                                                range check, private RAM
+    entropy port --> DRBG --------------------------> |
 
 The enforcer is new RTL, in SystemVerilog. It checks slot state and policy
-before the sequencer is allowed to start, and opens only the selected slot, only
+before the engine is allowed to start, and opens only the selected slot, only
 for the duration of that operation.
 
 Properties to prove formally:
 
 1. No host-visible output is ever driven from key-slot memory.
-2. An operation starts only if the slot is valid and its policy allows it.
+2. Decapsulation starts only if the slot is valid and its policy allows it.
 3. `NO_OVERWRITE` holds until a full erase.
 4. After completion, abort or reset, `done` is not raised until working memory
    is zeroized.
 
-## CPU (test platform only)
+## CPU and memory protection
 
-The final chip has none, see above. This describes the current SoC.
+See the [security comparison](security-comparison.md) for the chip target.
 
 Ibex is used unmodified, at a tested release, in a configuration lowRISC lists
 as supported. Anything else loses the verification behind it.
@@ -70,11 +70,11 @@ as supported. Anything else loses the verification behind it.
   denies everything by default: `fw/pmp.h` programs and locks it before anything
   else runs. Code runs only from the ROM, data is never executable, and the CPU
   cannot reach the key store. `boot_pmp.S` tries to break this on the SoC.
-- **Final chip candidate: `opentitan`.** Adds dual-core lockstep (two CPU copies
+- **Chip hardening target: `opentitan`.** Adds dual-core lockstep (two CPU copies
   that check each other), an ECC-protected scrambled instruction cache and
   data-independent timing. It is the closest to Tropic Square's TROPIC01, which
   also runs Ibex in lockstep. It is larger and needs icache RAMs, a scrambling
-  key and alert handling. Decide before milestone 7.
+  key and alert handling. Validate before milestone 7.
 - PMP limits what the CPU can access. Keys must also stay out of its reach: the
   key enforcer moves them on dedicated paths.
 
@@ -132,7 +132,7 @@ Next savings: SHA-3 and DRBG each hold their own 1600-bit sponge state as well.
 | 2 | One reset strategy; synchronous reads everywhere; FPGA code isolated | No register relies on an initial value; lint rule in CI          |
 | 3 | Freeze host interface, slot format and threat model           | Reviewed; masking decided (see below)                                 |
 | 4 | Key enforcer + key slots in SystemVerilog                     | Rejection tests pass; properties 1-3 proven, in CI                    |
-| 5 | Private Ibex sequencer, mailbox, zeroization                  | Host-level KATs pass; property 4 proven                               |
+| 5 | Ibex mailbox, hardware ML-KEM and zeroization                  | Host-level KATs pass; property 4 proven                               |
 | 6 | ACVP vectors; constant-time check of the real GCC build       | All ML-KEM-768 groups pass; no secret-dependent branch or divide      |
 | 7 | Full RTL-to-GDS on IHP SG13G2 or SKY130                       | Clean DRC/LVS, timing met, gate-level simulation passes KATs          |
 | 8 | Test chip on an open shuttle                                  | KATs pass on silicon                                                  |
@@ -180,7 +180,7 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    RAM; it found leaks the compiler had added, now fixed. Still open: glitches,
    second-order attacks, measurements on a board, and the plain copies between
    the tested steps.
-   For the all-hardware version the first two masked blocks exist:
+   For the hardware ML-KEM engine the first two masked blocks exist:
    `rtl/cbd_masked.sv` (noise sampler) and `rtl/range_masked.sv` (message
    decoding and ciphertext comparison). `make leakage-mlkem` checks them with a
    glitch-extended first-order test.
