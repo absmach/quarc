@@ -29,15 +29,20 @@ memory. That defeats the key-slot promise. The options:
 | A. Private Ibex inside the block   | Reuses C code that passes KATs for all three operations; small RTL | ROM firmware becomes part of the trusted boundary          |
 | B. Hardware controller (`mlkem.v`) | Fastest; no CPU in the boundary                                  | Only keygen exists; full design measured at ~150k LUT4     |
 
-**Recommendation: A.** The Ibex has a fixed ROM, no debug port, and no path for
-the host to load code. The host sees only a mailbox. Revisit B if measured
-performance is too low.
+**Decided: B.** ML-KEM runs entirely in hardware, new and masked, in SystemVerilog.
+The final chip has no CPU at all: a hardware command unit takes commands from the
+host and starts operations on key slots. The Ibex SoC stays only as a test
+platform until the hardware replaces it. The
+150k LUT4 above come from an old unmasked design; the new one reuses our compact
+Keccak and NTT and trades speed for area. The masked firmware that exists
+(`fw/mlkem_sw.c`) is the reference the hardware is tested against.
 
 ## Structure
 
-    host --APB--> mailbox --> key enforcer --> sequencer (Ibex + ROM + RAM)
+    host --APB--> command unit --> key enforcer --> ML-KEM controller (hardware FSM)
                                   |                 |
-                              key slots         Keccak, NTT
+                              key slots         Keccak, NTT, noise sampler,
+                                                range check, share RAM
     entropy port --> DRBG ------------------------> |
 
 The enforcer is new RTL, in SystemVerilog. It checks slot state and policy
@@ -52,7 +57,9 @@ Properties to prove formally:
 4. After completion, abort or reset, `done` is not raised until working memory
    is zeroized.
 
-## CPU
+## CPU (test platform only)
+
+The final chip has none, see above. This describes the current SoC.
 
 Ibex is used unmodified, at a tested release, in a configuration lowRISC lists
 as supported. Anything else loses the verification behind it.
@@ -173,5 +180,9 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    RAM; it found leaks the compiler had added, now fixed. Still open: glitches,
    second-order attacks, measurements on a board, and the plain copies between
    the tested steps.
+   For the all-hardware version the first two masked blocks exist:
+   `rtl/cbd_masked.sv` (noise sampler) and `rtl/range_masked.sv` (message
+   decoding and ciphertext comparison). `make leakage-mlkem` checks them with a
+   glitch-extended first-order test.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

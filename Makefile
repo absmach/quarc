@@ -124,6 +124,7 @@ KECCAK := rtl/keccak.v rtl/keccak_engine.v
 
 SRC_keccak        := rtl/keccak.v tb/tb_keccak.sv
 SRC_keccak-masked := $(KMASK_SIM) rtl/keccak.v tb/tb_keccak_masked.sv
+SRC_mlkem-masked  := rtl/cbd_masked.sv rtl/range_masked.sv tb/tb_mlkem_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
 SRC_bus           := $(filter-out rtl/top.sv rtl/clock_gen.sv,$(SYS_SV)) $(NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
@@ -142,7 +143,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
 
-UNIT_TESTS := keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -253,7 +254,8 @@ $(addprefix test-,$(UNIT_TESTS)): test-%: $(KAT_VEC) $(NTT_SIM) $(KMASK_SIM)
 # Fixed-versus-random statistics on shared secrets (Verilator only)
 LEAK_keccak := --top-module keccak_masked $(KMASK_SV) $(abspath tb/leak_keccak_masked.cpp)
 LEAK_ntt    := --top-module ntt -Irtl $(NTT_SV) $(abspath tb/leak_ntt.cpp)
-LEAK_TESTS  := leakage-keccak leakage-ntt
+LEAK_mlkem  := --top-module mlkem_masked_top rtl/cbd_masked.sv rtl/range_masked.sv tb/mlkem_masked_top.sv $(abspath tb/leak_mlkem.cpp)
+LEAK_TESTS  := leakage-keccak leakage-ntt leakage-mlkem
 
 leakage: $(LEAK_TESTS)
 $(LEAK_TESTS): leakage-%: | build
@@ -291,12 +293,12 @@ check-cape-sync: $(CAPE_COPIES)
 # (latches, multiple drivers, missing pins, ...) is an error.
 LINT_WAIVE := -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
               -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-CASEINCOMPLETE -Wno-SYNCASYNCNET -Wno-TIMESCALEMOD
-LINT_TOPS  := sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
+LINT_TOPS  := cbd_masked range_masked sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
               lifecycle rollback spi_slave
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
 		verilator --lint-only -Wall $(LINT_WAIVE) -DQUARC_SIM -Irtl scripts/lint.vlt \
-			$(NTT_SV) $(KMASK_SV) $(filter-out rtl/top.sv,$(SYS_SV)) $(wildcard rtl/*.v) --top-module $$t || exit 1; done
+			$(NTT_SV) $(KMASK_SV) rtl/cbd_masked.sv rtl/range_masked.sv $(filter-out rtl/top.sv,$(SYS_SV)) $(wildcard rtl/*.v) --top-module $$t || exit 1; done
 
 clean:
 	rm -rf build/
