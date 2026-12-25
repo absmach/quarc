@@ -124,7 +124,8 @@ static inline u32 minu(u32 a, u32 b) { return a < b ? a : b; }
 // ---------------------------------------------------------------------------
 // The SoC's masked SHA-3 refuses to run until its mask generator is seeded.
 // TODO: this seed is fixed, so the masks are predictable and protect nothing.
-// Take it from the TRNG once that is on the bus. Older sha3 blocks ignore it.
+// Take it from a physical noise source; rtl/trng.v is only a placeholder.
+// Older sha3 blocks ignore this register.
 static void sha3_seed(void)
 {
     u32 i;

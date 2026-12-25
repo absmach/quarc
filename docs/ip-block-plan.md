@@ -155,7 +155,8 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    simulated first-order leakage test, which does not model glitches. The ML-KEM
    firmware test takes 126 ms with it instead of 105 ms at 25 MHz.
    It does not protect the SoC yet: firmware seeds the mask generator with a
-   fixed value until the TRNG is on the bus, and the NTT and the firmware still
+   fixed value, because `trng.v` is still a placeholder that repeats the same
+   bits after every reset, and the NTT and the firmware still
    handle secrets unmasked. Open: the masking scheme for those two.
 2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

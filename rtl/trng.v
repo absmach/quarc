@@ -1,9 +1,12 @@
-// trng.v - True random number generator with SP 800-90B health tests
+// trng.v - SP 800-90B health tests around a PLACEHOLDER entropy source
 //
-// 4 ring oscillators (3-inverter loops) XORed produce raw bits, sampled at
-// 1/SAMPLE_DIV of the clock rate. Repetition Count Test (RCT) and Adaptive
-// Proportion Test (APT) run continuously in RTL; any failure latches
-// `health_fail` and halts the sampler until reset.
+// NOT RANDOM: in hardware the raw bits come from an LFSR with a fixed start
+// value, so the output is the same after every reset. Never use it for keys,
+// nonces or mask seeds until a physical noise source replaces it.
+//
+// Raw bits are sampled at 1/SAMPLE_DIV of the clock rate. Repetition Count
+// Test (RCT) and Adaptive Proportion Test (APT) run continuously in RTL; any
+// failure latches `health_fail` and halts the sampler until reset.
 //
 // MMIO (base 0x1000_0500):
 //   0x00 CTRL        WO  [0]=enable [1]=reseed_req
