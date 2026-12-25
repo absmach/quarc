@@ -25,14 +25,16 @@ module noise_source (
     for (genvar r = 0; r < RINGS; r++) begin : g_ring
         localparam int LEN = r + 3;
         (* keep *) wire [LEN-1:0] n;
-        // One NAND closes the loop and stops it at 1 when disabled
-        (* keep *) LUT4 #(.INIT(16'h7777)) u_nand (
-            .A(n[LEN-1]), .B(en), .C(1'b0), .D(1'b0), .Z(n[0]));
+        // One inverter closes the loop. The rings run all the time: with an
+        // enable from a register in the loop, nextpnr 0.11.1 crashes in its
+        // timing analysis.
+        (* keep *) LUT4 #(.INIT(16'h5555)) u_inv (
+            .A(n[LEN-1]), .B(1'b0), .C(1'b0), .D(1'b0), .Z(n[0]));
         for (genvar i = 1; i < LEN; i++) begin : g_buf
             (* keep *) LUT4 #(.INIT(16'hAAAA)) u_buf (
                 .A(n[i-1]), .B(1'b0), .C(1'b0), .D(1'b0), .Z(n[i]));
         end
-        always_ff @(posedge clk) tap[r] <= n[LEN-1];
+        always_ff @(posedge clk) tap[r] <= en && n[LEN-1];
     end
 
     always_ff @(posedge clk) noise <= ^tap;
