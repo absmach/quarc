@@ -102,13 +102,16 @@ Reset cannot preserve keys, counters or locks across power cycles.
 
 ## Synthesis and verification
 
-With Yosys 0.72+34 targeting ECP5, the full Ibex SoC with the default
-`fw/boot.hex` used 36,734 LUT4s, 10,892 flip-flops, 62 DP16KD blocks and
-20 multipliers. These totals count all instances in `build/quarc.json`,
-including the masked Keccak modules retained below `quarc_top`.
-The ULX3S placement used 45,074 of 83,640 TRELLIS_COMB sites. The
-post-placement estimate was 14.91 MHz against a 15 MHz target. Routing
-did not converge in the trial, so there is no final timing result.
+The full Ibex SoC routed at **26.95 MHz** against the **25 MHz** ULX3S
+clock constraint. The ECP5-85K build used 36,705 logic LUT4s, 10,987
+flip-flops, 62 DP16KD blocks and 20 multipliers. Including carry and RAM
+logic, placement used 45,045 of 83,640 TRELLIS_COMB sites.
+
+The run used the default banner ROM (`fw/boot.hex`, Clang 23.1.7), Yosys
+0.72+34 and nextpnr-ecp5 0.11.1-218 with router1. The packing pipeline adds
+two cycles per public coefficient during key generation and encapsulation.
+Decapsulation keeps its separate masked comparison path. The timing report
+covers the routed design. Board operation and physical leakage remain untested.
 
 - `make test-kem-sponge` checks SHAKE output at a block boundary, including
   starting a new hash there and continuing the current stream.

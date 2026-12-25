@@ -1,0 +1,19 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+# Isolate the register in the real top. Both endpoints and reset are free.
+read_verilog -formal -sv top.sv
+proc
+delete quarc_top/u_clock quarc_top/u_bus quarc_top/u_ibex
+delete -output quarc_top/o:*
+expose -input quarc_top/w:locked quarc_top/w:clk quarc_top/w:rst_n quarc_top/w:cpu_req quarc_top/w:cpu_addr quarc_top/w:cpu_be quarc_top/w:cpu_we quarc_top/w:cpu_wdata quarc_top/w:data_gnt
+prep -top quarc_top
+select -assert-any t:$check
+
+[files]
+rtl/top.sv

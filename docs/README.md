@@ -14,6 +14,8 @@ the guides when you have a board in front of you.
 ## Current status
 
 The Ibex SoC uses the [private SystemVerilog ML-KEM engine](key-slots.md).
+The [ULX3S build](key-slots.md#synthesis-and-verification) met the 25 MHz
+constraint at 26.95 MHz after routing. Physical tests are pending.
 The [IP block plan](ip-block-plan.md) describes the chip target. The board
 results below refer to earlier builds and do not establish timing or security
 of the integrated private engine.

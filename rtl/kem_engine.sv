@@ -29,7 +29,7 @@ module kem_engine (
         LoadB, LoadBWrite, Unpack, UnpackWord, Coeff, Pack, PackWord,
         MsgBit, MsgWait, RangeStart, RangeWait, Fold, FoldWait, NextRow,
         Transfer, TransferHigh, TransferRead, TransferLatch, TransferSend, Select, Selected,
-        Complete, Failed, MatrixWord, PublicDigest, PackFetch, PublishSession
+        Complete, Failed, MatrixWord, PublicDigest, PackFetch, PublishSession, PackScale, PackEncode
     } state_t;
     typedef enum logic [2:0] {Condition, Expand, Noise, SampleA, HashPk, Derive, Reject} hash_t;
     typedef enum logic [2:0] {Secret, ErrorPoly, Decrypt, Encrypt, Product} phase_t;
@@ -177,10 +177,19 @@ module kem_engine (
     // Publish only the final ciphertext during encapsulation. The compare
     // path for decapsulation never enters PackFetch or Pack.
     wire [5:0] pack_width = keygen ? 12 : row == 3 ? 4 : 10;
-    wire [22:0] numerator = ({11'b0,joined} << pack_width) + 23'd1664;
-    wire [42:0] reciprocal = numerator * 20'd645084;
-    wire [11:0] encoded = keygen ? joined : row == 3 ?
-                          {8'b0,reciprocal[34:31]} : {2'b0,reciprocal[40:31]};
+    // Split modular addition, compression and variable shifting across
+    // clock edges. Only final public coefficients reach this pipeline.
+    logic [11:0] coefficient, encoded;
+    wire [21:0] numerator = (row == 3 ? {6'b0,coefficient,4'b0} :
+                                         {coefficient,10'b0}) + 22'd1664;
+    wire [41:0] reciprocal = numerator * 20'd645084;
+    always_ff @(posedge clk) begin
+        coefficient <= rst_n && state == PackScale ? joined : 0;
+        if (rst_n && state == PackEncode)
+            encoded <= keygen ? coefficient : row == 3 ?
+                       {8'b0,reciprocal[34:31]} : {2'b0,reciprocal[40:31]};
+        else encoded <= 0;
+    end
     wire [23:0] n_out;
     wire n_done;
     wire n_write = (state == NoiseWait && cbd_valid && phase != Encrypt) ||
@@ -522,7 +531,9 @@ module kem_engine (
                     else after_ntt <= Inv;
                 end else state <= LoadB;
             end
-            PackFetch: state <= Pack;
+            PackFetch: state <= PackScale;
+            PackScale: state <= PackEncode;
+            PackEncode: state <= Pack;
             Pack: begin
                 packed_bits <= packed_bits | ({32'b0,encoded} << bits_left);
                 bits_left <= bits_left + pack_width;

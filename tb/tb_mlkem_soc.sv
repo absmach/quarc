@@ -4,7 +4,7 @@
 `default_nettype none
 module tb_mlkem_soc;
     logic clk = 0;
-    always #33.333 clk = ~clk;
+    always #20 clk = ~clk;
     wire uart_tx;
     quarc_top #(.BOOT_ROM_FILE("fw/boot_mlkem.hex")) dut (
         .clk_25mhz(clk), .uart_rx(1'b1), .uart_tx(uart_tx), .spi_sck(1'b0),

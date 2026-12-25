@@ -82,9 +82,16 @@ as supported. Anything else loses the verification behind it.
 | small                     | 6,217  | 35.5 MHz | 133 ms                         |
 | maxperf-pmp-bmbalanced    | 12,898 | 25.4 MHz | 105 ms                         |
 
-**Clock:** the FPGA only proves correctness, so it runs everything on one
-15 MHz clock, made from the board's 25 MHz by a PLL (`rtl/clock_gen.sv`). `make
-pnr` fails if the design is slower than that. The chip target is 50 MHz or more on one clock.
+The ULX3S runs on its 25 MHz oscillator. The SoC clock, UART divisor,
+timer and testbenches use that frequency. `make pnr` enforces 25 MHz for
+the routed design. The chip target remains at least 50 MHz.
+
+The data port registers a request after Ibex checks PMP. Ibex holds the
+request until the selected device accepts it. This adds one clock per
+transaction and keeps the address adder and PMP checks out of the return
+path for grants. `make formal-request` checks the register under arbitrary
+bus stalls, assuming the CPU holds ungranted requests and the bus only
+grants active requests.
 
 ## Licensing
 

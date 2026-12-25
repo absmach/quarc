@@ -210,27 +210,29 @@ sim-mlkem-soc sim-mlkem-sw-soc: SIM_OPT = -O2
 $(addprefix sim-,$(addsuffix -soc,$(SOC_TESTS))): sim-%-soc: $(SOC_SIM) fw/boot_$$(subst -,_,$$*).hex
 	$(call run-sim,$*-soc,tb_$(subst -,_,$*)_soc,$(SOC_SIM) tb/tb_$(subst -,_,$*)_soc.sv)
 
-synth: $(ALL_SRCS)
-	yosys -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(ALL_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc.json" 2>&1 | tee build/synth.log
+synth: $(ALL_SRCS) $(FW_HEX) | build
+	rm -f build/quarc.json
+	yosys -l build/synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(ALL_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc.json"
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth.log
 
-synth-step1: $(STEP1_SRCS)
-	yosys -p "read_verilog -I rtl $(filter %.v,$(STEP1_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(STEP1_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
+synth-step1: $(STEP1_SRCS) $(FW_HEX) | build
+	rm -f build/quarc_step1.json
+	yosys -l build/synth_step1.log -p "read_verilog -I rtl $(filter %.v,$(STEP1_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(STEP1_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json"
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth_step1.log
 
-# Fails, and leaves no usable bitstream, if the design misses the 15 MHz clock.
-pnr: synth
-	rm -f build/quarc.config
+# Fails, and leaves no usable bitstream, if the design misses the 25 MHz clock.
+pnr: synth boards/ulx3s.lpf
+	rm -f build/quarc.config build/quarc.bit build/quarc.svf build/pnr.json
 	nextpnr-ecp5 --85k --package CABGA381 --json build/quarc.json \
 	             --lpf boards/ulx3s.lpf --textcfg build/quarc.config \
-	             --freq 15 --ignore-loops --router router2 > build/pnr.log 2>&1 \
+	             --freq 25 --ignore-loops --router router1 --report build/pnr.json > build/pnr.log 2>&1 \
 	|| { rm -f build/quarc.config; grep ERROR build/pnr.log; exit 1; }
 	@grep -E "Max frequency|critical path" build/pnr.log
 
 bitstream: pnr
 	ecppack --svf build/quarc.svf build/quarc.config build/quarc.bit
 
-prog: build/quarc.bit
+prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # bus_decoder, pmp_config and lifecycle_fsm proofs are planned for
@@ -241,6 +243,7 @@ formal-kue_policy:
 	sby -f formal/kue_policy.sby
 
 formal: formal-kue_policy
+	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
 

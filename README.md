@@ -58,7 +58,14 @@ make test-soc CROSS=riscv64-unknown-elf-
 make formal
 make sim      # full SoC simulation
 make synth    # synthesis + LUT report
+make bitstream CROSS=riscv64-unknown-elf-  # ULX3S ECP5-85K, no programming
 ```
+
+The ULX3S build uses the default boot ROM and the 25 MHz board oscillator.
+It requires nextpnr-ecp5 and ecppack in addition to the synthesis tools.
+Check the final routed frequency in `build/pnr.json` or `build/pnr.log`.
+The earlier placement estimate can differ substantially. A successful build
+produces `build/quarc.bit` and `build/quarc.svf`.
 
 To bring up real hardware, follow [Guide 1](docs/guides/beaglev-fire-bringup.md).
 

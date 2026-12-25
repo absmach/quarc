@@ -8,7 +8,7 @@
 
 module tb_pmp_soc;
     reg clk = 1'b0;
-    always #33.333 clk = ~clk;
+    always #20 clk = ~clk;
     wire       uart_tx, spi_miso;
     wire [2:0] led;
 
@@ -18,13 +18,23 @@ module tb_pmp_soc;
 
     integer escapes = 0;
     reg     outside = 0;   // fetch outside the ROM in the previous cycle
-    wire [31:0] a = dut.data_addr;
+    wire [31:0] a = dut.cpu_addr;
     wire in_rom = (a < 32'h8000), in_ram = (a >= 32'h14000 && a < 32'h1C000),
          in_io  = (a[31:12] == 20'h10000 || a[31:12] == 20'h20000);
+    // A grant belongs to the captured request. Check that Ibex still
+    // presents the corresponding operation when the device accepts it.
     always @(posedge clk) if (dut.rst_n) begin
-        if (dut.data_req && !(in_ram || in_io || (in_rom && !dut.data_we))) begin
+        if (dut.cpu_gnt !== dut.data_gnt)
+            $fatal(1, "FAIL: grant mismatch");
+        if (dut.data_req && (!dut.cpu_req ||
+            {dut.data_we, dut.data_be, dut.data_addr, dut.data_wdata} !==
+            {dut.cpu_we, dut.cpu_be, dut.cpu_addr, dut.cpu_we ? dut.cpu_wdata : 32'b0}))
+            $fatal(1, "FAIL: registered data request mismatch");
+    end
+    always @(posedge clk) if (dut.rst_n) begin
+        if (dut.cpu_req && !(in_ram || in_io || (in_rom && !dut.cpu_we))) begin
             escapes = escapes + 1;
-            if (escapes < 5) $display("FAIL: %s %h reached the bus", dut.data_we ? "write" : "read", a);
+            if (escapes < 5) $display("FAIL: %s %h reached the bus", dut.cpu_we ? "write" : "read", a);
         end
         outside <= dut.instr_req && dut.instr_addr >= 32'h8000;
         if (outside && (!dut.instr_rvalid || !dut.instr_err || dut.instr_rdata != 32'h0000_0013)) begin
