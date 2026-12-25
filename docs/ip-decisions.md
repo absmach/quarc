@@ -89,7 +89,7 @@ cannot restrict a separate DMA or USB master.
 - Keep release private keys off-device. Device identity keys, owner keys,
   update roots and transport session keys have independent lifecycles.
 
-**Proposed.** Evaluate reviewed Ed25519 verification in a reference ROM.
+**Proposed.** Evaluate reviewed Ed25519 verification in [reference ROM](rot-rom.md).
 Measure total code and scratch requirements, including parsing and hashing.
 Retain algorithm identifiers for future post-quantum signatures. The verifier
 must reject unsupported algorithms and disallowed combinations even if the
@@ -173,9 +173,13 @@ corrupt production state as a blank part.
    Simulate mixed generations and power loss. Revoke stale approvals when
    policy changes. Define emergency recovery if one root is compromised.
 
-The draft has no key-table programming, rotation or revocation storage.
-External `key_allowed_i` represents an integration obligation. The exact
-rotation protocol, authority quorum and key compromise procedure are open.
+The optional [anchor reader](rot-anchors.md) consumes two sealed identities
+and their retirement bits. The [factory sequencer](rot-provision.md)
+orders initial writes and checks the seal. The platform supplies protected
+storage, authenticated grants and physical programming. The optional
+[retirement controller](rot-retire.md) requires both images to use the
+surviving signer before retiring one key. Replacement of sealed identities,
+authority quorum and compromise procedures remain open.
 
 ## D10. Restrict debug and define service return — adopted
 

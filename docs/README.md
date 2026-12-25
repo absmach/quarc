@@ -7,6 +7,13 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [rot-ecp5.md](rot-ecp5.md) | Matched 25 MHz resource and timing estimates for embedded RoT configurations |
+| [rot-storage.md](rot-storage.md) | Shared signing-anchor adapter, exclusive ownership and recovery |
+| [rot-retire.md](rot-retire.md) | Signing-key retirement, recovery eligibility and interruption handling |
+| [rot-provision.md](rot-provision.md) | Private factory sequencer, interruption recovery and seal verification |
+| [rot-anchors.md](rot-anchors.md) | Optional protected signing-key and revocation reader |
+| [rot-rom.md](rot-rom.md) | RV32IMC firmware verifier, private response port, simulation evidence and timeout limits |
+| [rot-handoff.md](rot-handoff.md) | Cycle-by-cycle example of abort, recovery, trial and publication |
 | [rot.md](rot.md) | Quarc RoT 0.1.0 draft, integration contract and focused verification |
 | [prd.md](prd.md)                                                 | Product requirements: objectives, threat model, security policy, test strategy             |
 | [implementation-plan.md](implementation-plan.md)                 | Phase-by-phase build plan (Phase 0–8) with acceptance criteria, register maps              |

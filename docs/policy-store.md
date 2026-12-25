@@ -66,10 +66,12 @@ injects a torn write and a lost selector write, and checks invalid records,
 downgrades and RMA recovery.
 
 `make formal-policy_store` proves that neither committed field decreases
-under arbitrary controller resets and arbitrary inactive-bank write data,
+under arbitrary resets, acknowledgement delays and inactive-bank write data,
 starting with the factory record. It checks the original request against
 each publication, isolation of the active bank and gating of recovered
-outputs. Coverage traces reach Locked and a raised version floor.
+outputs. It checks that programming requests remain stable until acknowledged
+or reset. Coverage reaches a delayed bank and selector write, Locked state
+and a raised floor with a ready store.
 Run `make test-policy-soc` to boot the banner ROM with a version-two pin
 on a Locked device at floor one. The bench interrupts confirmation before
 and after publication, retries the boot and checks corrupt storage handling.

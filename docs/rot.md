@@ -16,8 +16,15 @@ See the [design record](rot-design-record.md) for alternatives, access rules
 and the recovery obligations at each publication step.
 
 Quarc supplies the policy RTL, timing contract, fixtures and component
-proofs. An integrator can supply its own hardware
+proofs. The optional [ROM example](rot-rom.md) demonstrates one trusted
+verifier using synthetic inputs. An integrator can supply its own hardware
 or immutable firmware verifier through the same private signals.
+
+The optional [anchor reader](rot-anchors.md) checks two protected signer
+identities and retirement bits for the verdict and recovery decisions.
+Separate private controllers handle [factory provisioning](rot-provision.md)
+and [signer retirement](rot-retire.md). The optional [shared storage
+controller](rot-storage.md) arbitrates all three clients.
 
 The integrator owns the loader, release format, key provisioning, protected
 storage adapter, isolation, source selection, retry policy and deadlines.
@@ -78,7 +85,8 @@ Keep both 68-bit bank inputs and the two-bit selector stable through each
 programming acknowledgement. `bank_we_o` selects the inactive bank and
 `selector_we_o` publishes it. Treat each held request as one operation.
 Accept the corresponding data once and pulse `program_ack_i` only on durable
-completion. Provide fresh readback by the next edge. Signal errors explicitly.
+completion. An acknowledgement outside an active request halts the wrapper
+with code 1. Provide fresh readback by the next edge. Signal errors explicitly.
 After interruption, quiesce the adapter and re-sense before release. The
 atomic selector determines the surviving record, including a switch that
 completed before an acknowledgement was observed. Never fall back to a
@@ -91,20 +99,55 @@ abort. A trusted controller must contain outstanding accesses on any failure.
 
 ## Focused evidence
 
-Run from Quarc on one available Linux core, substituting its ID if needed.
+The [annotated example](rot-handoff.md) follows the 25-cycle trace
+checked by `make test-rot` and lists the adapter's obligations.
+
+CI runs the policy simulation, trace comparison and lint in a temporary
+directory containing only the Makefile, RTL list, four RTL files, testbench
+and expected CSV. This check needs Make, Icarus and Verilator. Run from
+Quarc on one available Linux core, substituting its ID if needed.
 
 ```sh
-taskset -c 0 make -j1 test-rot lint-rot
+taskset -c 0 make -j1 test-rot-isolated
 taskset -c 0 make -j1 test-policy-store test-rollback test-lifecycle SIM=icarus
-taskset -c 0 make -j1 formal-policy_store formal-boot_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder
+taskset -c 0 make -j1 formal-rot formal-policy_store formal-boot_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder
 ```
 
 | Scenario | Evidence for this draft |
 | --- | --- |
-| Trial, health, eligible recovery, equal-version confirmation and upgrade | Simulated with mock inputs. Product integration remains open. |
+| Trial, health, eligible recovery, equal-version confirmation and upgrade | Simulated with mock inputs. A separate [Ibex ROM fixture](rot-rom.md) checks signatures through trial. Product integration remains open. |
 | Blank, corrupt, unavailable or non-Locked policy, absent anchors and PMP | Simulated denial. Physical provisioning and debug wiring external. |
 | Abort, stale ID, wrong image or source, revoked key, old version, failed alternate-source verdict | Simulated. Sequencer deadlines, slot order and signature authenticity external. |
 | Delayed writes, errors, dropped writes, resets before and after selection | Simulated. Physical persistence and atomicity assumed. |
 | Unauthorized writes, transitions and early debug | No host port, lifecycle programming tied off, debug tied low. Existing decoder isolation proof applies to Quarc SE. Platform wiring requires separate review. |
-| Standalone compatibility | Quarc simulation top elaborated with Icarus. Three existing unit tests and five focused proof targets passed. Existing proofs exercise single-cycle storage. |
-| RoT boundary | Icarus simulation with assertions and Verilator lint passed. Wrapper formal proof, synthesis, timing, board regression and product integration deferred. |
+| Standalone compatibility | Quarc simulation top elaborated with Icarus. Three existing unit tests and five focused proof targets passed. The SE top uses single-cycle storage. The standalone store proof allows arbitrary acknowledgement delays. |
+| RoT boundary | Icarus simulation with assertions and Verilator lint passed. Wrapper safety properties proved by induction. [Out-of-context ECP5 routing](rot-ecp5.md) met 25 MHz for both profiles. Board regression and product integration remain open. |
+
+### Wrapper proof scope
+
+Run `make formal-rot` with SymbiYosys and Yices. The [proof target](../formal/rot.sby)
+elaborates the [wrapper](../rtl/rot/quarc_rot_v1.sv) with the actual policy
+store, lifecycle and rollback controllers. The only environmental assumption
+is a cold reset on the first sampled edge. Later resets, attempts, storage
+responses and verdict signals are unconstrained.
+
+The assertions check the following properties by induction.
+
+- ROM and application permissions exclude each other. Debug stays disabled.
+  Application permission and storage writes require both memory locks,
+  live trust inputs and Locked lifecycle.
+- Attempt IDs increase between cold resets. The wrapper preserves the
+  accepted identity and checks the echoed attempt, source, digest, signing
+  decision, key permission and version before entering trial.
+- Health and commit must identify the same attempt. Recovery must meet the
+  candidate version. Writes occur only during publication with execution
+  withheld. Confirmation requires completed readback at the accepted floor.
+- An unexpected programming acknowledgement halts the live wrapper. The
+  failure code persists until abort or reset.
+
+Separate covers reach trial, confirmation with a delayed write, confirmation
+without programming, stale verdict denial, unexpected acknowledgement in
+Run and lock withdrawal after execution. These traces demonstrate reachability.
+The proof cannot establish the truth of external claims, guarantee progress,
+or establish persistence across a physical power cycle. See the separate
+[storage proof](policy-store.md) for its memory model.

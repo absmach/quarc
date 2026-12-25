@@ -14,6 +14,7 @@ module tb_quarc_rot;
     wire wipe, debug_en, rom, app, ready, verifying, trial, healthy, confirmed;
     logic start=0, verdict=0, signed_ok=1, key_ok=1;
     logic [31:0] id=0, reply_id, version=5;
+    logic [31:0] health_id, commit_id;
     logic [1:0] source, reply_source;
     logic [255:0] digest=256'h1234, reply_digest;
     logic health=0, good=1, commit_req=0, recovery_ok=1;
@@ -35,8 +36,8 @@ module tb_quarc_rot;
         .signature_ok_i(signed_ok), .key_allowed_i(key_ok),
         .verdict_attempt_i(reply_id), .verdict_source_i(reply_source),
         .verdict_image_i(reply_digest), .version_i(version),
-        .health_valid_i(health), .health_ok_i(good), .health_attempt_i(id),
-        .commit_i(commit_req), .commit_attempt_i(id), .recovery_ok_i(recovery_ok),
+        .health_valid_i(health), .health_ok_i(good), .health_attempt_i(health_id),
+        .commit_i(commit_req), .commit_attempt_i(commit_id), .recovery_ok_i(recovery_ok),
         .recovery_version_i(recovery_version), .lifecycle_o(lc),
         .floor_o(minimum), .failure_o(reason)
     );
@@ -69,7 +70,7 @@ module tb_quarc_rot;
         if (!ready || !rom || app) $fatal(1,"FAIL: ROM gate");
         source=src; id=id+1; start=1; tick(); start=0;
         if (!verifying || app) $fatal(1,"FAIL: verify gate");
-        reply_id=id; reply_source=src; reply_digest=digest;
+        reply_id=id; health_id=id; commit_id=id; reply_source=src; reply_digest=digest;
     endtask
     task automatic respond;
         verdict=1; tick(); verdict=0;
@@ -98,6 +99,48 @@ module tb_quarc_rot;
             tick();
         end
         ack=1; tick(); ack=0;
+    endtask
+    // Capture requests and permissions together just before each rising edge.
+    // The test drives inputs on falling edges, so no simulator race is needed.
+    integer trace_file=0, cycle=0;
+    string trace_path;
+    always @(posedge clk) if (trace_file != 0) begin
+        $fdisplay(trace_file,"%0d,%0d,%0d,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%b,%08x,%0d",
+            cycle,id,source,start,abort_req,verdict,health,commit_req,ack,bank_we,
+            selector_we,selector,rom,verifying,trial,healthy,confirmed,app,minimum,reason);
+        cycle=cycle+1;
+    end
+    task automatic handoff;
+        // A fresh epoch, with a retained Locked record at version 6.
+        cold_n=0; id=0; tick(); cold_n=1; repeat(4) tick();
+        if ($value$plusargs("trace=%s",trace_path)) begin
+            trace_file=$fopen(trace_path,"w");
+            if (!trace_file) $fatal(1,"FAIL: unable to open trace");
+            $fdisplay(trace_file,"cycle,id,source,start,abort,verdict,health,commit,ack,bank_we,selector_we,selector,rom,verify_ready,trial,healthy,confirmed,app,floor_hex,failure");
+        end
+        version=7; recovery_version=7;
+        launch(0);
+        repeat(3) begin
+            if (app || !verifying) $fatal(1,"FAIL: missing verifier reply");
+            tick();
+        end
+        abort_req=1; tick(); abort_req=0; repeat(4) tick();
+        launch(1); respond();
+        if (!trial || !app) $fatal(1,"FAIL: recovery trial");
+        health=1; tick(); health=0;
+        if (!healthy || confirmed) $fatal(1,"FAIL: premature commit");
+        commit_req=1; tick(); commit_req=0;
+        // The authorized values must be captured even as the input bus changes.
+        version=99; reply_id=0;
+        write_bank(); publish_record();
+        if (confirmed || app) $fatal(1,"FAIL: missing readback barrier");
+        repeat(2) tick();
+        if (!confirmed || !app || minimum !== 7) $fatal(1,"FAIL: recovery release");
+        tick();
+        if (trace_file) begin
+            $fclose(trace_file);
+            trace_file=0;
+        end
     endtask
     localparam logic [33:0] Initial = {2'd2,32'd3};
     initial begin
@@ -146,7 +189,39 @@ module tb_quarc_rot;
         if (!confirmed || !app || minimum !== 6) $fatal(1,"FAIL: confirmation");
         reset_run();
         if (minimum !== 6 || confirmed || app) $fatal(1,"FAIL: warm restart");
-        bank0={~34'h3_0000_0006,34'h3_0000_0006}; reset_run(); expect_fail(2);
+        reset_run(); launch(0); respond();
+        health_id=id-1; health=1; tick(); health=0; expect_fail(7);
+        reset_run(); launch(0); respond(); health=1; tick(); health=0;
+        commit_id=id-1; commit_req=1; tick(); commit_req=0; expect_fail(8);
+        reset_run(); ack=1; tick(); ack=0; expect_fail(1);
+        // Keep a bank write pending, then abandon it. An old reply outside
+        // the transaction must not release a new attempt.
+        reset_run(); version=7; recovery_version=7; approve();
+        repeat(4) tick();
+        if (bank_we !== 2 || app || confirmed) $fatal(1,"FAIL: missing storage reply");
+        abort_req=1; tick(); abort_req=0; sensed=0; tick();
+        ack=1; tick(); ack=0; expect_fail(1); sensed=1;
+        reset_run();
+        if (minimum !== 6) $fatal(1,"FAIL: abandoned write published");
+        // An acknowledgement held into the readback cycle is also invalid.
+        approve(); ack=1; tick(); tick(); ack=0; expect_fail(1);
+        reset_run(); approve(); write_bank();
+        anchors=0; ack=1; tick(); ack=0; anchors=1;
+        if (selector !== 2'b10 || !reason) $fatal(1,"FAIL: trust loss during commit");
+        reset_run(); handoff();
+        // The adapter committed the selector but lost the reply. Mirror its
+        // new value only after quiescing and sensing the storage again.
+        reset_run(); version=8; recovery_version=8; approve();
+        if (bank_we !== 1) $fatal(1,"FAIL: retry bank");
+        ack=1; tick(); ack=0; tick();
+        if (!selector_we || selector_data !== 2'b10) $fatal(1,"FAIL: retry selector");
+        repeat(3) tick();
+        abort_req=1; sensed=0; tick(); abort_req=0; tick();
+        selector=2'b10; sensed=1; repeat(4) tick();
+        if (!ready || minimum !== 8 || app || confirmed)
+            $fatal(1,"FAIL: lost selector response recovery");
+        version=7; launch(2); respond(); expect_fail(6);
+        bank0={~34'h3_0000_0008,34'h3_0000_0008}; reset_run(); expect_fail(2);
         if (!wipe || debug_en) $fatal(1,"FAIL: RMA");
         $display("PASS: RoT isolation, retries, rejection, health, storage delays and reset");
         $finish;

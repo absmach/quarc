@@ -1,0 +1,24 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 14
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv quarc_rot_anchors.sv quarc_rot_provision.sv quarc_rot_retire.sv
+read_verilog -formal -sv quarc_rot_storage.sv
+prep -top quarc_rot_storage
+select -assert-any quarc_rot_storage/t:$check
+
+[files]
+rtl/rot/quarc_rot_anchors.sv
+rtl/rot/quarc_rot_provision.sv
+rtl/rot/quarc_rot_retire.sv
+rtl/rot/quarc_rot_storage.sv

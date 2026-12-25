@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+// Test-only, one-cycle ROM / scratch / snapshot bus. The only possible
+// instruction source is this image. There is no application master here.
+`default_nettype none
+`timescale 1ns/1ps
+module rot_rom_cpu (
+    input wire clk, run, corrupt,
+    input wire [31:0] attempt, words,
+    input wire [1:0] source,
+    input wire [255:0] digest,
+    output wire [11:0] ram_index,
+    input wire [31:0] ram_word,
+    output wire write,
+    output wire [31:0] addr, data,
+    output wire [3:0] be
+);
+    logic [31:0] rom[0:8191], scratch[0:4095], meta[0:27];
+    initial begin
+        $readmemh("build/rot-rom.code",rom);
+        $readmemh("build/rot-rom.meta",meta);
+    end
+    wire ireq, dreq, we;
+    wire [31:0] pc;
+    logic ivalid, dvalid;
+    logic [31:0] instruction, rdata;
+    assign ram_index = addr[13:2];
+    assign write = run && dreq && we && addr[31:8] == 24'h400000;
+    wire [7:0] index = addr[9:2];
+    wire [31:0] chunk = digest[255-32*(index-14)-:32];
+    always_ff @(posedge clk) begin
+        ivalid <= run && ireq;
+        dvalid <= run && dreq;
+        if (run && ireq) begin
+            if (pc[31:15] != 17'h02000) $fatal(1,"FAIL: fetch outside ROM");
+            instruction <= rom[pc[14:2]];
+        end
+        if (run && dreq) begin
+            if (addr[31:14] == 18'h08000) begin
+                rdata <= scratch[ram_index];
+                for (int i=0;i<4;i++) if (we && be[i])
+                    scratch[ram_index][8*i+:8] <= data[8*i+:8];
+            end else if (we) begin
+                if (!write) $fatal(1,"FAIL: unexpected write %h",addr);
+            end else if (addr[31:15] == 17'h02000) rdata <= rom[addr[14:2]];
+            else if (addr[31:14] == 18'h0c004) rdata <= ram_word;
+            else if (addr[31:10] == (32'h3000_0000 >> 10) && index < 42) begin
+                case (index)
+                    0: rdata <= attempt;
+                    1: rdata <= {30'b0,source};
+                    2: rdata <= words;
+                    3: rdata <= 3;
+                    4: rdata <= 7;
+                    5: rdata <= 0;
+                    default: begin
+                        if (index < 14) rdata <= meta[index-6];
+                        else if (index < 22) rdata <= {chunk[7:0],chunk[15:8],chunk[23:16],chunk[31:24]};
+                        else rdata <= meta[index-14] ^ {31'd0,corrupt && index == 41};
+                    end
+                endcase
+            end else $fatal(1,"FAIL: unexpected read %h",addr);
+        end
+    end
+
+    // Slow multiply configuration for this fixture.
+    ibex_top #(.RV32M(1), .RegFile(0), .PMPEnable(1'b1), .PMPNumRegions(16)) cpu (
+        .clk_i(clk), .rst_ni(run), .boot_addr_i(32'h1000_0000),
+        .test_en_i(1'b0), .scan_rst_ni(1'b1), .ram_cfg_i('0), .hart_id_i('0),
+        .instr_req_o(ireq), .instr_gnt_i(ireq), .instr_rvalid_i(ivalid),
+        .instr_addr_o(pc), .instr_rdata_i(instruction), .instr_rdata_intg_i('0), .instr_err_i(1'b0),
+        .data_req_o(dreq), .data_gnt_i(dreq), .data_rvalid_i(dvalid),
+        .data_we_o(we), .data_be_o(be), .data_addr_o(addr), .data_wdata_o(data),
+        .data_rdata_i(rdata), .data_rdata_intg_i('0), .data_err_i(1'b0),
+        .irq_software_i(1'b0), .irq_timer_i(1'b0), .irq_external_i(1'b0),
+        .irq_fast_i('0), .irq_nm_i(1'b0), .scramble_key_valid_i(1'b0),
+        .scramble_key_i('0), .scramble_nonce_i('0), .debug_req_i(1'b0),
+        .fetch_enable_i(4'b0101)
+    );
+endmodule
+`default_nettype wire

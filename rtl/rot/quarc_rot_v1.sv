@@ -50,7 +50,10 @@ module quarc_rot_v1 #(
     wire locks = pmp_locked_i && ram_locked_i;
     wire trusted = live && storage_ok && trust_valid_i && !store_fault &&
                    !denied && !lc_fault && lifecycle_o == 2;
-    wire policy_ok = trusted && store_ready && stored_state == lifecycle_o;
+    // A reply outside a live write is a protocol fault. The adapter must
+    // also drain old transactions before allowing a new one after reset.
+    wire stray_ack = program_ack_i && !(|bank_we_o || selector_we_o);
+    wire policy_ok = trusted && !stray_ack && store_ready && stored_state == lifecycle_o;
     wire accept = signature_ok_i && key_allowed_i && version_i >= stored_floor &&
                   version_i != 0 && verdict_attempt_i == attempt &&
                   verdict_source_i == source && verdict_image_i == image;
@@ -119,7 +122,7 @@ module quarc_rot_v1 #(
             source <= 0;
             image <= 0;
         end else if (phase != Halt) begin
-            if (storage_error_i || store_fault || denied ||
+            if (storage_error_i || stray_ack || store_fault || denied ||
                 (phase != Load && !storage_valid_i)) fail(1);
             else if (lc_fault) fail(2);
             else if (rejected) fail(6);
@@ -168,5 +171,88 @@ module quarc_rot_v1 #(
             endcase
         end
     end
+`ifdef FORMAL
+    // Require one cold reset edge. All subsequent controls, storage sense
+    // values and verifier inputs may vary independently on every cycle.
+    logic past_valid = 0;
+    wire writing = |bank_we_o || selector_we_o;
+    logic upgraded, stalled;
+    always_ff @(posedge clk_i) begin
+        past_valid <= 1;
+        if (!past_valid) assume(!cold_ni);
+        if (!live) begin
+            upgraded <= 0;
+            stalled <= 0;
+        end else if (writing) begin
+            upgraded <= 1;
+            if (!program_ack_i) stalled <= 1;
+        end
+
+        assert(!debug_enable_o);
+        assert(!(rom_enable_o && app_enable_o));
+        if (rom_enable_o || app_enable_o || writing) begin
+            assert(live && storage_valid_i && !storage_error_i && trust_valid_i);
+            assert(lifecycle_o == 2 && failure_o == 0);
+        end
+        if (app_enable_o || writing) assert(pmp_locked_i && ram_locked_i);
+        if (writing) begin
+            assert(phase == Publish && !app_enable_o && !rom_enable_o);
+            assert(bank_data_o[33:0] == {2'd2,version});
+        end
+        if (app_enable_o) begin
+            assert(attempt != 0 && image != 0 && source != 3);
+            assert(version >= floor_o && version != 0);
+            if (confirmed_o) assert(version == floor_o);
+        end
+        if (past_valid) begin
+            assert((phase == Halt) == (failure_o != 0));
+            if (live && (phase == Trial || phase == Healthy)) assert(boot_allowed || rejected);
+            if (phase == Publish && !store_done) assert(bank_data_o[33:0] == {2'd2,version});
+            if (!$past(live)) assert(phase == Load && failure_o == 0);
+            if (!$past(cold_ni)) assert(last_attempt == 0);
+            else assert(last_attempt >= $past(last_attempt));
+            if ($past(live && phase != Halt && stray_ack))
+                assert(phase == Halt && failure_o == 1);
+            if ($past(live && phase == Halt))
+                assert(phase == Halt && failure_o == $past(failure_o));
+
+            // Check every incoming edge to the authorization sequence.
+            if (phase >= Verify && phase <= Run) begin
+                assert(attempt == last_attempt && attempt != 0 && source != 3 && image != 0);
+                if (phase == Verify && $past(phase) != Verify) begin
+                    assert($past(phase == Idle && start_i && start_ready_o));
+                    assert(attempt > $past(last_attempt));
+                    assert({attempt,source,image} == $past({attempt_i,source_i,image_i}));
+                end else assert({attempt,source,image} == $past({attempt,source,image}));
+            end
+            if (phase >= Trial && phase <= Run) begin
+                assert(version != 0);
+                if (phase == Trial && $past(phase) != Trial) begin
+                    assert($past(phase == Verify && verify_ready_o && verdict_valid_i));
+                    assert($past(signature_ok_i && key_allowed_i && version_i >= floor_o));
+                    assert({attempt,source,image,version} ==
+                           $past({verdict_attempt_i,verdict_source_i,verdict_image_i,version_i}));
+                end else assert(version == $past(version));
+            end
+            if (phase == Healthy && $past(phase) != Healthy)
+                assert($past(phase == Trial && trial_o && health_valid_i &&
+                             health_ok_i && health_attempt_i == attempt));
+            if (phase == Publish && $past(phase) != Publish)
+                assert($past(phase == Healthy && healthy_o && commit_i &&
+                             commit_attempt_i == attempt && recovery_ok_i &&
+                             recovery_version_i >= version));
+            if (phase == Run && $past(phase) != Run)
+                assert($past(phase == Publish && store_done && store_ready &&
+                             stored_floor == version));
+            cover(trial_o);
+            cover(confirmed_o && upgraded && stalled);
+            cover(confirmed_o && !upgraded);
+            cover(failure_o == 6 && $past(verify_ready_o && verdict_valid_i &&
+                  verdict_attempt_i != attempt && signature_ok_i && key_allowed_i));
+            cover(failure_o == 1 && $past(live && phase == Run && stray_ack));
+            cover($past(app_enable_o) && live && !ram_locked_i && !app_enable_o);
+        end
+    end
+`endif
 endmodule
 `default_nettype wire

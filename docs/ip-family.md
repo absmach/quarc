@@ -54,7 +54,7 @@ A chip team should be able to answer three questions before choosing a profile.
 
 | Profile | Primary consumer | Included responsibility | Integration dependency | Current evidence |
 | --- | --- | --- | --- | --- |
-| **Quarc RoT** | SoCs with an existing CPU | Boot authorization, lifecycle eligibility, rollback, protected storage protocol, debug denial, trial and commit | Immutable entry, verifier, trusted storage, access controls and reset supervisor | Four-file draft, isolated simulation and lint |
+| **Quarc RoT** | SoCs with an existing CPU | Boot authorization, lifecycle eligibility, rollback, protected storage protocol, debug denial, trial and commit | Immutable entry, verifier, trusted storage, access controls and reset supervisor | Four-file draft, isolated simulation, lint and [wrapper safety proof](rot.md#wrapper-proof-scope) |
 | **Quarc Crypto** | SoCs needing private key operations | Key usage enforcement, slots, ML-KEM-768, accelerator datapaths, entropy interface and zeroization | Trusted commands, suitable entropy, private session consumer and platform isolation | Private engine and slot path simulated inside Quarc. Standalone APB delivery remains planned |
 | **Quarc SE** | Products needing an independent security processor or companion chip | Dedicated Ibex, PMP, private memories, boot policy, key services and ultimately device identity, provisioning and host channel | Board or silicon platform, secure manufacturing, protected storage, physical validation and host integration | FPGA SoC, fixed ROM measurement, retained policy, simulated private operations and routed builds |
 
@@ -87,10 +87,10 @@ minimal dependency list.
 | Lifecycle management | Restrict privileges by manufacturing, provisioned, locked and service states. Treat invalid state as a fault | Draft restores state, admits Locked only and requests RMA wipe. Manufacturing authority remains separate |
 | Anti-rollback | Refuse lower security versions on every path. Preserve the prior floor during trial and publish only after health and recovery approval | Shared rollback and policy store. The platform must supply independent evidence of health and recovery eligibility |
 | Protected policy storage | Recover the committed record before authorization. Detect invalid state, survive interruptions and prevent replay | Delayed two-bank protocol and selector. Protected physical media and anchor storage remain open |
-| OTP interface | Bind immutable device configuration, root and backup key identifiers, production locks and permanent restrictions to a trusted read path | Define a technology-neutral read, validity and error contract plus an isolated manufacturing programmer. Confirm foundry capabilities before freezing fields |
+| OTP interface | Bind immutable device configuration, root and backup key identifiers, production locks and permanent restrictions to a trusted read path | The optional [anchor reader](rot-anchors.md) checks sealed signing identities and retirement state. A [factory sequencer](rot-provision.md) handles initial identity programming. The [shared controller](rot-storage.md) arbitrates reading, provisioning and retirement. Physical programming and device configuration remain open. Confirm foundry capabilities before freezing fields |
 | Memory protection | Keep unverified RAM non-executable. Prevent any master changing the approved mapping or executable bytes. Revoke fetch on loss of protection | CPU protection plus fabric, DMA, loader, alias, debug and prefetch controls. The wrapper consumes lock indications |
 | Debug authorization | Deny invasive debug and test by default. Separate read-only diagnostics from halt, memory and scan privileges | Draft ties debug off. A future service flow needs physical authorization, explicit scope, expiry and wipe rules |
-| Firmware signature verification | Authenticate canonical manifest bytes and a permitted signing identity. Enforce algorithm and key policy before release | Evaluate Ed25519 in a reference ROM. Preserve a versioned path to ML-DSA. Mock verdicts exercise only policy |
+| Firmware signature verification | Authenticate canonical manifest bytes and a permitted signing identity. Enforce algorithm and key policy before release | The optional [reference verifier](rot-rom.md) demonstrates Ed25519 on RV32IMC. Preserve a versioned path to ML-DSA. Mock verdicts exercise only policy |
 
 **Integration package.** Supply the policy top, a minimal file list, an
 example with explicit trust inputs, proof assumptions, simulated fault cases,
@@ -264,7 +264,7 @@ that expands the trusted computing base or adds a privilege path explicitly.
 
 | Milestone | Work | Exit evidence |
 | --- | --- | --- |
-| F0, documented | Family scope, decisions, draft RoT and focused fixture | [Draft evidence](rot.md#focused-evidence) and [design record](rot-design-record.md) |
+| F0, documented | Family scope, decisions, draft RoT and focused fixture | [Draft evidence](rot.md#focused-evidence) and [transaction trace](rot-handoff.md) |
 | F1, next | Interface review of reset, ROM entry, trusted verdict, health, storage and recovery contracts | Quarc publishes signal ownership, examples, failure behavior and unresolved assumptions |
 | F2 | Reference integration with synthetic inputs | No unauthorized fetch or post-measurement write across all loaders, resets and debug states. Independent timeout and retry traces |
 | F3 | Reference verifier and documented verdict encoding | Synthetic signed vectors, target binding, rollback rejection and resource measurements |
@@ -311,6 +311,6 @@ Record which measurements come from simulation, routing or physical hardware.
 
 The historical SE build at `e4880db` met a 25 MHz ULX3S constraint at 26.02
 and 26.38 MHz for two placements. Those figures belong to the SE prototype.
-Embedded profile area, speed, energy and silicon security remain unmeasured. No profile
+The [embedded FPGA comparison](rot-ecp5.md) measures policy and signing-anchor logic in isolation. ASIC area, speed, energy and silicon security remain unmeasured. No profile
 inherits certification, resistance to physical attacks or production readiness
 from another profile's test results.

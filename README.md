@@ -5,7 +5,7 @@ Quarc is the open-source security IP family of Abstract Machines. Its
 
 | Profile | Scope | First use |
 | --- | --- | --- |
-| [Quarc RoT](docs/rot.md) | Boot authorization, lifecycle, rollback and protection interfaces | [Standalone policy fixture](tb/tb_quarc_rot.sv) |
+| [Quarc RoT](docs/rot.md) | Boot authorization, lifecycle, rollback and protection interfaces | [Standalone policy fixture](docs/rot-handoff.md) |
 | [Quarc Crypto](docs/ip-family.md#quarc-crypto--cryptographic-subsystem) | RoT plus cryptographic acceleration, private key slots and entropy | [ML-KEM component program](docs/ip-block-plan.md) |
 | [Quarc SE](docs/roadmap.md) | Crypto plus isolated compute, memory, identity and secure host services | Standalone secure element FPGA prototype |
 
