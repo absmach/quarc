@@ -45,18 +45,18 @@ $(error SIM must be verilator or icarus)
 endif
 export SIM
 
-QUARC_SRCS := rtl/top.v rtl/bus.v rtl/boot_rom.v rtl/data_ram.v rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v \
+# Plain enough SystemVerilog for every tool, so these are not converted
+SYS_SV     := rtl/top.sv rtl/bus.sv rtl/boot_rom.sv rtl/data_ram.sv rtl/uart.sv rtl/timer.sv
+QUARC_SRCS := $(SYS_SV) rtl/keccak.v rtl/keccak_engine.v rtl/sha3.v \
                rtl/mlkem.v rtl/shake_sampler.v rtl/sampling.v rtl/mldsa.v rtl/trng.v rtl/drbg.v \
                rtl/kue.v rtl/keystore.v rtl/lifecycle.v rtl/rollback.v \
-               rtl/spi_slave.v rtl/uart.v rtl/timer.v
+               rtl/spi_slave.v
 # synthesis sources, then simulation sources
 ALL_SRCS   := $(IBEX_V) $(QUARC_SRCS) $(NTT_V) $(KMASK_V)
 SOC_SIM    := $(IBEX_V) $(QUARC_SRCS) $(NTT_SIM) $(KMASK_SIM)
 # Step 1 bring-up build: hardware ML-KEM/ML-DSA controllers, KUE/keystore/
 # lifecycle/rollback/SPI, and (for bring-up) TRNG/DRBG are all omitted.
-STEP1_SRCS := $(IBEX_V) rtl/top.v rtl/bus.v rtl/boot_rom.v rtl/data_ram.v \
-              $(KMASK_V) $(NTT_V) \
-              rtl/uart.v rtl/timer.v
+STEP1_SRCS := $(IBEX_V) $(SYS_SV) $(KMASK_V) $(NTT_V)
 
 FW_HEX     := fw/boot.hex
 
@@ -125,6 +125,7 @@ SRC_keccak        := rtl/keccak.v tb/tb_keccak.sv
 SRC_keccak-masked := $(KMASK_SIM) rtl/keccak.v tb/tb_keccak_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
+SRC_bus           := $(filter-out rtl/top.sv,$(SYS_SV)) $(NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
@@ -140,7 +141,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
 
-UNIT_TESTS := keccak keccak-c2 keccak-masked mask-prng sha3-masked sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -183,11 +184,11 @@ $(addprefix sim-,$(addsuffix -soc,$(SOC_TESTS))): sim-%-soc: $(SOC_SIM) fw/boot_
 	$(call run-sim,$*-soc,tb_$(subst -,_,$*)_soc,$(SOC_SIM) tb/tb_$(subst -,_,$*)_soc.sv)
 
 synth: $(ALL_SRCS)
-	yosys -p "read_verilog -I rtl $(ALL_SRCS); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc.json" 2>&1 | tee build/synth.log
+	yosys -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(ALL_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc.json" 2>&1 | tee build/synth.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth.log
 
 synth-step1: $(STEP1_SRCS)
-	yosys -p "read_verilog -I rtl $(STEP1_SRCS); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
+	yosys -p "read_verilog -I rtl $(filter %.v,$(STEP1_SRCS)); read_verilog -sv -I rtl $(filter %.sv,$(STEP1_SRCS)); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json build/quarc_step1.json" 2>&1 | tee build/synth_step1.log
 	@grep -E "Number of cells|LUT4|TRELLIS_FF|EBR" build/synth_step1.log
 
 pnr: synth
@@ -268,7 +269,7 @@ LINT_TOPS  := sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compre
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
 		verilator --lint-only -Wall $(LINT_WAIVE) -Irtl scripts/lint.vlt \
-			$(NTT_SV) $(KMASK_SV) $(filter-out rtl/top.v,$(wildcard rtl/*.v)) --top-module $$t || exit 1; done
+			$(NTT_SV) $(KMASK_SV) $(filter-out rtl/top.sv,$(SYS_SV)) $(wildcard rtl/*.v) --top-module $$t || exit 1; done
 
 clean:
 	rm -rf build/

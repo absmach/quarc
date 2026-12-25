@@ -1,4 +1,4 @@
-// uart.v - 8N1 UART transmitter and receiver
+// uart.sv - 8N1 UART transmitter and receiver
 // Base address: 0x2000_0100
 //
 // Registers (8-bit local offset):
@@ -12,42 +12,42 @@
 `timescale 1ns/1ps
 
 module uart #(
-    parameter integer CLK_FREQ  = 25_000_000,
-    parameter integer BAUD_RATE = 115_200
+    parameter int CLK_FREQ  = 25_000_000,
+    parameter int BAUD_RATE = 115_200
 ) (
-    input  wire        clk,
-    input  wire        rst_n,
+    input  wire         clk,
+    input  wire         rst_n,
 
     // Bus
-    input  wire        bus_req,
-    input  wire        bus_we,
-    input  wire [7:0]  bus_addr,
-    input  wire [31:0] bus_wdata,
-    output reg  [31:0] bus_rdata,
-    output reg         bus_ack,
+    input  wire         bus_req,
+    input  wire         bus_we,
+    input  wire  [7:0]  bus_addr,
+    input  wire  [31:0] bus_wdata,
+    output logic [31:0] bus_rdata,
+    output logic        bus_ack,
 
     // Pins
-    output reg         uart_tx,
-    input  wire        uart_rx,
+    output logic        uart_tx,
+    input  wire         uart_rx,
 
     // RX-byte-ready interrupt
-    output wire        irq_rx
+    output logic        irq_rx
 );
 
-    localparam integer DEFAULT_DIV = CLK_FREQ / BAUD_RATE;
+    localparam int DEFAULT_DIV = CLK_FREQ / BAUD_RATE;
 
     // ── Programmable baud divisor ────────────────────────────────────────────
-    reg [15:0] baud_div;
+    logic [15:0] baud_div;
 
     // ── Transmit FSM ─────────────────────────────────────────────────────────
     // States: idle -> start -> 8 data bits -> stop -> idle.
     // Implemented as a counter from 0..9 (start=0, data=1..8, stop=9).
-    reg        tx_busy;
-    reg [3:0]  tx_phase;     // 0..9, 10 = done
-    reg [9:0]  tx_shift;     // {stop=1, data[7:0], start=0}
-    reg [15:0] tx_baud_cnt;
+    logic        tx_busy;
+    logic [3:0]  tx_phase;     // 0..9, 10 = done
+    logic [9:0]  tx_shift;     // {stop=1, data[7:0], start=0}
+    logic [15:0] tx_baud_cnt;
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             uart_tx     <= 1'b1;
             tx_busy     <= 1'b0;
@@ -84,22 +84,22 @@ module uart #(
 
     // ── Receive FSM ──────────────────────────────────────────────────────────
     // Synchronise RX line, then sample at mid-bit (baud_div/2 offset).
-    reg rx_sync_0, rx_sync_1;
-    always @(posedge clk) begin
+    logic rx_sync_0, rx_sync_1;
+    always_ff @(posedge clk) begin
         if (!rst_n) {rx_sync_1, rx_sync_0} <= 2'b11;
         else        {rx_sync_1, rx_sync_0} <= {rx_sync_0, uart_rx};
     end
     wire rx_in = rx_sync_1;
 
-    reg        rx_busy;
-    reg [3:0]  rx_phase;     // 0=start sample, 1..8=data, 9=stop, 10=done
-    reg [7:0]  rx_shift;
-    reg [15:0] rx_baud_cnt;
-    reg [7:0]  rx_data;
-    reg        rx_ready;
-    reg        rx_overflow;
+    logic        rx_busy;
+    logic [3:0]  rx_phase;     // 0=start sample, 1..8=data, 9=stop, 10=done
+    logic [7:0]  rx_shift;
+    logic [15:0] rx_baud_cnt;
+    logic [7:0]  rx_data;
+    logic        rx_ready;
+    logic        rx_overflow;
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             rx_busy     <= 1'b0;
             rx_phase    <= 4'd0;
@@ -155,7 +155,7 @@ module uart #(
     assign irq_rx = rx_ready;
 
     // ── Bus interface ────────────────────────────────────────────────────────
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             baud_div <= DEFAULT_DIV[15:0];
         end else if (bus_req && bus_we) begin
@@ -168,13 +168,13 @@ module uart #(
 
     // The response comes one cycle after the request, when the master may
     // already drive another address, so decode reads from a registered copy.
-    reg [7:0] raddr_q;
-    always @(posedge clk) begin
+    logic [7:0] raddr_q;
+    always_ff @(posedge clk) begin
         if (!rst_n)       raddr_q <= 8'h0;
         else if (bus_req) raddr_q <= bus_addr;
     end
 
-    always @(*) begin
+    always_comb begin
         bus_ack   = bus_req;
         bus_rdata = 32'h0;
         case (raddr_q)

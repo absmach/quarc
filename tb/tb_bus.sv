@@ -1,0 +1,105 @@
+// tb_bus.sv - data port behaviour of quarc_bus with a pipelined master
+//
+// The master holds a request until it is granted and may issue the next one in
+// the following cycle, as Ibex does. Checks: peripheral writes never reach the
+// RAM, each access reaches its device once, and every grant gets one response.
+`default_nettype none
+`timescale 1ns/1ps
+
+module tb_bus;
+    reg clk = 0, rst_n = 0;
+    always #20 clk = ~clk;
+
+    reg         req = 0, we = 0;
+    reg  [3:0]  be = 4'hF;
+    reg  [31:0] addr = 0, wdata = 0;
+    wire        gnt, rvalid, err;
+    wire [31:0] rdata;
+
+    quarc_bus #(.BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
+        .clk(clk), .rst_n(rst_n),
+        .instr_req(1'b0), .instr_addr(32'h0), .instr_gnt(), .instr_rvalid(), .instr_rdata(),
+        .data_req(req), .data_we(we), .data_be(be), .data_addr(addr), .data_wdata(wdata),
+        .data_gnt(gnt), .data_rvalid(rvalid), .data_rdata(rdata), .data_err(err),
+        .irq_timer(), .irq_external(), .uart_tx(), .uart_rx(1'b1),
+        .spi_sck(1'b0), .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led());
+
+    // Devices may only see a request in the cycle it is granted
+    integer strays = 0, grants = 0, responses = 0, errs = 0;
+    reg [31:0] last;
+    always @(posedge clk) if (rst_n) begin
+        if ((dut.u_uart.bus_req || dut.u_timer.bus_req || dut.u_ntt.bus_req || dut.u_data_ram.req) && !gnt)
+            strays = strays + 1;
+        if (req && gnt) grants = grants + 1;
+        if (rvalid) begin responses = responses + 1; last = rdata; end
+        if (err) errs = errs + 1;
+    end
+
+    // Leaves req high, so calls in a row are back to back
+    task issue(input w, input [31:0] a, input [31:0] d);
+        integer n;
+        begin
+            req = 1; we = w; addr = a; wdata = d; n = 0;
+            #1;
+            while (!gnt && n < 5000) begin @(negedge clk); #1; n = n + 1; end
+            if (!gnt) begin $display("FAIL: no grant for %h", a); $finish; end
+            @(negedge clk);
+        end
+    endtask
+    task idle;   // wait for the outstanding response; we/addr/wdata keep their value
+        integer n;
+        begin
+            req = 0; n = 0;
+            while (responses != grants && n < 5000) begin @(negedge clk); n = n + 1; end
+            if (responses != grants) begin $display("FAIL: %0d grants, %0d responses", grants, responses); $finish; end
+        end
+    endtask
+    task rd(input [31:0] a, output [31:0] d); begin issue(0, a, 0); idle; d = last; end endtask
+
+    localparam [31:0] RAM = 32'h0001_4000, SHA = 32'h1000_0000, NTT = 32'h1000_0800,
+                      UART = 32'h2000_0100, TIMER = 32'h2000_0200;
+    integer    i, errors = 0;
+    reg [31:0] v;
+
+    initial begin
+        repeat (4) @(negedge clk);
+        rst_n = 1;
+        @(negedge clk);
+        for (i = 0; i < 8192; i = i + 1) issue(1, RAM + 4*i, 32'hA5000000 + i);
+        idle;
+
+        // SHA3-256("abc") with other devices accessed right behind each SHA-3
+        // access, while it is still waiting
+        for (i = 0; i < 5; i = i + 1) issue(1, SHA + 32'h2C, 32'h1234567 * (i + 1));
+        issue(1, SHA + 32'h08, 0);
+        issue(1, SHA + 32'h14, 3);
+        issue(1, SHA + 32'h0C, 32'h00636261);
+        issue(1, NTT + 32'h08, 32'h123);
+        issue(0, SHA + 32'h10, 0);
+        issue(1, TIMER + 32'h18, 32'h5000);
+        issue(1, UART + 32'h0C, 32'd217);
+        issue(0, SHA + 32'h10, 0);
+        issue(1, RAM + 32'h40, 32'hA5000010);
+        idle;
+        rd(SHA + 32'h10, v);
+        if (v !== 32'h2D175C04) begin errors = errors + 1; $display("FAIL: digest word 2 is %h", v); end
+        rd(32'h5000_0000, v);          // unmapped
+        if (errs != 1) begin errors = errors + 1; $display("FAIL: %0d bus errors, expected 1", errs); end
+        // A write request that is never made must not write either
+        we = 1; addr = RAM + 32'h100; wdata = 32'hDEADBEEF;
+        repeat (3) @(negedge clk);
+
+        for (i = 0; i < 8192; i = i + 1) begin
+            rd(RAM + 4*i, v);
+            if (v !== 32'hA5000000 + i) begin
+                errors = errors + 1;
+                if (errors < 6) $display("FAIL: RAM %h changed to %h", RAM + 4*i, v);
+            end
+        end
+        if (strays != 0) begin errors = errors + 1; $display("FAIL: %0d requests seen without a grant", strays); end
+        if (errors == 0) $display("PASS: bus");
+        else             $display("FAIL: %0d errors", errors);
+        $finish;
+    end
+endmodule
+`default_nettype wire

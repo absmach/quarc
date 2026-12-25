@@ -374,10 +374,10 @@ quarc/
 ├── ibex/                  # Git submodule — do not edit
 │   └── rtl/               # Ibex SystemVerilog sources
 ├── rtl/                   # ALL Quarc RTL — Verilog 2005 only
-│   ├── top.v              # SoC top-level
-│   ├── bus.v              # Wishbone-lite bus + address decoder
-│   ├── boot_rom.v         # Immutable boot ROM
-│   ├── data_ram.v         # 16 KiB Data RAM (0x0001_4000)
+│   ├── top.sv              # SoC top-level
+│   ├── bus.sv              # Wishbone-lite bus + address decoder
+│   ├── boot_rom.sv         # Immutable boot ROM
+│   ├── data_ram.sv         # 16 KiB Data RAM (0x0001_4000)
 │   ├── keccak.v           # Keccak-f[1600] permutation
 │   ├── keccak_engine.v    # Shared permutation engine (SHA-3 + DRBG clients)
 │   ├── sha3.v             # SHA-3/SHAKE wrapper
@@ -391,8 +391,8 @@ quarc/
 │   ├── lifecycle.v        # Device lifecycle state machine
 │   ├── rollback.v         # Monotonic anti-rollback counter
 │   ├── spi_slave.v        # SPI slave interface
-│   ├── uart.v             # UART debug (disabled in production bitstream)
-│   └── timer.v            # RISC-V mtime/mtimecmp + 100ms watchdog
+│   ├── uart.sv             # UART debug (disabled in production bitstream)
+│   └── timer.sv            # RISC-V mtime/mtimecmp + 100ms watchdog
 ├── tb/                    # Testbenches (SystemVerilog allowed here)
 ├── formal/                # SymbiYosys formal verification (.sby files)
 ├── fw/                    # Firmware — bare metal C, no OS

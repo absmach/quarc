@@ -1,4 +1,4 @@
-// quarc_bus.v - Wishbone-lite system bus and peripheral instantiation
+// bus.sv - Wishbone-lite system bus and peripheral instantiation
 // Phase 0: Boot ROM (instr port), UART + timer (data port). All other
 // peripherals are stubs returning bus_err for data accesses.
 //
@@ -16,8 +16,9 @@
 //
 // Bus protocol (Ibex memory interface):
 //   * master asserts req (with addr/we/be/wdata)
-//   * slave asserts gnt the same cycle, or later if it is busy (SHA-3 only)
-//   * slave asserts rvalid exactly one cycle later, with rdata for reads
+//   * slave asserts gnt the same cycle, unless a SHA-3 access is pending
+//   * slave asserts rvalid one cycle later (SHA-3: when it is ready), with
+//     rdata for reads
 //   * data_err follows the same timing as rvalid
 
 `default_nettype none
@@ -26,56 +27,80 @@
 module quarc_bus #(
     parameter BOOT_ROM_FILE = "fw/boot.hex"
 ) (
-    input  wire        clk,
-    input  wire        rst_n,
+    input  wire         clk,
+    input  wire         rst_n,
 
     // Ibex instruction port
-    input  wire        instr_req,
-    input  wire [31:0] instr_addr,
-    output wire        instr_gnt,
-    output reg         instr_rvalid,
-    output reg  [31:0] instr_rdata,
+    input  wire         instr_req,
+    input  wire  [31:0] instr_addr,
+    output logic        instr_gnt,
+    output logic        instr_rvalid,
+    output logic [31:0] instr_rdata,
 
     // Ibex data port
-    input  wire        data_req,
-    input  wire        data_we,
-    input  wire [3:0]  data_be,
-    input  wire [31:0] data_addr,
-    input  wire [31:0] data_wdata,
-    output wire        data_gnt,
-    output reg         data_rvalid,
-    output reg  [31:0] data_rdata,
-    output reg         data_err,
+    input  wire         data_req,
+    input  wire         data_we,
+    input  wire  [3:0]  data_be,
+    input  wire  [31:0] data_addr,
+    input  wire  [31:0] data_wdata,
+    output logic        data_gnt,
+    output logic        data_rvalid,
+    output logic [31:0] data_rdata,
+    output logic        data_err,
 
     // Interrupts to Ibex
-    output wire        irq_timer,
-    output wire        irq_external,
+    output logic        irq_timer,
+    output logic        irq_external,
 
     // Pins
-    output wire        uart_tx,
-    input  wire        uart_rx,
-    input  wire        spi_sck,
-    input  wire        spi_mosi,
-    output wire        spi_miso,
-    input  wire        spi_cs_n,
-    output reg  [2:0]  led
+    output logic        uart_tx,
+    input  wire         uart_rx,
+    input  wire         spi_sck,
+    input  wire         spi_mosi,
+    output logic        spi_miso,
+    input  wire         spi_cs_n,
+    output logic [2:0]  led
 );
 
     // ── Grant ────────────────────────────────────────────────────────────────
-    // Everything accepts a request at once, except SHA-3 while it is working.
-    wire        sha3_sel, sha3_gnt;
+    // A SHA-3 request is accepted into a register and answered when the core is
+    // ready; until then no other data request is granted. The grant must not
+    // depend on the address, which arrives late in the cycle from the CPU adder.
+    // Devices are selected with data_gnt, not data_req: a request that is still
+    // waiting must not reach them.
+    logic        sha3_sel, sha3_gnt;
+    logic         sha3_pend, sha3_we;
+    logic  [7:0]  sha3_addr;
+    logic  [31:0] sha3_wdata;
     assign instr_gnt = instr_req;
-    assign data_gnt  = data_req && (!sha3_sel || sha3_gnt);
+    assign data_gnt  = data_req && !sha3_pend;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            sha3_pend  <= 1'b0;
+            sha3_we    <= 1'b0;
+            sha3_addr  <= 8'h0;
+            sha3_wdata <= 32'h0;
+        end else if (data_gnt && sha3_sel) begin
+            sha3_pend  <= 1'b1;
+            sha3_we    <= data_we;
+            sha3_addr  <= data_addr[7:0];
+            sha3_wdata <= data_we ? data_wdata : 32'h0;
+        end else if (sha3_gnt) begin
+            sha3_pend  <= 1'b0;
+            sha3_wdata <= 32'h0;
+        end
+    end
 
     // ── Instruction port: route to Boot ROM ──────────────────────────────────
     // The data port also maps the ROM region (read-only) so C firmware can
     // read its .rodata/.data constants from memory instead of immediates.
     wire        rom_instr_req   = instr_req && (instr_addr[31:16] == 16'h0000);
-    wire        rom_data_req    = data_req && !data_we && (data_addr[31:16] == 16'h0000);
-    wire        rom_instr_rvalid;
-    wire [31:0] rom_instr_rdata;
-    wire        rom_data_rvalid;
-    wire [31:0] rom_data_rdata;
+    wire        rom_data_req    = data_gnt && !data_we && (data_addr[31:16] == 16'h0000);
+    logic        rom_instr_rvalid;
+    logic [31:0] rom_instr_rdata;
+    logic        rom_data_rvalid;
+    logic [31:0] rom_data_rdata;
 
     boot_rom #(.ROM_FILE(BOOT_ROM_FILE)) u_boot_rom (
         .clk         (clk),
@@ -93,15 +118,15 @@ module quarc_bus #(
     // Track unmapped instruction fetches: deliver a bubble (rvalid+rdata=0)
     // one cycle later so Ibex doesn't hang. Real fault handling lands in
     // Phase 6 with PMP.
-    reg instr_unmapped_q;
-    always @(posedge clk) begin
+    logic instr_unmapped_q;
+    always_ff @(posedge clk) begin
         if (!rst_n)
             instr_unmapped_q <= 1'b0;
         else
             instr_unmapped_q <= instr_req && (instr_addr[31:16] != 16'h0000);
     end
 
-    always @(*) begin
+    always_comb begin
         instr_rvalid = rom_instr_rvalid || instr_unmapped_q;
         instr_rdata  = rom_instr_rvalid ? rom_instr_rdata : 32'h0000_0013; // NOP (addi x0,x0,0)
     end
@@ -123,29 +148,18 @@ module quarc_bus #(
     wire ntt_sel         = data_crypto_sel && (data_addr[15:8] == 8'h08);
     wire mlkem_sel       = data_crypto_sel && (data_addr[15:8] == 8'h09);
 
-    // ML-KEM controller wires (0x1000_0900)
-    wire        mlkem_ack, mlkem_irq;
-    wire [31:0] mlkem_rdata;
-    wire        mlkem_s_req, mlkem_h_req;
-    wire [1599:0] mlkem_s_state_in, mlkem_h_state_in;
-    wire        mlkem_s_done, mlkem_h_done;
-    wire [1599:0] mlkem_s_state_out, mlkem_h_state_out;
-    wire        mlkem_n_req, mlkem_n_we, mlkem_n_ack;
-    wire [7:0]  mlkem_n_addr;
-    wire [31:0] mlkem_n_wdata, mlkem_n_rdata;
-
     // Local 8-bit register offset for each peripheral
     wire [7:0] periph_addr = data_addr[7:0];
 
     // ── UART ─────────────────────────────────────────────────────────────────
-    wire        uart_ack;
-    wire [31:0] uart_rdata;
-    wire        uart_irq;
+    logic        uart_ack;
+    logic [31:0] uart_rdata;
+    logic        uart_irq;
 
     uart u_uart (
         .clk       (clk),
         .rst_n     (rst_n),
-        .bus_req   (data_req && uart_sel),
+        .bus_req   (data_gnt && uart_sel),
         .bus_we    (data_we),
         .bus_addr  (periph_addr),
         .bus_wdata (data_wdata),
@@ -157,15 +171,15 @@ module quarc_bus #(
     );
 
     // ── Timer ────────────────────────────────────────────────────────────────
-    wire        timer_ack;
-    wire [31:0] timer_rdata;
-    wire        timer_irq;
-    wire        wdt_rst;
+    logic        timer_ack;
+    logic [31:0] timer_rdata;
+    logic        timer_irq;
+    logic        wdt_rst;
 
     timer u_timer (
         .clk       (clk),
         .rst_n     (rst_n),
-        .bus_req   (data_req && timer_sel),
+        .bus_req   (data_gnt && timer_sel),
         .bus_we    (data_we),
         .bus_addr  (periph_addr),
         .bus_wdata (data_wdata),
@@ -178,22 +192,22 @@ module quarc_bus #(
     assign irq_timer    = timer_irq;
 
     // NTT wires (declared before use in irq_external)
-    wire        ntt_ack;
-    wire [31:0] ntt_rdata;
-    wire        ntt_irq;
+    logic        ntt_ack;
+    logic [31:0] ntt_rdata;
+    logic        ntt_irq;
 
     // ── SHA-3 / SHAKE (base 0x1000_0000) ─────────────────────────────────────
-    // Masked core. It holds off the CPU with sha3_gnt while it is working.
-    wire [31:0] sha3_rdata;
-    wire        sha3_irq;
+    // Masked core. It withholds sha3_gnt while it is working.
+    logic [31:0] sha3_rdata;
+    logic        sha3_irq;
 
     sha3_masked u_sha3 (
         .clk       (clk),
         .rst_n     (rst_n),
-        .bus_req   (data_req && sha3_sel),
-        .bus_we    (data_we),
-        .bus_addr  (data_addr[7:0]),
-        .bus_wdata (data_wdata),
+        .bus_req   (sha3_pend),
+        .bus_we    (sha3_we),
+        .bus_addr  (sha3_addr),
+        .bus_wdata (sha3_wdata),
         .bus_gnt   (sha3_gnt),
         .bus_rdata (sha3_rdata),
         .irq_done  (sha3_irq)
@@ -204,7 +218,7 @@ module quarc_bus #(
     ntt u_ntt (
         .clk       (clk),
         .rst_n     (rst_n),
-        .bus_req   (data_req && ntt_sel),
+        .bus_req   (data_gnt && ntt_sel),
         .bus_we    (data_we),
         .bus_addr  (data_addr[7:0]),
         .bus_wdata (data_wdata),
@@ -216,13 +230,13 @@ module quarc_bus #(
     );
 
     // ── Data RAM (0x0001_4000, 16 KiB) ────────────────────────────────────────
-    wire        ram_rvalid;
-    wire [31:0] ram_rdata;
+    logic        ram_rvalid;
+    logic [31:0] ram_rdata;
 
     data_ram u_data_ram (
         .clk    (clk),
         .rst_n  (rst_n),
-        .req    (data_req && data_ram_sel),
+        .req    (data_gnt && data_ram_sel),
         .we     (data_we),
         .be     (data_be),
         .addr   (data_addr),
@@ -238,13 +252,12 @@ module quarc_bus #(
 
     // ── Data response mux ────────────────────────────────────────────────────
     // Latch which device responded so we can mux rdata one cycle later.
-    reg uart_sel_q, timer_sel_q, spi_sel_q, sha3_sel_q, ntt_sel_q, mlkem_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
-    always @(posedge clk) begin
+    logic uart_sel_q, timer_sel_q, spi_sel_q, ntt_sel_q, mlkem_sel_q, ram_sel_q, rom_sel_q, unmapped_q, was_read_q;
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
             spi_sel_q   <= 1'b0;
-            sha3_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
             mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
@@ -255,7 +268,6 @@ module quarc_bus #(
             uart_sel_q  <= uart_sel;
             timer_sel_q <= timer_sel;
             spi_sel_q   <= spi_sel;
-            sha3_sel_q  <= sha3_sel;
             ntt_sel_q   <= ntt_sel;
             mlkem_sel_q <= mlkem_sel;
             ram_sel_q   <= data_ram_sel;
@@ -266,7 +278,6 @@ module quarc_bus #(
             uart_sel_q  <= 1'b0;
             timer_sel_q <= 1'b0;
             spi_sel_q   <= 1'b0;
-            sha3_sel_q  <= 1'b0;
             ntt_sel_q   <= 1'b0;
             mlkem_sel_q <= 1'b0;
             ram_sel_q   <= 1'b0;
@@ -276,20 +287,26 @@ module quarc_bus #(
         end
     end
 
-    reg data_req_q;
-    always @(posedge clk) begin
-        if (!rst_n) data_req_q <= 1'b0;
-        else        data_req_q <= data_gnt;
+    // Response one cycle after the request, or after SHA-3 took it
+    logic data_req_q, sha3_rsp_q;
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            data_req_q <= 1'b0;
+            sha3_rsp_q <= 1'b0;
+        end else begin
+            data_req_q <= (data_gnt && !sha3_sel) || sha3_gnt;
+            sha3_rsp_q <= sha3_gnt;
+        end
     end
 
-    always @(*) begin
+    always_comb begin
         data_rvalid = data_req_q;
         data_err    = unmapped_q;
         if (uart_sel_q && was_read_q)
             data_rdata = uart_rdata;
         else if (timer_sel_q && was_read_q)
             data_rdata = timer_rdata;
-        else if (sha3_sel_q && was_read_q)
+        else if (sha3_rsp_q)
             data_rdata = sha3_rdata;
         else if (ntt_sel_q && was_read_q)
             data_rdata = ntt_rdata;
@@ -313,12 +330,12 @@ module quarc_bus #(
     // led[2]: reserved
     // For Phase 0 hardware bring-up we drive a free-running heartbeat off the
     // 25 MHz clock so the board shows life even if firmware stalls.
-    reg [23:0] heartbeat;
-    always @(posedge clk) begin
+    logic [23:0] heartbeat;
+    always_ff @(posedge clk) begin
         if (!rst_n) heartbeat <= 24'd0;
         else        heartbeat <= heartbeat + 24'd1;
     end
-    always @(*) begin
+    always_comb begin
         led[0] = heartbeat[23];     // ~1.5 Hz at 25 MHz
         led[1] = ~uart_tx;          // dim during idle (uart_tx idles high)
         led[2] = wdt_rst;           // pulse on watchdog timeout

@@ -1,4 +1,4 @@
-// quarc_top.v - Quarc SoC top-level
+// top.sv - Quarc SoC top-level
 // Instantiates Ibex and the system bus. The bus instantiates all peripherals.
 // Phase 0: Boot ROM + UART + timer functional. Other peripherals are stubs.
 
@@ -8,16 +8,16 @@
 module quarc_top #(
     parameter BOOT_ROM_FILE = "fw/boot.hex",
     // Ibex register file: 0 = flip-flops (chip), 1 = distributed RAM (FPGA)
-    parameter integer IBEX_REGFILE = 0
+    parameter int IBEX_REGFILE = 0
 ) (
-    input  wire       clk_25mhz,
-    input  wire       uart_rx,
-    output wire       uart_tx,
-    input  wire       spi_sck,
-    input  wire       spi_mosi,
-    output wire       spi_miso,
-    input  wire       spi_cs_n,
-    output wire [2:0] led
+    input  wire         clk_25mhz,
+    input  wire         uart_rx,
+    output logic        uart_tx,
+    input  wire         spi_sck,
+    input  wire         spi_mosi,
+    output logic        spi_miso,
+    input  wire         spi_cs_n,
+    output logic [2:0]  led
 );
 
     // Clock and reset
@@ -25,9 +25,9 @@ module quarc_top #(
     wire clk = clk_25mhz;
 
     // Power-on reset: hold rst_n low for 32 cycles after configuration.
-    reg [4:0] por_cnt = 5'd0;
-    reg       rst_n   = 1'b0;
-    always @(posedge clk) begin
+    logic [4:0] por_cnt = 5'd0;
+    logic       rst_n   = 1'b0;
+    always_ff @(posedge clk) begin
         if (por_cnt != 5'd31) begin
             por_cnt <= por_cnt + 5'd1;
             rst_n   <= 1'b0;
@@ -37,26 +37,26 @@ module quarc_top #(
     end
 
     // Ibex instruction bus
-    wire        instr_req;
-    wire [31:0] instr_addr;
-    wire        instr_gnt;
-    wire        instr_rvalid;
-    wire [31:0] instr_rdata;
+    logic        instr_req;
+    logic [31:0] instr_addr;
+    logic        instr_gnt;
+    logic        instr_rvalid;
+    logic [31:0] instr_rdata;
 
     // Ibex data bus
-    wire        data_req;
-    wire        data_we;
-    wire [3:0]  data_be;
-    wire [31:0] data_addr;
-    wire [31:0] data_wdata;
-    wire        data_gnt;
-    wire        data_rvalid;
-    wire [31:0] data_rdata;
-    wire        data_err;
+    logic        data_req;
+    logic        data_we;
+    logic [3:0]  data_be;
+    logic [31:0] data_addr;
+    logic [31:0] data_wdata;
+    logic        data_gnt;
+    logic        data_rvalid;
+    logic [31:0] data_rdata;
+    logic        data_err;
 
     // Interrupts
-    wire        irq_timer;
-    wire        irq_external;
+    logic        irq_timer;
+    logic        irq_external;
 
     // Ibex core
     // After sv2v conversion, struct-typed ports become flat bit vectors:

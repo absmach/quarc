@@ -1,4 +1,4 @@
-// timer.v - RISC-V machine-mode timer (mtime/mtimecmp) + watchdog
+// timer.sv - RISC-V machine-mode timer (mtime/mtimecmp) + watchdog
 // Base address: 0x2000_0200
 //
 // Registers (8-bit local offset):
@@ -18,30 +18,30 @@
 `timescale 1ns/1ps
 
 module timer #(
-    parameter integer CLK_FREQ        = 25_000_000,
-    parameter integer WDT_DEFAULT     = 2_500_000  // 100 ms @ 25 MHz
+    parameter int CLK_FREQ        = 25_000_000,
+    parameter int WDT_DEFAULT     = 2_500_000  // 100 ms @ 25 MHz
 ) (
-    input  wire        clk,
-    input  wire        rst_n,
+    input  wire         clk,
+    input  wire         rst_n,
 
     // Bus
-    input  wire        bus_req,
-    input  wire        bus_we,
-    input  wire [7:0]  bus_addr,
-    input  wire [31:0] bus_wdata,
-    output reg  [31:0] bus_rdata,
-    output reg         bus_ack,
+    input  wire         bus_req,
+    input  wire         bus_we,
+    input  wire  [7:0]  bus_addr,
+    input  wire  [31:0] bus_wdata,
+    output logic [31:0] bus_rdata,
+    output logic        bus_ack,
 
     // Outputs
-    output wire        timer_irq,
-    output reg         wdt_rst
+    output logic        timer_irq,
+    output logic        wdt_rst
 );
 
     // ── mtime / mtimecmp ─────────────────────────────────────────────────────
-    reg [63:0] mtime;
-    reg [63:0] mtimecmp;
+    logic [63:0] mtime;
+    logic [63:0] mtimecmp;
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             mtime    <= 64'd0;
             mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
@@ -64,11 +64,11 @@ module timer #(
     assign timer_irq = (mtime >= mtimecmp);
 
     // ── Watchdog ─────────────────────────────────────────────────────────────
-    reg [31:0] wdt_period;
-    reg [31:0] wdt_count;
-    reg        wdt_enable;
+    logic [31:0] wdt_period;
+    logic [31:0] wdt_count;
+    logic        wdt_enable;
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             wdt_period <= WDT_DEFAULT[31:0];
             wdt_count  <= WDT_DEFAULT[31:0];
@@ -101,13 +101,13 @@ module timer #(
     // ── Bus read mux ─────────────────────────────────────────────────────────
     // The response comes one cycle after the request, when the master may
     // already drive another address, so decode reads from a registered copy.
-    reg [7:0] raddr_q;
-    always @(posedge clk) begin
+    logic [7:0] raddr_q;
+    always_ff @(posedge clk) begin
         if (!rst_n)       raddr_q <= 8'h0;
         else if (bus_req) raddr_q <= bus_addr;
     end
 
-    always @(*) begin
+    always_comb begin
         bus_ack   = bus_req;
         bus_rdata = 32'h0;
         case (raddr_q)

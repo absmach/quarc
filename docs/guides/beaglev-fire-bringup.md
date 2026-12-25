@@ -31,8 +31,8 @@ engine plus SoC plumbing:
 | `keccak.v` + `keccak_engine.v` | `mlkem_sw.c` — full ML-KEM-768         |
 | `sha3.v` (SHA3-256/512, SHAKE) | KAT self-test (`main()` / `host_main`) |
 | `ntt.v` (NTT/invNTT/basemul)   |                                        |
-| `uart.v`, `timer.v`            |                                        |
-| `boot_rom.v`, `data_ram.v`     |                                        |
+| `uart.sv`, `timer.sv`            |                                        |
+| `boot_rom.sv`, `data_ram.sv`     |                                        |
 
 Hardware ML-KEM/ML-DSA controllers, KUE/keystore/lifecycle/rollback/SPI and
 (for this bring-up) TRNG/DRBG are **not** instantiated. ML-KEM is validated
@@ -57,7 +57,7 @@ FIC3 window (`0x4xxx_xxxx`). `fw/mlkem_sw.c` overrides its base `#define`s to
 these addresses; the `ID` word (`0x4110_0F00` = `0x5155_4152`, `"QUAR"`) is a
 read-only gateware-identity check the harness can probe before running KAT.
 
-Buffer sizes at the SoC instantiation (`rtl/bus.v`, `u_sha3`) are
+Buffer sizes at the SoC instantiation (`rtl/bus.sv`, `u_sha3`) are
 `MSG_MAX=2560` / `OUT_MAX=1024`, which cover the largest software workload:
 1184-byte `H(ek)` absorb, 1120-byte `J(z||c)` absorb, and 768-byte SampleNTT
 squeeze. The `sha3.v` module defaults (512/256) apply only to standalone

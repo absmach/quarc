@@ -1,7 +1,7 @@
 # fw/Makefile - firmware builds
 #
 # Outputs 32-bit-word memh files (one word per line) consumed by
-# rtl/boot_rom.v via $readmemh:
+# rtl/boot_rom.sv via $readmemh:
 #   boot.hex          default firmware (boot_phase0.S, banner)
 #   boot_sha3.hex     Phase 1 SHA-3 self-test (boot_sha3.S)
 #   boot_mlkem_sw.hex software ML-KEM-768 (crt0.S + mlkem_sw.c)
