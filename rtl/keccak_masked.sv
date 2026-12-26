@@ -19,7 +19,9 @@
 `timescale 1ns/1ps
 
 // Domain-oriented masked AND: q0 ^ q1 = (a0 ^ a1) & (b0 ^ b1), one cycle later
+`ifndef KEM_FLATTEN_PROOF
 (* keep_hierarchy *)
+`endif
 module keccak_dom_and #(
     parameter int W = 64
 ) (
@@ -53,7 +55,9 @@ endmodule
 
 // Everything one share needs: state memory, parity ring, row ring, rotator.
 // Two copies are used, and no signal of one share enters the other's copy.
+`ifndef KEM_FLATTEN_PROOF
 (* keep_hierarchy *)
+`endif
 module keccak_share (
     input  wire         clk,
     input  wire         rst_n,
@@ -153,27 +157,17 @@ module keccak_masked (
     logic [4:0] wb_addr;
     logic       wb_iota;
 
-    function automatic logic [2:0] mod5(input logic [5:0] v);
-        logic [5:0] t;
-        t = v;
-        if (t >= 6'd20) t = t - 6'd20;
-        if (t >= 6'd10) t = t - 6'd10;
-        if (t >= 6'd5)  t = t - 6'd5;
-        return t[2:0];
-    endfunction
-
-    // Physical address of lane (lx,ly) in round r mod 4
-    function automatic logic [4:0] loc(input logic [1:0] r, input logic [2:0] lx, ly);
-        logic [5:0] s;
-        logic [2:0] py;
-        case (r)
-            2'd0:    s = {3'b0, ly};
-            2'd1:    s = {3'b0, lx} + {2'b0, ly, 1'b0};
-            2'd2:    s = {3'b0, lx} + {2'b0, lx, 1'b0} + {1'b0, ly, 2'b0};
-            default: s = {2'b0, lx, 1'b0} + {2'b0, ly, 1'b0} + {3'b0, ly};
+    // Evaluate the physical lane mapping at elaboration. The four layouts
+    // repeat every four rounds and depend only on public coordinates.
+    function automatic logic [4:0] loc(input integer r, lx, ly);
+        integer py;
+        case (r % 4)
+            0:       py = ly;
+            1:       py = lx + 2*ly;
+            2:       py = 3*lx + 4*ly;
+            default: py = 2*lx + 3*ly;
         endcase
-        py = mod5(s);
-        return 5'(lx) + {py, 2'b0} + 5'(py);
+        return 5'(lx + 5*(py % 5));
     endfunction
 
     function automatic logic [5:0] rho_offset(input logic [2:0] lx, ly);
@@ -238,13 +232,28 @@ module keccak_masked (
 
     // Row y of the new state uses old lanes (x, x+2y) for x = 0..4. They land in
     // column x+2y, so the row ring starts at column 2y; chi does not care.
-    logic [2:0]  src_y, col;
+    // Predecode the complete public schedule. This keeps cascaded modular
+    // arithmetic off the path through the share RAMs and barrel shifters.
+    wire [14:0] addresses [0:255];
+    wire [5:0] rotations [0:63];
+    for (genvar ly=0; ly<8; ly++) begin : g_y
+        for (genvar lx=0; lx<8; lx++) begin : g_x
+            localparam integer Index = 8*ly + lx;
+            localparam integer Source = (lx + 2*ly) % 5;
+            assign rotations[Index] = rho_offset(3'(lx), 3'(Source));
+            for (genvar r=0; r<4; r++) begin : g_layout
+                assign addresses[64*r + Index] = (lx < 5 && ly < 5) ?
+                    {loc(r,lx,ly),loc(r,lx,Source),loc(r+1,Source,ly)} : 15'b0;
+            end
+        end
+    end
+    wire [4:0] theta_addr, load_addr, chi_addr;
+    assign {theta_addr,load_addr,chi_addr} = addresses[{round[1:0],y,x}];
+    wire [5:0] rotation = rotations[{y,x}];
     logic        step, last_x;
     logic [6:0]  rc_bits;
     logic [63:0] iota;
 
-    assign src_y   = mod5({3'b0, x} + {2'b0, y, 1'b0});
-    assign col     = src_y;
     assign last_x  = (x == 3'd4);
     assign step    = (st == CHI) && rnd_valid;
     assign rc_bits = rc(round);
@@ -267,8 +276,8 @@ module keccak_masked (
         end else begin
             done    <= 1'b0;
             wb      <= step;
-            wb_addr <= loc(round[1:0] + 2'd1, col, y);
-            wb_iota <= step && (col == 3'd0) && (y == 3'd0);
+            wb_addr <= chi_addr;
+            wb_iota <= step && (x == 3'd0) && (y == 3'd0);
 
             if (st == THETA || st == LOAD || step)
                 x <= last_x ? 3'd0 : x + 3'd1;
@@ -307,8 +316,8 @@ module keccak_masked (
     logic [1:0] we;
     always_comb begin
         case (st)
-            THETA:   raddr = loc(round[1:0], x, y);
-            LOAD:    raddr = loc(round[1:0], x, src_y);
+            THETA:   raddr = theta_addr;
+            LOAD:    raddr = load_addr;
             default: raddr = s_addr[5:1];
         endcase
         waddr = busy ? wb_addr : s_addr[5:1];
@@ -322,7 +331,7 @@ module keccak_masked (
         .raddr(raddr), .waddr(waddr), .we(we),
         .host(!busy), .host_xor(s_xor), .host_wdata(s_wdata0), .rdata(rd0),
         .par_clr(st == IDLE || st == GAP), .par_acc(st == THETA), .par_rot(st == LOAD),
-        .row_load(st == LOAD), .row_rot(step), .rho(rho_offset(x, src_y)),
+        .row_load(st == LOAD), .row_rot(step), .rho(rotation),
         .iota(iota), .b1(b1_0), .b2(b2_0), .q(q0)
     );
     keccak_share u_share1 (
@@ -330,7 +339,7 @@ module keccak_masked (
         .raddr(raddr), .waddr(waddr), .we(we),
         .host(!busy), .host_xor(s_xor), .host_wdata(s_wdata1), .rdata(rd1),
         .par_clr(st == IDLE || st == GAP), .par_acc(st == THETA), .par_rot(st == LOAD),
-        .row_load(st == LOAD), .row_rot(step), .rho(rho_offset(x, src_y)),
+        .row_load(st == LOAD), .row_rot(step), .rho(rotation),
         .iota(64'h0), .b1(b1_1), .b2(b2_1), .q(q1)
     );
 

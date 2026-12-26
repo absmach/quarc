@@ -1,0 +1,17 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+plugin -i slang
+read_slang -DKUE_SCRUB_PROOF --top kue keystore.sv kue.sv
+prep -top kue
+select -assert-any t:$check
+
+[files]
+rtl/keystore.sv
+rtl/kue.sv
+formal/kue_scrub.svh

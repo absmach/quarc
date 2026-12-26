@@ -7,7 +7,7 @@ module kem_private #(
 ) (
     input wire clk, rst_n,
     input wire command_allowed,
-    output wire idle, slot_valid,
+    output wire idle, slot_valid, commit,
     input wire bus_req, bus_we,
     input wire [3:0] bus_be,
     input wire [7:0] bus_addr,
@@ -20,7 +20,7 @@ module kem_private #(
     output logic session_valid,
     output wire [255:0] session0, session1
 );
-    wire commit, start, keygen, encaps, wipe, done, clean, abort_op;
+    wire start, keygen, encaps, wipe, done, clean, abort_op;
     wire pair_valid, pair_ready, key_valid, key_ready;
     wire [31:0] pair0, pair1, key0, key1, status, pk_data;
     wire [255:0] result0, result1;

@@ -1,0 +1,29 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc yices
+
+[script]
+plugin -i slang
+read_slang -DKEM_CLEANUP_PROOF -DKEM_FLATTEN_PROOF --top kem_engine ntt_pkg.sv prim_ram_1r1w.sv ntt_mulmod.sv ntt_core.sv kem_ntt.sv mask_prng.sv keccak_masked.sv kem_sponge.sv cbd_masked.sv range_masked.sv kem_engine.sv
+delete -output kem_engine/o:*
+opt_clean -purge
+prep -top kem_engine
+select -assert-any t:$check
+
+[files]
+rtl/ntt_pkg.sv
+rtl/prim_ram_1r1w.sv
+rtl/ntt_mulmod.sv
+rtl/ntt_core.sv
+rtl/ntt_zetas.vh
+rtl/kem_ntt.sv
+rtl/mask_prng.sv
+rtl/keccak_masked.sv
+rtl/kem_sponge.sv
+rtl/cbd_masked.sv
+rtl/range_masked.sv
+rtl/kem_engine.sv
+formal/kem_cleanup.svh

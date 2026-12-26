@@ -1,0 +1,20 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv -DKEM_SCRUB_PROOF kem_engine.sv
+proc
+delete kem_engine/masks kem_engine/sponge kem_engine/transforms kem_engine/sampler kem_engine/compare kem_engine/select_and
+expose -input kem_engine/w:rnd kem_engine/w:random_ok kem_engine/w:h_ready kem_engine/w:h_valid kem_engine/w:h_clean kem_engine/w:h_out kem_engine/w:n_out kem_engine/w:n_done kem_engine/w:cbd_valid kem_engine/w:cbd_pair kem_engine/w:range_valid kem_engine/w:match0 kem_engine/w:match1 kem_engine/w:and0 kem_engine/w:and1
+delete -output kem_engine/o:*
+opt_clean -purge
+prep -top kem_engine
+select -assert-any kem_engine/t:$check
+
+[files]
+rtl/kem_engine.sv
+formal/kem_scrub.svh

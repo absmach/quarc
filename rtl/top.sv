@@ -5,12 +5,30 @@
 `timescale 1ns/1ps
 
 module quarc_top #(
+`ifdef QUARC_CRYPTO
+    parameter BOOT_ROM_FILE = "fw/boot_crypto.hex",
+`else
     parameter BOOT_ROM_FILE = "fw/boot.hex",
+`endif
     parameter BOOT_PIN_FILE = {BOOT_ROM_FILE, ".pin"},
     parameter logic [31:0] MIN_VERSION = 1,
     // Ibex register file: 0 = flip-flops (chip), 1 = distributed RAM (FPGA)
     parameter int IBEX_REGFILE = 0
 ) (
+`ifdef QUARC_CRYPTO
+    input wire access_i, abort_i,
+    output wire timeout_o,
+    input wire lc_transition, lc_authorized, lc_root_valid,
+    input wire [1:0] lc_target,
+    input wire [7:0] slot_mask,
+    input wire psel, penable, pwrite,
+    input wire [7:0] paddr,
+    input wire [2:0] pprot,
+    input wire [3:0] pstrb,
+    input wire [31:0] pwdata,
+    output wire pready, pslverr, irq,
+    output wire [31:0] prdata,
+`endif
     input  wire         clk_25mhz,
     input  wire         uart_rx,
     output logic        uart_tx,
@@ -32,8 +50,31 @@ module quarc_top #(
     // Power-on reset: hold por_n low for 32 cycles once the clock is stable.
     logic [4:0] por_cnt = 5'd0;
     logic       por_n   = 1'b0;
+`ifdef QUARC_CRYPTO
+    // A grant change ends this volatile ownership epoch. Restart ROM and
+    // scrub the complete private engine before admitting another owner.
+    logic [7:0] grant_q;
+    always_ff @(posedge clk) grant_q <= slot_mask;
+    wire grant_live = access_i && !abort_i && grant_q == slot_mask;
+    wire service_pending, restart;
+    quarc_crypto_watchdog watchdog (
+        .clk_i(clk), .grant_i(locked_q[1] && grant_live),
+        .pending_i(service_pending), .timeout_o(timeout_o), .restart_o(restart)
+    );
+    // Restart once so the hardware scrub runs even without a supervisor.
+    // Keep APB isolated until the trusted controller ends this grant.
+    wire owner_live = grant_live && !restart;
+    wire transport_ready, transport_error, transport_irq;
+    wire [31:0] transport_data;
+    assign pready = timeout_o || transport_ready;
+    assign pslverr = timeout_o ? psel && penable : transport_error;
+    assign irq = !timeout_o && transport_irq;
+    assign prdata = timeout_o ? 0 : transport_data;
+`else
+    wire owner_live = 1'b1;
+`endif
     always_ff @(posedge clk) begin
-        if (!locked_q[1]) begin
+        if (!locked_q[1] || !owner_live) begin
             por_cnt <= 5'd0;
             por_n   <= 1'b0;
         end else if (por_cnt != 5'd31) begin
@@ -176,10 +217,12 @@ module quarc_top #(
 
     // Reserved for a trusted provisioning controller. No board pin or
     // software register may assert these grants. The SoC bench drives them.
+`ifndef QUARC_CRYPTO
     wire lc_transition = 1'b0;
     wire lc_authorized = 1'b0;
     wire lc_root_valid = 1'b0;
     wire [1:0] lc_target = 2'b00;
+`endif
 
     // FPGA storage model. These registers have configuration initializers
     // and no warm reset. A silicon implementation needs protected NVM.
@@ -197,7 +240,7 @@ module quarc_top #(
 
     logic recovered, confirming;
     logic [31:0] measured_version;
-    wire system_n = por_n && recovered && !policy_error;
+    wire system_n = por_n && owner_live && recovered && !policy_error;
     wire finish_confirm = confirming && store_ready && store_done;
     wire policy_ready = store_ready && !confirming;
     always_ff @(posedge clk) begin
@@ -246,11 +289,22 @@ module quarc_top #(
     quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ)) u_bus (
         .clk          (clk),
         .rst_n        (system_n && !clear_bus),
+`ifdef QUARC_CRYPTO
+        .service_pending(service_pending),
+        .slot_mask(slot_mask), .psel(psel && !timeout_o), .penable(penable), .pwrite(pwrite),
+        .paddr(paddr), .pprot(pprot), .pstrb(pstrb), .pwdata(pwdata),
+        .pready(transport_ready), .pslverr(transport_error),
+        .irq(transport_irq), .prdata(transport_data),
+`endif
         .version_floor(version_floor), .image_version(measured_version),
         .boot_confirmed(confirmed), .boot_confirm(boot_confirm),
         .policy_ready(policy_ready), .policy_done(store_done), .policy_state(policy_state),
         .lc_advance(lc_advance),
+`ifdef QUARC_CRYPTO
+        .lc_transition(lc_transition && !timeout_o), .lc_authorized(lc_authorized),
+`else
         .lc_transition(lc_transition), .lc_authorized(lc_authorized),
+`endif
         .lc_target(lc_target), .lc_root_valid(lc_root_valid),
         .lc_done(), .lc_error(),
         // Ibex instruction port

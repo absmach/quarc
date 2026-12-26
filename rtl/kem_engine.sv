@@ -685,5 +685,11 @@ module kem_engine (
             default: state <= Failed;
         endcase
     end
+`ifdef KEM_CLEANUP_PROOF
+    `include "kem_cleanup.svh"
+`endif
+`ifdef KEM_SCRUB_PROOF
+    `include "kem_scrub.svh"
+`endif
 endmodule
 `default_nettype wire

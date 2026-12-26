@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Summarize routed nextpnr reports and require a timed 25 MHz clock."""
+import argparse
 import json
 import math
 from pathlib import Path
-import sys
 
 
-def summarize(path):
+def summarize(path, clock_name="clk_i"):
     report = json.loads(path.read_text())
-    if set(report["fmax"]) != {"clk_i"}:
-        raise SystemExit(f"{path}: expected exactly one timed clock, clk_i")
-    clock = report["fmax"]["clk_i"]
+    if set(report["fmax"]) != {clock_name}:
+        raise SystemExit(f"{path}: expected exactly one timed clock, {clock_name}")
+    clock = report["fmax"][clock_name]
     mhz = clock["achieved"]
     if clock["constraint"] != 25 or not math.isfinite(mhz) or mhz < 25:
         raise SystemExit(f"{path}: failed 25 MHz check, {clock}")
@@ -21,8 +21,12 @@ def summarize(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("Supply core and extended nextpnr JSON reports")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clock", help="expected name of the single timed clock")
+    parser.add_argument("reports", type=Path, nargs="+")
+    args = parser.parse_args()
+    if args.clock is None and len(args.reports) != 2:
+        parser.error("Supply core and extended nextpnr JSON reports")
     print("Profile-seed       COMB     FF  BRAM  MULT      MHz   Slack ns")
-    for filename in sys.argv[1:]:
-        summarize(Path(filename))
+    for report in args.reports:
+        summarize(report, args.clock or "clk_i")

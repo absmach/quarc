@@ -55,7 +55,7 @@ A chip team should be able to answer three questions before choosing a profile.
 | Profile | Primary consumer | Included responsibility | Integration dependency | Current evidence |
 | --- | --- | --- | --- | --- |
 | **Quarc RoT** | SoCs with an existing CPU | Boot authorization, lifecycle eligibility, rollback, protected storage protocol, debug denial, trial and commit | Immutable entry, verifier, trusted storage, access controls and reset supervisor | Four-file draft, isolated simulation, lint and [wrapper safety proof](rot.md#wrapper-proof-scope) |
-| **Quarc Crypto** | SoCs needing private key operations | Key usage enforcement, slots, ML-KEM-768, accelerator datapaths, entropy interface and zeroization | Trusted commands, suitable entropy, private session consumer and platform isolation | Private engine and slot path simulated inside Quarc. Standalone APB delivery remains planned |
+| **Quarc Crypto** | SoCs needing private key operations | Key usage enforcement, slots, ML-KEM-768, accelerator datapaths, entropy interface and zeroization | Trusted commands, suitable entropy, private session consumer and platform isolation | [APB4 mailbox](crypto-mailbox.md) connected through private Ibex to the slot enforcer and engine in the reference SoC |
 | **Quarc SE** | Products needing an independent security processor or companion chip | Dedicated Ibex, PMP, private memories, boot policy, key services and ultimately device identity, provisioning and host channel | Board or silicon platform, secure manufacturing, protected storage, physical validation and host integration | FPGA SoC, fixed ROM measurement, retained policy, simulated private operations and routed builds |
 
 ## Three cumulative product configurations
@@ -169,7 +169,7 @@ for service.
 | Persistent state | Protected adapter required | Volatile slots today, separate durable key design if needed | Retained FPGA state today, protected storage required |
 | Key establishment | Excluded from minimum profile | ML-KEM-768 | ML-KEM-768 and planned hybrid channel |
 | Entropy | No generator in the wrapper | Health-qualified input and conditioning plan | Physical source, health checks and DRBG under development |
-| Host transport | Private signals, no host control port | APB mailbox and interrupt proposed | SPI and authenticated dispatcher planned |
+| Host transport | Private signals, no host control port | APB4 mailbox and interrupt in reference SoC simulation | SPI and authenticated dispatcher planned |
 | Device identity and attestation | Separate enterprise requirement | Possible signing service | Product goal requiring provisioning |
 | Physical assurance | Integrator and process specific | Evaluate complete accelerator and memories | Evaluate complete device, package and board |
 
@@ -281,6 +281,11 @@ provisioning and board validation. Share the storage and release-policy work.
 The [RoT evaluation archive](rot-package.md) packages the core and optional
 storage controller with separate compile lists. Its draft identifier is
 independent of release tags and the firmware rollback floor.
+
+The [Crypto evaluation archive](crypto-package.md) ships the current
+fixed-ROM reference configuration, private service firmware, APB example,
+proofs and a pinned external Ibex dependency. Its scope is narrower than
+the complete Crypto profile described above.
 
 Use independent profile versions. Proposed first RoT tag is `rot-v0.1.0`.
 It has not been issued. A versioned module name identifies a port family.

@@ -1,0 +1,27 @@
+[tasks]
+ntt
+sponge
+
+[options]
+mode prove
+depth 9
+
+[engines]
+smtbmc yices
+
+[script]
+plugin -i slang
+ntt: read_slang --top ntt_scrub ntt_pkg.sv prim_ram_1r1w.sv ntt_mulmod.sv ntt_core.sv kem_memories.sv
+sponge: read_slang -DKEM_FLATTEN_PROOF --top sponge_scrub keccak_masked.sv kem_sponge.sv kem_memories.sv
+prep
+select -assert-any t:$check
+
+[files]
+rtl/ntt_pkg.sv
+rtl/prim_ram_1r1w.sv
+rtl/ntt_mulmod.sv
+rtl/ntt_core.sv
+rtl/ntt_zetas.vh
+rtl/keccak_masked.sv
+rtl/kem_sponge.sv
+formal/kem_memories.sv

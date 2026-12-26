@@ -137,6 +137,34 @@ Reset cannot preserve keys, counters or locks across power cycles.
    The engine must withhold usable results until commit. Aborted attempts
    do not count. A missing acknowledgement stalls completion until reset.
 
+## RTL cleanup guarantees
+
+Run `make -j1 formal-crypto-cleanup formal-kue_policy` with the OSS CAD
+Suite (including the Yosys Slang plugin). The proofs start under reset
+and use induction with arbitrary RAM contents. They distinguish raw
+`engine_done`, which requests cleanup, from KUE status bit 1, which
+reports successful completion. The KUE waits for `engine_clean` before
+committing a cryptographic operation. A rejected request can return a
+denial without starting the engine.
+
+| Proof | Checked behavior |
+| --- | --- |
+| [Engine scratch](../formal/kem_scrub.svh) | At the clean acknowledgement, every one of the 768 vector entries, 256 accumulators and eight entries in each seed, message, candidate, fallback, digest and matrix seed array reads zero. The controller also clears transfer, packing and comparison state. Auxiliary datapaths supply arbitrary responses in this proof. |
+| [NTT and sponge](../formal/kem_memories.sv) | Each accepted NTT wipe clears both 256-row banks, their read registers, multiplication pipeline and arithmetic results before reporting completion. The sponge clears both shares of all 50 active 32-bit words and clears its parity, row and masked AND registers. An interrupted wipe starts over on reset. |
+| [Engine sequencing](../formal/kem_cleanup.svh) | The actual controller starts both NTT wipes and the sponge wipe. The sponge acknowledges at scrub position 50. Both NTT cores pulse done at 257, recorded at 258. The engine enters clean only after position 767. Sampler, mask generator, comparison and selection registers are checked during scrub. |
+| [Key banks](../formal/kue_scrub.svh) | Both 4,352-word banks clear on startup. Invalid slots read zero in idle, including after aborted generation or erase. No successful KUE completion occurs while either scrub or engine cleanup is pending. |
+
+The memory proofs select an arbitrary fixed word and prove the cleared
+prefix grows to include it. The controller proof checks the uninterrupted
+sequences required by the individual memory proofs. A new reset restarts
+cleanup. The clock must continue running. The KUE policy proof separately
+checks write enables, validity and counter updates.
+
+The scope is logical RTL state. Public key and ciphertext buffers, committed
+valid slots and successful private session outputs intentionally survive
+ordinary completion. These checks do not establish physical erasure,
+resistance to faults, or absence of side-channel leakage.
+
 ## Synthesis and verification
 
 The Manufacturing build with retained policy and ROM verification routed

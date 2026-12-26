@@ -20,6 +20,17 @@ module quarc_bus #(
     input  wire         clk,
     input  wire         rst_n,
 
+`ifdef QUARC_CRYPTO
+    output wire service_pending,
+    input wire [7:0] slot_mask,
+    input wire psel, penable, pwrite,
+    input wire [7:0] paddr,
+    input wire [2:0] pprot,
+    input wire [3:0] pstrb,
+    input wire [31:0] pwdata,
+    output wire pready, pslverr, irq,
+    output wire [31:0] prdata,
+`endif
     // A confirmed ROM can acknowledge startup, never supply a version.
     input wire [31:0] version_floor, image_version,
     input wire boot_confirmed,
@@ -147,7 +158,9 @@ module quarc_bus #(
     wire lc_fault, lc_wipe, lc_ack, lc_bus_err, lc_allowed;
     wire [1:0] lc_state;
     wire [31:0] lc_rdata;
-    wire kem_idle, slot_valid;
+    wire kem_idle, slot_valid, kem_commit;
+    wire service_allowed, service_busy, service_sel, service_ack, service_err;
+    wire [31:0] service_rdata;
     wire policy_match = policy_ready && policy_state == lc_state;
     wire blocked = !policy_match || !boot_confirmed || lc_fault || lc_state == 3;
     wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5) && !blocked;
@@ -312,7 +325,7 @@ module quarc_bus #(
         .bus_ack(lc_ack), .bus_err(lc_bus_err),
         .command(lc_command), .allowed(lc_allowed),
         .transition(lc_transition), .authorized(lc_authorized && policy_match && boot_confirmed && !lc_pending), .target(lc_target),
-        .root_valid(lc_root_valid), .slot_valid(slot_valid), .clients_idle(kem_idle),
+        .root_valid(lc_root_valid), .slot_valid(slot_valid), .clients_idle(kem_idle && !service_busy),
         .transition_done(), .transition_err(lc_error),
         .wipe_req(lc_wipe), .wipe_done(wiping && kem_idle),
         .state(lc_state), .fault(lc_fault)
@@ -335,9 +348,33 @@ module quarc_bus #(
         .clk(clk), .rst_n(rst_n), .ready(kem_ready), .valid(kem_valid),
         .fail(kem_fail), .word_out(kem_word)
     );
+`ifdef QUARC_CRYPTO
+    wire pending;
+    assign service_pending = rst_n && !blocked && !lc_pending && pending;
+    assign service_sel = data_crypto_sel && data_addr[11:8] == 4'h9 && !blocked;
+    quarc_crypto_service service (
+        .clk(clk), .rst_n(rst_n), .live(rst_n && !blocked && !lc_pending && !kem_fail),
+        .slot_mask(slot_mask), .psel(psel), .penable(penable), .pwrite(pwrite),
+        .paddr(paddr), .pprot(pprot), .pstrb(pstrb), .pwdata(pwdata),
+        .pready(pready), .pslverr(pslverr), .irq(irq), .prdata(prdata),
+        .req(data_gnt && service_sel), .we(data_we), .be(data_be),
+        .addr(periph_addr), .wdata(data_wdata), .rdata(service_rdata),
+        .ack(service_ack), .error(service_err), .kem_idle(kem_idle),
+        .kem_submit(data_gnt && kem_sel && data_we && periph_addr == 0),
+        .kem_commit(kem_commit), .authorized(service_allowed), .busy(service_busy),
+        .pending(pending)
+    );
+`else
+    assign service_allowed = 1;
+    assign service_busy = 0;
+    assign service_sel = 0;
+    assign service_ack = 0;
+    assign service_err = 0;
+    assign service_rdata = 0;
+`endif
     kem_private u_kem (
         .clk(clk), .rst_n(kem_rst_n),
-        .command_allowed(lc_allowed && !blocked), .idle(kem_idle), .slot_valid(slot_valid),
+        .commit(kem_commit), .command_allowed(lc_allowed && !blocked && service_allowed), .idle(kem_idle), .slot_valid(slot_valid),
         .bus_req(data_gnt && kem_sel), .bus_we(data_we), .bus_be(data_be),
         .bus_addr(periph_addr), .bus_wdata(data_wdata),
         .bus_rdata(kue_rdata), .bus_ack(kue_ack),
@@ -390,7 +427,7 @@ module quarc_bus #(
             ram_sel_q   <= data_ram_sel;
             rom_sel_q   <= data_rom_sel;
             unmapped_q  <= !(data_ram_sel || data_rom_sel || uart_sel || timer_sel ||
-                               sha3_sel || kem_sel || trng_sel || ntt_sel || lc_sel || boot_sel);
+                               sha3_sel || kem_sel || trng_sel || ntt_sel || lc_sel || boot_sel || service_sel);
             was_read_q  <= !data_we;
         end else begin
             uart_sel_q  <= 1'b0;
@@ -418,13 +455,15 @@ module quarc_bus #(
 
     always_comb begin
         data_rvalid = data_req_q;
-        data_err    = unmapped_q || lc_bus_err || boot_err;
+        data_err    = unmapped_q || lc_bus_err || boot_err || service_err;
         if (uart_sel_q && was_read_q)
             data_rdata = uart_rdata;
         else if (timer_sel_q && was_read_q)
             data_rdata = timer_rdata;
         else if (sha3_rsp_q)
             data_rdata = sha3_rdata;
+        else if (service_ack)
+            data_rdata = service_rdata;
         else if (boot_ack)
             data_rdata = boot_rdata;
         else if (lc_ack)

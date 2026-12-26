@@ -127,6 +127,7 @@ fetches to ROM and rejects unmapped pages inside the two MMIO windows.
 0x1000_0000   4 KiB   Crypto         RW-  PMP 4
     0x1000_0000 SHA-3, 0x1000_0400 KUE, 0x1000_0500 TRNG,
     0x1000_0600 lifecycle status (read only), 0x1000_0700 boot, 0x1000_0800 NTT
+    0x1000_0900 private mailbox service (QUARC_CRYPTO build only)
 0x2000_0000   4 KiB   Peripherals    RW-  PMP 5
     0x2000_0100 UART, 0x2000_0200 timer/watchdog
 ```

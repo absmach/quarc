@@ -229,6 +229,9 @@ module kue #(
             end
         endcase
     end
+`ifdef KUE_SCRUB_PROOF
+    `include "kue_scrub.svh"
+`endif
 `ifdef FORMAL
     // Universal slot witness. Key contents and all input handshakes are arbitrary.
     (* anyconst *) logic [2:0] watch;

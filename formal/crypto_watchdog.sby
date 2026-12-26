@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 14
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_crypto_watchdog.sv
+cover: chparam -set CounterBits 3 quarc_crypto_watchdog
+prep -top quarc_crypto_watchdog
+select -assert-any quarc_crypto_watchdog/t:$check
+
+[files]
+rtl/crypto/quarc_crypto_watchdog.sv

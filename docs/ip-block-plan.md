@@ -37,6 +37,19 @@ The C implementation (`fw/mlkem_sw.c`) is a separate regression image.
 The SoC build uses SystemVerilog sources with generated Verilog for tools
 that require it. Legacy handwritten Verilog stays outside the SoC build.
 
+## Host interface progress
+
+The [APB4 mailbox](crypto-mailbox.md) connects to a private Ibex ROM
+service in the optional `QUARC_CRYPTO` build. Hardware binds the submitted
+command to its claim and platform slot grant. The existing enforcer gates
+key access and supplies the commit event before firmware can publish output.
+The APB regression includes reference vectors and timeout recovery. The
+watchdog restarts the private SoC and isolates APB until the trusted grant
+ends. The [cleanup proofs](key-slots.md#rtl-cleanup-guarantees) cover private
+working memory, both key banks and the order of acknowledgements. The
+[integrated ECP5 route](crypto-mailbox.md#integrated-ecp5-timing) reached
+25.41 MHz on seed 1 with the service ROM and a 25 MHz constraint.
+
 ## Target structure
 
     host --APB--> mailbox <--> Ibex + locked PMP + ROM + data RAM
@@ -58,8 +71,8 @@ Properties to prove formally:
 1. No host-visible output is ever driven from key-slot memory.
 2. Decapsulation starts only if the slot is valid and its policy allows it.
 3. `NO_OVERWRITE` holds until a full erase.
-4. After completion, abort or reset, `done` is not raised until working memory
-   is zeroized.
+4. After completion, abort or reset, KUE success remains low until private
+   working memory is zeroized. The engine's internal `done` starts cleanup.
 
 ## CPU and memory protection
 
@@ -196,5 +209,5 @@ Style: lowRISC, without interfaces (Icarus rejects them).
    `rtl/range_masked.sv` decodes the message and compares ciphertexts.
    `make leakage-mlkem` checks those two blocks with a glitch-extended
    first-order test. The complete engine still needs its own assessment.
-2. **Host bus:** APB only, or also TileLink-UL for OpenTitan-style SoCs?
+2. **Host bus:** APB4 is the first binding. A TileLink-UL adapter remains open.
 3. **Shuttle and process:** depends on what is open when milestone 7 is done.

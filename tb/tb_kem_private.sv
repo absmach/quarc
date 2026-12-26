@@ -15,6 +15,7 @@ module tb_kem_private;
     logic entropy_valid=1, entropy_fail=0;
     logic command_allowed=1;
     wire idle, slot_valid;
+    wire commit;
     kem_private dut (.*);
     integer cycles=0;
     always @(posedge clk) begin

@@ -1,0 +1,18 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc yices
+
+[script]
+plugin -i slang
+read_slang --top keccak_schedule keccak_masked.sv keccak_schedule.sv
+prep -top keccak_schedule
+memory_map -rom-only
+opt_clean
+select -assert-any t:$check
+
+[files]
+rtl/keccak_masked.sv
+formal/keccak_schedule.sv

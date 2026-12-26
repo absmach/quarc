@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y verilator iverilog
-      - run: make -j1 test-rot-package
+      - run: make -j1 test-rot-package test-crypto-mailbox
       - run: make lint
 
   test-verilator:
@@ -46,9 +46,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - run: sudo apt-get update && sudo apt-get install -y verilator gcc-riscv64-unknown-elf
+      - run: sudo apt-get update && sudo apt-get install -y verilator iverilog gcc-riscv64-unknown-elf
       - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
-      - run: make -j$(nproc) test-soc CROSS=riscv64-unknown-elf-
+      - run: make -j1 test-crypto-package
+      - run: make -j$(nproc) test-soc test-crypto-soc CROSS=riscv64-unknown-elf-
 
   formal:
     runs-on: ubuntu-24.04

@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+`default_nettype none
+`timescale 1ns/1ps
+module tb_crypto_soc;
+    logic clk=0, access_ok=0, abort_req=0, transition=0;
+    logic [7:0] mask=8'h03;
+    logic sel=0, en=0, wr=0;
+    logic [7:0] addr=0;
+    logic [31:0] wd=0;
+    wire ready, err, irq, timeout_fault;
+    wire [31:0] rd;
+    always #20 clk=!clk;
+    quarc_top dut (
+        .clk_25mhz(clk), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
+        .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
+        .access_i(access_ok), .abort_i(abort_req), .slot_mask(mask),
+        .timeout_o(timeout_fault),
+        .lc_transition(transition), .lc_authorized(1'b1), .lc_root_valid(1'b1),
+        .lc_target(2'd1), .psel(sel), .penable(en), .pwrite(wr), .paddr(addr),
+        .pprot(3'b001), .pstrb(wr ? 4'hf : 4'h0), .pwdata(wd),
+        .pready(ready), .pslverr(err), .irq(irq), .prdata(rd)
+    );
+    wire [255:0] secret = dut.u_bus.session0 ^ dut.u_bus.session1;
+    logic [255:0] first;
+    // Match scripts/gen_mlkem_kat.py private_vectors(). Override only
+    // testbench entropy data, preserving the real valid/ready and health path.
+    bit kat_mode;
+    logic [31:0] expected[0:871];
+    logic [31:0] entropy_word=370;
+    always @(posedge clk)
+        if (kat_mode && dut.u_bus.kem_ready && dut.u_bus.kem_valid)
+            entropy_word <= entropy_word + 1;
+    always @(negedge clk)
+        if (kat_mode) force dut.u_bus.kem_word = entropy_word;
+
+    task automatic check_session(input integer base);
+        if (!dut.u_bus.session_valid) $fatal(1,"missing private session");
+        for (int j=0;j<8;j++)
+            if (secret[j*32+:32] !== expected[base+j])
+                $fatal(1,"private session mismatch at vector offset %0d",base);
+    endtask
+
+    integer starts=0, pending_cycles=0;
+    logic stall_test=0;
+    always @(posedge clk) begin
+        if (dut.service_pending) pending_cycles <= pending_cycles + 1;
+        else pending_cycles <= 0;
+        if (timeout_fault && !stall_test) $fatal(1,"unexpected watchdog expiry");
+    end
+    always @(posedge clk) begin
+        if (dut.u_bus.u_kem.start) starts <= starts + 1;
+        if (irq && (!dut.confirmed || !dut.u_bus.kem_idle)) $fatal(1,"early report");
+        if (dut.rst_n && dut.data_rvalid && dut.data_err) $fatal(1,"private bus error");
+        if (dut.boot_failed) $fatal(1,"boot failure");
+    end
+
+    task automatic apb(input logic write_req, input logic [7:0] offset,
+                       input logic [31:0] value, input logic reject=0);
+        sel=1; wr=write_req; addr=offset; wd=write_req ? value : 0;
+        @(negedge clk); en=1; #1;
+        if (ready !== 1 || err !== reject || rd !== ((write_req || reject) ? 0 : value))
+            $fatal(1,"APB offset=%h value=%h data=%h error=%b",offset,value,rd,err);
+        @(negedge clk); sel=0; en=0;
+    endtask
+    task automatic arm;
+        wait(dut.confirmed && !dut.u_bus.service.wipe);
+        @(negedge clk);
+        apb(0,4,1);
+        apb(1,8,1);
+    endtask
+    task automatic check_report(input logic [31:0] status);
+        wait(irq);
+        @(negedge clk);
+        apb(0,4,status);
+        if (!status[3]) apb(0,20,0,1);
+    endtask
+    logic [31:0] words[0:295];
+    initial begin
+        kat_mode=$test$plusargs("kat");
+        if (kat_mode) $readmemh("kat/kem_private.mem",expected);
+        repeat (5) @(negedge clk);
+        access_ok=1;
+        arm();
+        apb(1,0,'h22); // Unallocated by the platform, empty in hardware.
+        check_report(6);
+        if (starts != 0) $fatal(1,"unauthorized slot");
+        apb(1,12,1);
+        apb(1,0,'h12);
+        check_report((296<<16)|10);
+        for (int i=0;i<296;i++) begin
+            words[i]=kat_mode ? expected[i] : dut.u_bus.u_kem.engine.pk[i];
+            apb(0,20,words[i]);
+        end
+        apb(1,12,1);
+        apb(1,0,'h12); // Write-once slot.
+        check_report(6);
+        apb(1,12,1);
+        for (int i=0;i<296;i++) apb(1,16,words[i]);
+        apb(1,0,5); // Manufacturing denies encapsulation.
+        check_report(6);
+        if (starts != 1) $fatal(1,"policy denial started engine");
+        apb(1,12,1);
+        transition=1;
+        @(negedge clk); transition=0;
+        wait(dut.u_bus.lc_done);
+        arm();
+        if (kat_mode) begin
+            // The reference stream includes three decapsulations before
+            // encapsulation. All three must give the same public report.
+            for (int run=0;run<3;run++) begin
+                for (int i=0;i<272;i++) begin
+                    logic [31:0] ct;
+                    ct=expected[296+i];
+                    if (run==1 && i==0) ct[0]=!ct[0];
+                    if (run==2 && i==271) ct[24]=!ct[24];
+                    apb(1,16,ct);
+                end
+                apb(1,0,'h11);
+                check_report(2);
+                check_session(568+run*8);
+                apb(1,12,1);
+            end
+        end
+        for (int i=0;i<296;i++) apb(1,16,words[i]);
+        apb(1,0,5);
+        check_report((272<<16)|10);
+        if (kat_mode) check_session(864);
+        first=secret;
+        if (!dut.u_bus.session_valid || first == 0 || $isunknown(first))
+            $fatal(1,"missing private session");
+        for (int i=0;i<272;i++) begin
+            words[i]=kat_mode ? expected[592+i] : dut.u_bus.u_kem.engine.ct[i];
+            apb(0,20,words[i]);
+        end
+        apb(1,12,1);
+        for (int i=0;i<272;i++) apb(1,16,words[i]);
+        apb(1,0,'h11);
+        check_report(2);
+        if (starts != (kat_mode ? 6 : 3) || !dut.u_bus.session_valid || secret !== first)
+            $fatal(1,"private session mismatch");
+        apb(1,12,1);
+        for (int i=0;i<272;i++) apb(1,16,words[i]);
+        apb(1,0,'h11);
+        wait(dut.u_bus.u_kem.start);
+        @(negedge clk);
+        if (kat_mode) begin
+            // Hold the final decapsulation at its first entropy handshake.
+            stall_test=1;
+            force dut.u_bus.kem_valid=0;
+            wait(timeout_fault);
+            @(negedge clk);
+            if (pending_cycles != (1<<21) || dut.rst_n || irq || dut.u_bus.session_valid)
+                $fatal(1,"watchdog deadline or isolation");
+            release dut.u_bus.kem_valid;
+            apb(0,4,0,1);
+            // The scrub and measured boot must run without a supervisor.
+            wait(dut.confirmed && dut.u_bus.kem_idle);
+            @(negedge clk);
+            if (!timeout_fault || dut.u_bus.slot_valid || dut.u_bus.session_valid)
+                $fatal(1,"watchdog recovery");
+            apb(1,0,'h12,1);
+            apb(0,20,0,1);
+        end
+        abort_req=1; #1;
+        if (irq || dut.u_bus.session_valid || rd != 0 || dut.rst_n)
+            $fatal(1,"revocation");
+        @(negedge clk); abort_req=0;
+        if (timeout_fault) $fatal(1,"watchdog grant reset");
+        stall_test=0;
+        arm();
+        if (dut.u_bus.slot_valid || dut.u_bus.session_valid || irq || dut.policy_state != 1)
+            $fatal(1,"state after abort");
+        if (kat_mode) $display("PASS: APB ML-KEM known answers, implicit rejection and watchdog recovery");
+        $display("PASS: Crypto APB, Ibex, slot and lifecycle denials, ML-KEM round trip and abort");
+        $finish;
+    end
+    initial #400_000_000 $fatal(1,"TIMEOUT pc=%h confirmed=%b",dut.instr_addr,dut.confirmed);
+endmodule
+`default_nettype wire
