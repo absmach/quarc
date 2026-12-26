@@ -14,7 +14,7 @@ smtbmc yices
 [script]
 read_verilog -formal -sv quarc_rot_anchors.sv
 prep -top quarc_rot_anchors
-select -assert-any quarc_rot_anchors/t:$check
+select -assert-any quarc_rot_anchor_reader/t:$check
 
 [files]
 rtl/rot/quarc_rot_anchors.sv

@@ -13,6 +13,12 @@ The [technical decisions](docs/ip-decisions.md) distinguish the target
 architecture from delivered components and open integration questions.
 The [RoT design record](docs/rot-design-record.md) explains the integration boundary.
 
+## Embedded RoT source package
+
+Run `make -j1 test-rot-package` to build the draft source archive in
+`build/dist/` and test a fresh extraction. The [packaging guide](docs/rot-package.md)
+describes the included profiles, verification commands and release limits.
+
 ## Standalone secure element today
 
 Hardware [checks the fixed ROM and version](docs/boot.md)

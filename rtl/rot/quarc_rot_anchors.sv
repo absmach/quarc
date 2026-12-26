@@ -13,10 +13,34 @@ module quarc_rot_anchors (
     output wire trust_valid_o, fault_o,
     output wire key_allowed_o, recovery_key_allowed_o
 );
+    wire unused_pinned;
+    wire [255:0] unused_primary, unused_backup;
+    quarc_rot_anchor_reader reader (
+        .pin_sealed_i(1'b0), .pinned(unused_pinned),
+        .primary(unused_primary), .backup(unused_backup), .*
+    );
+endmodule
+
+// Internal reader shared by the standalone wrapper and storage arbiter.
+// Maintenance can observe a sealed pair before runtime starts. Capture it
+// in the same cold-reset registers used for runtime identity comparisons.
+/* verilator lint_off DECLFILENAME */
+module quarc_rot_anchor_reader (
+    input wire pin_sealed_i,
+    output logic pinned,
+    output logic [255:0] primary, backup,
+    input wire clk_i, cold_ni, rst_ni, abort_i,
+    output wire sense_req_o,
+    input wire sense_valid_i, sense_error_i, sealed_i,
+    input wire [255:0] primary_i, backup_i,
+    input wire [1:0] revoked_i,
+    input wire [255:0] signer_i, recovery_signer_i,
+    output wire trust_valid_o, fault_o,
+    output wire key_allowed_o, recovery_key_allowed_o
+);
+/* verilator lint_on DECLFILENAME */
     typedef enum logic [1:0] {Drain, Sense, Active, Fault} state_t;
     state_t state;
-    logic pinned;
-    logic [255:0] primary, backup;
     logic [1:0] retired;
     wire live = cold_ni && rst_ni && !abort_i;
     wire valid_pair = sealed_i && primary_i != 0 && backup_i != 0 &&
@@ -45,11 +69,15 @@ module quarc_rot_anchors (
             primary <= 0;
             backup <= 0;
             retired <= 0;
-        end else if (sense_req_o && sense_valid_i && !sense_error_i && consistent) begin
-            pinned <= 1;
-            primary <= primary_i;
-            backup <= backup_i;
-            retired <= retired | revoked_i;
+        end else begin
+            if (!pinned && sense_valid_i && !sense_error_i && sealed_i &&
+                (pin_sealed_i || (sense_req_o && consistent))) begin
+                pinned <= 1;
+                primary <= primary_i;
+                backup <= backup_i;
+            end
+            if (sense_req_o && sense_valid_i && !sense_error_i && consistent)
+                retired <= retired | revoked_i;
         end
 
         if (!live) state <= Drain;

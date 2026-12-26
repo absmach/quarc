@@ -278,6 +278,10 @@ provisioning and board validation. Share the storage and release-policy work.
 
 ## Release and support policy
 
+The [RoT evaluation archive](rot-package.md) packages the core and optional
+storage controller with separate compile lists. Its draft identifier is
+independent of release tags and the firmware rollback floor.
+
 Use independent profile versions. Proposed first RoT tag is `rot-v0.1.0`.
 It has not been issued. A versioned module name identifies a port family.
 The draft can still change before stabilization. After stabilization use a

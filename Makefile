@@ -66,9 +66,6 @@ FW_HEX     := fw/boot.hex
 
 all: bitstream
 
-build:
-	mkdir -p build
-
 $(IBEX_V): $(IBEX_SV) $(IBEX_TECH)
 	mkdir -p build
 	# -D SYNTHESIS drops sim-only Ibex code (DPI exports, fcov macros) that
@@ -263,9 +260,6 @@ formal: formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anc
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
 
-formal-%:
-	sby -f formal/$*.sby
-
 kat: $(KAT_VEC)
 	python3 scripts/run_kat.py
 
@@ -340,30 +334,14 @@ clean:
 	rm -rf build/
 	$(MAKE) -C fw clean
 
-# Standalone Quarc RoT profile. No Ibex checkout or firmware build required.
-.PHONY: test-rot lint-rot
-ROT_LIST := rtl/rot/quarc_rot_v1.f
-build/rot.vvp: $(ROT_LIST) $(shell cat $(ROT_LIST)) tb/tb_quarc_rot.sv | build
-	iverilog -g2012 -s tb_quarc_rot -o $@ -f $(ROT_LIST) tb/tb_quarc_rot.sv
+include ip/rot/Makefile
 
-test-rot: build/rot.vvp
-	vvp build/rot.vvp +trace=build/rot-handoff.csv
-	diff -u tb/vectors/rot-handoff.csv build/rot-handoff.csv
+.PHONY: package-rot test-rot-package
+package-rot:
+	python3 scripts/package_rot.py
 
-lint-rot:
-	verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL --top-module quarc_rot_v1 -f rtl/rot/quarc_rot_v1.f
-
-# Run the public policy tests from an empty tree with only declared inputs.
-.PHONY: test-rot-isolated
-test-rot-isolated:
-	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-		mkdir -p "$$tmp/rtl/rot" "$$tmp/tb/vectors"; \
-		cp Makefile "$$tmp/"; \
-		cp rtl/policy_store.sv rtl/lifecycle.sv rtl/rollback.sv "$$tmp/rtl/"; \
-		cp $(ROT_LIST) rtl/rot/quarc_rot_v1.sv "$$tmp/rtl/rot/"; \
-		cp tb/tb_quarc_rot.sv "$$tmp/tb/"; \
-		cp tb/vectors/rot-handoff.csv "$$tmp/tb/vectors/"; \
-		$(MAKE) -C "$$tmp" test-rot lint-rot
+test-rot-package:
+	python3 scripts/package_rot.py --test
 
 # Optional RV32IMC evaluation.
 ROT_PYTHON ?= $(if $(wildcard build/rot-env/bin/python),build/rot-env/bin/python,python3)
@@ -390,59 +368,3 @@ test-rot-rom-ibex: rot-rom $(IBEX_V)
 		--top-module tb_rot_rom -Mdir build/vl/rot-rom $(ROM_RTL) \
 		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_rom.sv
 	build/vl/rot-rom/Vtb_rot_rom
-
-.PHONY: test-rot-anchors
-test-rot-anchors: | build
-	verilator --lint-only -Wall rtl/rot/quarc_rot_anchors.sv
-	iverilog -g2012 -s tb_rot_anchors -o build/rot-anchors.vvp -f $(ROT_LIST) \
-		rtl/rot/quarc_rot_anchors.sv tb/tb_rot_anchors.sv
-	vvp build/rot-anchors.vvp
-
-.PHONY: test-rot-provision
-test-rot-provision: | build
-	verilator --lint-only -Wall rtl/rot/quarc_rot_provision.sv
-	iverilog -g2012 -s tb_rot_provision -o build/rot-provision.vvp \
-		rtl/rot/quarc_rot_provision.sv rtl/rot/quarc_rot_anchors.sv tb/tb_rot_provision.sv
-	vvp build/rot-provision.vvp
-
-.PHONY: test-rot-retire
-test-rot-retire: | build
-	verilator --lint-only -Wall rtl/rot/quarc_rot_retire.sv
-	iverilog -g2012 -s tb_rot_retire -o build/rot-retire.vvp \
-		rtl/rot/quarc_rot_retire.sv rtl/rot/quarc_rot_anchors.sv tb/tb_rot_retire.sv
-	vvp build/rot-retire.vvp
-
-.PHONY: test-rot-storage
-test-rot-storage: | build
-	verilator --lint-only -Wall --top-module quarc_rot_storage -f rtl/rot/quarc_rot_storage.f
-	iverilog -g2012 -s tb_rot_storage -o build/rot-storage.vvp -f $(ROT_LIST) \
-		-f rtl/rot/quarc_rot_storage.f tb/tb_rot_storage.sv
-	vvp build/rot-storage.vvp
-
-# Out-of-context ECP5 comparison. Run serially on one available CPU.
-ROT_ECP5 := build/rot-ecp5
-ROT_STORAGE_LIST := rtl/rot/quarc_rot_storage.f
-ROT_SEED ?= 1
-ROT_REPORTS = $(foreach p,core extended,$(ROT_ECP5)/$(p)-$(ROT_SEED).json)
-.PHONY: rot-ecp5 lint-rot-extended
-lint-rot-extended:
-	verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL \
-		--top-module rot_extended -f $(ROT_LIST) -f $(ROT_STORAGE_LIST) tb/synth/rot_extended.sv
-
-$(ROT_ECP5)/core.json: $(ROT_LIST) $(shell cat $(ROT_LIST))
-$(ROT_ECP5)/extended.json: $(ROT_STORAGE_LIST) $(ROT_LIST) $(shell cat $(ROT_STORAGE_LIST) $(ROT_LIST)) tb/synth/rot_extended.sv
-$(ROT_ECP5)/core.json: private ROT_TOP := quarc_rot_v1
-$(ROT_ECP5)/extended.json: private ROT_TOP := rot_extended
-$(ROT_ECP5)/core.json $(ROT_ECP5)/extended.json:
-	@mkdir -p $(@D)
-	yosys -ql $(@:.json=.log) -p "read_verilog -sv $(filter %.sv,$^); synth_ecp5 -abc9 -top $(ROT_TOP) -json $@.tmp"
-	mv $@.tmp $@
-
-$(ROT_REPORTS): $(ROT_ECP5)/%-$(ROT_SEED).json: $(ROT_ECP5)/%.json
-	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
-		--router router1 --freq 25 --seed $(ROT_SEED) --json $< --report $@.tmp \
-		>$(@:.json=.log) 2>&1 || { tail -30 $(@:.json=.log); exit 1; }
-	mv $@.tmp $@
-
-rot-ecp5: lint-rot-extended $(ROT_REPORTS)
-	python3 scripts/rot_ecp5.py $(ROT_REPORTS)

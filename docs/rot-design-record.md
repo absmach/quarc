@@ -45,6 +45,39 @@ repository references, maps, package layouts, traces and measurements in
 the consuming project's records. Publish a synthetic reproducer when a
 downstream observation motivates a shared fix.
 
+## 26 December 2026 — share the sealed identity snapshot
+
+The [first FPGA comparison](rot-ecp5.md) identified four copies of the
+signing identities. In the combined profile the arbiter and runtime reader
+both remembered the same sealed pair, but captured it at different times.
+That created a recovery problem. If the first runtime snapshot differed
+from the factory seal, the arbiter rejected it while the reader remembered
+the conflicting pair. Subsequent matching snapshots could still fail until
+cold reset. The [integration test](../tb/tb_rot_storage.sv) reproduced this
+behavior at revision `0516e7f` with a substituted backup identity.
+
+Use one cold-reset identity pair across sessions, captured on the first
+sealed, valid read. The reader still requires its own live sensing handshake
+before trust. Only the combined profile enables capture during maintenance.
+The standalone reader retains its original interface and behavior. Keep factory job values
+separate from the sensed identities so expected data cannot be replaced
+by its own readback. The storage proof checks capture,
+retention and equality with the live pair whenever trust is granted.
+
+## 26 December 2026 — reuse the sealed pair for retirement
+
+A retirement job changes a mask. Its identity check asks whether both
+sealed identifiers remain unchanged. The integrated controller already
+holds that evidence. Use the same frozen pair for both runtime and
+retirement checks, including during readback. This avoids multiplexing
+the provisioning registers between two owners. The standalone retirement
+controller still captures its own reference at job submission.
+
+This choice removes a redundant copy and makes the pinned pair a shared
+dependency. The logical proofs check retention, capture and live equality.
+They do not model physical faults in the registers or common-mode failures.
+Revisit redundancy when specifying fault detection for a physical device.
+
 ## Access and reset review
 
 The following obligations apply to the complete system. The wrapper

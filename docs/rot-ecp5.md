@@ -13,25 +13,30 @@ estimates. Each resource column uses the device capacity of 83,640.
 | Configuration | TRELLIS_COMB | TRELLIS_FF | Internal Fmax | Slack at 25 MHz |
 | --- | ---: | ---: | ---: | ---: |
 | Core | 2,316 (2.77%) | 518 (0.62%) | 72.42 MHz | 26.19 ns |
-| Extended | 10,846 (12.97%) | 2,699 (3.23%) | 43.44 MHz | 16.98 ns |
+| Extended at `0516e7f` | 10,846 (12.97%) | 2,699 (3.23%) | 43.44 MHz | 16.98 ns |
+| Extended with reader sharing only | 10,037 (12.00%) | 2,186 (2.61%) | 40.51 MHz | 15.31 ns |
+| Extended with reader and retirement sharing | 9,512 (11.37%) | 1,674 (2.00%) | 45.67 MHz | 18.10 ns |
 
-Neither configuration used block RAM or hardware multipliers. Packed
-combinational cell counts include carry logic and packing overhead.
-They differ from the pre-pack LUT4 counts of 2,288 and 10,810.
+No build used block RAM or hardware multipliers. Packed combinational
+cell counts include carry logic and packing overhead. The pre-pack LUT4
+counts were 2,288 for core, 10,810 for the original extended profile,
+10,001 with reader sharing and 9,476 after retirement reuse.
 
-**Storage cost.** The extended build added 8,530 combinational cells and
-2,181 flip-flops. The synthesized netlist contains four pairs of 256-bit
-identity registers, accounting for 2,048 of those added flip-flops. The
-shared controller and reader retain sensed identities. Provisioning and
-retirement independently capture job identities. A future area experiment
-could share storage between mutually exclusive jobs. Any change must
-preserve identity pinning across owner changes and independent comparison
-of expected data with actual readback.
+**Storage cost.** Sharing the [sealed identity snapshot](rot-design-record.md#26-december-2026--share-the-sealed-identity-snapshot)
+removed 513 flip-flops and 809 combinational cells. Reusing the pinned pair
+for [retirement checks](rot-design-record.md#26-december-2026--reuse-the-sealed-pair-for-retirement)
+removed another 512 flip-flops and 525 combinational cells. Together these
+changes saved 37.98% of the original extended flip-flops and 12.30% of its
+combinational cells. Two pairs of 256-bit identity registers remain. One
+holds sealed values across sessions. The other holds expected factory job
+values for independent readback. The extended build adds 7,196 combinational
+cells and 1,156 flip-flops to the core.
 
 **Timing.** The core critical path runs from the policy store bank selection
-register to its denial register. The extended path runs from a retirement
-identity register to the policy store version capture enable. The latter
-includes 6.47 ns of logic and 16.55 ns of routing. The estimate includes
+register to its denial register. In the final extended configuration
+the path runs from a pinned primary identity register to the policy image
+capture enable. It includes 5.66 ns of logic and 16.24 ns of routing.
+The estimate includes
 all paths reported by nextpnr without declaring mutually exclusive mode
 paths false. Repeat across placements before treating the margin as stable.
 

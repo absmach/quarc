@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y verilator iverilog
-      - run: make -j1 test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage
+      - run: make -j1 test-rot-package
       - run: make lint
 
   test-verilator:

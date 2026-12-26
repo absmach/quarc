@@ -14,7 +14,7 @@ smtbmc yices
 [script]
 read_verilog -formal -sv quarc_rot_retire.sv
 prep -top quarc_rot_retire
-select -assert-any quarc_rot_retire/t:$check
+select -assert-any quarc_rot_retire_engine/t:$check
 
 [files]
 rtl/rot/quarc_rot_retire.sv

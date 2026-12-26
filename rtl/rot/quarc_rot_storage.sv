@@ -42,8 +42,8 @@ module quarc_rot_storage (
     // Carry the sealed identity and expected retirement across owner changes.
     // Once a retirement may have reached the macro, a stale zero mask must
     // never permit a warm restart. The old mask is legal during the write.
-    logic pinned;
-    logic [255:0] primary, backup;
+    wire pinned;
+    wire [255:0] primary, backup;
     logic [1:0] required_mask;
     wire same_pair = sealed_i && primary == primary_i && backup == backup_i;
     wire runtime = enable && owner == Runtime && !start_i && !program_ack_i;
@@ -71,19 +71,9 @@ module quarc_rot_storage (
     assign fault_o = live && (state == Halt || sense_error_i || child_fault || inconsistent);
 
     always_ff @(posedge clk_i) begin
-        if (!cold_ni) begin
-            pinned <= 0;
-            primary <= 0;
-            backup <= 0;
-            required_mask <= 0;
-        end else if (valid && sealed_i) begin
-            if (!pinned) begin
-                pinned <= 1;
-                primary <= primary_i;
-                backup <= backup_i;
-            end
+        if (!cold_ni) required_mask <= 0;
+        else if (valid && sealed_i)
             required_mask <= required_mask | revoked_i | program_o[4:3];
-        end
     end
 
     always_ff @(posedge clk_i) begin
@@ -109,7 +99,8 @@ module quarc_rot_storage (
         endcase
     end
 
-    quarc_rot_anchors reader (
+    quarc_rot_anchor_reader reader (
+        .pin_sealed_i(1'b1), .pinned(pinned), .primary(primary), .backup(backup),
         .clk_i(clk_i), .cold_ni(cold_ni), .rst_ni(runtime), .abort_i(abort_i),
         .sense_req_o(reader_req), .sense_valid_i(valid), .sense_error_i(sense_error_i),
         .sealed_i(sealed_i), .primary_i(primary_i), .backup_i(backup_i), .revoked_i(revoked_i),
@@ -127,7 +118,8 @@ module quarc_rot_storage (
         .program_ack_i(program_ack_i && factory), .program_o(factory_op), .data_o(factory_data),
         .ready_o(factory_ready), .done_o(factory_done), .fault_o(factory_fault)
     );
-    quarc_rot_retire retire (
+    quarc_rot_retire_engine retire (
+        .primary(primary), .backup(backup),
         .clk_i(clk_i), .cold_ni(cold_ni), .rst_ni(retirement), .abort_i(abort_i),
         .grant_i(retire_grant_i), .isolated_i(isolated_i), .start_i(start_i),
         .retire_i(retire_i), .sense_valid_i(valid), .sense_error_i(sense_error_i),
@@ -149,6 +141,7 @@ module quarc_rot_storage (
         if (trust_valid_o || key_allowed_o || recovery_key_allowed_o) begin
             assert(live && request_i == Runtime && runtime && sense_req_o && sense_valid_i);
             assert(sealed_i && !fault_o && !ready_o && !done_o && program_o == 0);
+            assert(pinned && primary == primary_i && backup == backup_i);
             assert((revoked_i & required_mask) == required_mask);
         end
         if (ready_o || done_o || |program_o) begin
@@ -159,9 +152,17 @@ module quarc_rot_storage (
         end
         if (|program_o[2:0]) assert(factory && !sealed_i && !pinned);
         if (|program_o[4:3]) assert(retirement && sealed_i && revoked_i == 0);
+        if (|program_o[4:3] || (done_o && retirement)) begin
+            assert(pinned && same_pair);
+            assert(release_ok_i && recovery_ok_i && signer_i == recovery_signer_i);
+            assert((retire_i == 1 && signer_i == backup && signer_i != primary) ||
+                   (retire_i == 2 && signer_i == primary && signer_i != backup));
+        end
         if (data_o != 0) assert(|program_o[1:0]);
         if (past_valid) begin
             if ($past(cold_ni)) begin
+                if ($past(valid && sealed_i && !pinned))
+                    assert(pinned && {primary,backup} == $past({primary_i,backup_i}));
                 if ($past(pinned)) assert(pinned && {primary,backup} == $past({primary,backup}));
                 assert((required_mask & $past(required_mask)) == $past(required_mask));
                 assert((required_mask & $past(program_o[4:3])) == $past(program_o[4:3]));

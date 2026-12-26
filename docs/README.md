@@ -7,6 +7,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [rot-package.md](rot-package.md) | Build and verify the standalone RoT evaluation archive |
 | [rot-ecp5.md](rot-ecp5.md) | Matched 25 MHz resource and timing estimates for embedded RoT configurations |
 | [rot-storage.md](rot-storage.md) | Shared signing-anchor adapter, exclusive ownership and recovery |
 | [rot-retire.md](rot-retire.md) | Signing-key retirement, recovery eligibility and interruption handling |

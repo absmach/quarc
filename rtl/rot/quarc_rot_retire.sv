@@ -20,10 +20,42 @@ module quarc_rot_retire (
     output wire [1:0] program_o,
     output wire ready_o, done_o, fault_o
 );
+    // A standalone sequencer has no storage arbiter to pin the identities.
+    logic [255:0] primary, backup;
+    always_ff @(posedge clk_i) begin
+        if (start_i && ready_o) begin
+            primary <= primary_i;
+            backup <= backup_i;
+        end
+    end
+    quarc_rot_retire_engine engine (.*);
+endmodule
+
+// The integrated configuration supplies the same frozen comparison values
+// from the shared reader. Never feed live sense inputs back as the reference.
+/* verilator lint_off DECLFILENAME */
+module quarc_rot_retire_engine (
+    input wire [255:0] primary, backup,
+    input wire clk_i, cold_ni, rst_ni, abort_i,
+    input wire grant_i, isolated_i, start_i,
+    input wire [1:0] retire_i,
+    input wire sense_valid_i, sense_error_i, sealed_i,
+    input wire [255:0] primary_i, backup_i,
+    input wire [1:0] revoked_i,
+    input wire policy_valid_i,
+    input wire [1:0] lifecycle_i,
+    input wire [31:0] floor_i,
+    input wire release_ok_i, recovery_ok_i,
+    input wire [255:0] release_signer_i, recovery_signer_i,
+    input wire [31:0] release_version_i, recovery_version_i,
+    input wire program_ack_i,
+    output wire [1:0] program_o,
+    output wire ready_o, done_o, fault_o
+);
+/* verilator lint_on DECLFILENAME */
     typedef enum logic [2:0] {Drain, Idle, Program, Check, Done, Fault} state_t;
     state_t state;
     logic [1:0] target;
-    logic [255:0] primary, backup;
     logic [31:0] minimum, release_version, recovery_version;
     // Once a pulse could have reached the adapter, require cold recovery
     // before considering any further programming, even after a lost reply.
@@ -58,8 +90,6 @@ module quarc_rot_retire (
             Idle: if (start_i) begin
                 if (ready_o && eligible) begin
                     target <= retire_i;
-                    primary <= primary_i;
-                    backup <= backup_i;
                     minimum <= floor_i;
                     release_version <= release_version_i;
                     recovery_version <= recovery_version_i;

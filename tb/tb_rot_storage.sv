@@ -96,11 +96,22 @@ module tb_rot_storage;
         session(2); submit(); write_field(2); write_field(4);
         if (!sealed || !done) $fatal(1,"provisioning");
         // Trusted lifecycle transition is external to this fixture.
-        lc=2; isolated=0; session(1); execute(1);
+        lc=2; isolated=0;
+        // The seal must pin both identities before the first runtime read.
+        // Substitute only the unused key while presenting the correct signer.
+        backup=13; session(1); denied();
+        backup=11; session(1); execute(1);
         request=4; denied();
         isolated=1; signer=11; session(4); submit();
         isolated=0; denied();
-        isolated=1; session(4); submit(); write_field(8);
+        // Change the key being retired while the surviving signer still
+        // matches. Suppress the pulse even on the acknowledgement edge.
+        isolated=1; session(4); submit();
+        primary=9; ack=1; #1;
+        if (op !== 0 || !fault) $fatal(1,"changed identity reached adapter");
+        denied(); ack=0; primary=7;
+        if (retired !== 0) $fatal(1,"unexpected retirement");
+        session(4); submit(); write_field(8);
         if (!done || retired !== 1) $fatal(1,"retirement");
         isolated=0; signer=7; session(1); execute(0);
         signer=11; session(1); execute(1);
@@ -117,6 +128,15 @@ module tb_rot_storage;
         if (op !== 8) $fatal(1,"pending retirement");
         session(1); denied();
         retired=1; session(1); execute(1);
+        // A fresh epoch can accept a retirement job on the first valid
+        // snapshot. An identity change during readback cannot produce done.
+        cold_n=0; tick(); cold_n=1; retired=0; request=4; sensed=0;
+        repeat(3) tick();
+        if (!req) $fatal(1,"first sense request");
+        sensed=1; #1; submit();
+        if (op !== 8) $fatal(1,"first snapshot capture");
+        ack=1; tick(); ack=0; primary=9; denied();
+        primary=7; session(1); execute(1);
         $display("PASS: shared anchor adapter, owner isolation, signer handoff and execution gating");
         $finish;
     end

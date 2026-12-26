@@ -43,6 +43,16 @@ or retire the last usable signer.
    the result and reauthorizing boot. Never use completion as execution
    approval. A fault latches until reset or abort.
 
+## Identity checks
+
+The standalone controller captures both identifiers on submission. In the
+[combined configuration](rot-storage.md) the engine uses the sealed pair
+already pinned by the reader. A job submitted on the first valid sense
+edge captures the pair before the first possible programming request.
+Both configurations compare live readback against frozen identities during
+the write, after acknowledgement and at completion. Even a change to the
+key being retired must suppress the operation.
+
 ## Interruptions and limits
 
 A supervisor must bound each attempt. Loss of authorization withdraws the

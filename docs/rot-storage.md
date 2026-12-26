@@ -53,8 +53,18 @@ The policy wrapper controls execution. Runtime alone cannot program storage.
 
 ## Cross-session safeguards
 
-The first sealed snapshot pins both identities until cold reset. The
-controller remembers observed retirement bits and any retirement request
+The reader, controller and retirement engine share one pair of 256-bit
+identity registers.
+The first sealed snapshot pins both identities until cold reset, even when
+the factory or retirement client owns the session. A later mismatched
+snapshot faults the session without replacing either identity. After abort,
+a fresh matching snapshot must still pass the retirement and validity checks.
+Provisioning separately stores the authenticated job values against which
+it checks new writes. Retirement compares the live pair with the sealed
+snapshot through completion. It captures the target and versions separately.
+Its standalone wrapper retains a private job snapshot for the same check.
+
+The controller remembers observed retirement bits and any retirement request
 sampled at the adapter. During the held write the old mask remains valid.
 After interruption, even a runtime reader that never saw the write must
 reject a snapshot missing the requested retirement. This deliberately
@@ -69,11 +79,15 @@ Run `make test-rot-storage` for lint and an [integration test](../tb/tb_rot_stor
 using the real policy wrapper with synthetic verifier and storage inputs.
 It exercises manufacturing, runtime trial, retirement, denied and accepted
 signers, competing owners, stale and substituted snapshots, lost replies
-and interrupted programming. Lifecycle changes are fixture inputs.
+and interrupted programming. Tests change a signer on the acknowledgement
+edge and during readback, and submit retirement on the first valid snapshot.
+Lifecycle changes are fixture inputs.
 
 Run `make formal-rot_storage` for the [controller proof](../formal/rot_storage.sby).
 With a cold first edge, later inputs are unconstrained. Assertions check
 exclusive ownership, programming and runtime isolation, grant prerequisites,
-retained identities and retirement masks, and fault persistence. Covers
+retained identities and retirement masks, and fault persistence. Retirement
+requests and completion require both live identities to match the pinned
+pair and both signer decisions to match the survivor. Covers
 reach all three clients and an owner conflict. Physical programming,
 clock crossings and external trust evidence require platform validation.

@@ -1,0 +1,51 @@
+# Quarc RoT source package
+
+This is an evaluation draft of the embedded SystemVerilog root of trust.
+The version, base revision, local change status and compile lists are in
+`manifest.json`. Check the external archive digest against a trusted copy
+before extracting. Checksums alone cannot authenticate a publisher.
+
+## Quick start
+
+From the extracted directory, use GNU Make 4.2 or newer, Icarus Verilog,
+Verilator, diff and GNU coreutils on Linux.
+
+```sh
+sha256sum -c SHA256SUMS
+make -j1 check-rot
+```
+
+The default checks run a four-source policy simulation in isolation, compare
+its 25-cycle trace, exercise the three signing-anchor clients and their
+shared controller, and lint the extended wiring. No Git checkout, firmware,
+CPU submodule or network access is required.
+
+| Configuration | Compile from the package root | Integration example |
+| --- | --- | --- |
+| Policy only | `-f rtl/rot/quarc_rot_v1.f` with top `quarc_rot_v1` | `tb/tb_quarc_rot.sv` |
+| Policy plus signing anchors | Add `-f rtl/rot/quarc_rot_storage.f` and instantiate `quarc_rot_storage` alongside the policy top | `tb/tb_rot_storage.sv` |
+
+Read `docs/rot.md` before connecting private controls. The storage controller
+binds the signing identities. The separate two-bank interface stores lifecycle
+and firmware version. Keep both paths isolated from untrusted masters.
+Only Locked devices can enter application execution. Debug is disabled.
+The minimum version parameter defaults to 1. The clock and reset contract,
+fault codes and recovery rules are in the integration guide.
+
+## Additional evidence
+
+Run `make -j1 prove-rot` for component safety proofs and coverage with
+SymbiYosys, Yosys and Yices. Run `make -j1 rot-ecp5` for optional synthesis
+and routing with Yosys, nextpnr-ecp5 and Python 3. See `docs/rot-ecp5.md`
+for tool revisions and the limits of out-of-context timing.
+
+The guides also discuss the larger Quarc repository. References to excluded
+sources and full-system checks are context only. This package excludes
+the optional ROM example, CPU, accelerators, board and physical storage.
+The integrator supplies authenticated verifier results, memory and fetch
+isolation, watchdogs, protected storage, provisioning authority and physical
+validation. The tests use synthetic inputs. No production qualification
+or stable interface guarantee is implied.
+
+RTL is under CERN-OHL-P-2.0 in `LICENSE-HARDWARE`. Tests, tooling and
+documentation are under Apache-2.0 in `LICENSE`. Preserve source notices.
