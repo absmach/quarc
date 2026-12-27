@@ -7,6 +7,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |
 | [crypto-package.md](crypto-package.md) | Build and verify the Crypto reference SoC evaluation archive |
 | [guides/ulx3s-crypto.md](guides/ulx3s-crypto.md) | ULX3S Crypto APB loopback, simulation and LED results |
 | [crypto-mailbox.md](crypto-mailbox.md) | Draft APB4 host interface, private service handshake and verification |

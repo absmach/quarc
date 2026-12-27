@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 458 112" width="458" height="112" role="img" aria-labelledby="title">
+  <title id="title">Quarc</title>
+  <style>
+    .ink { fill: #10233d }
+    @media (prefers-color-scheme: dark) { .ink { fill: #edf6ff } }
+  </style>
+  <defs>
+    <linearGradient id="trace" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#00d6b3"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#trace)" transform="translate(4 4)">
+    <path d="M67 92H24L0 68V24L24 0H68L92 24V67L74 49V32L60 18H32L18 32V60L32 74H49Z"/>
+    <path fill-rule="evenodd" d="M39 28H53L64 39V54L102 92H76L48 64H39L28 53V39ZM39 46A7 7 0 1 0 53 46A7 7 0 1 0 39 46"/>
+  </g>
+  <g transform="translate(16 0)" class="ink" fill-rule="evenodd">
+    <path d="M157 79Q151 82 143 82C124 82 112 69 112 51S124 20 143 20S174 33 174 51Q174 64 167 72L179 84H162ZM147 68L138 58H154L157 61Q160 57 160 51C160 40 153 33 143 33S126 40 126 51S133 69 143 69Z"/>
+    <path d="M186 21H200V56Q200 69 212 69T224 56V21H238V56Q238 82 212 82T186 56Z"/>
+    <path d="M245 81L270 21H286L311 81H296L291 68H265L260 81ZM270 56H286L278 36Z"/>
+    <path d="M321 81V21H349C364 21 372 29 372 41Q372 54 360 60L375 81H358L345 62H335V81ZM335 50H348Q358 50 358 41Q358 33 348 33H335Z"/>
+    <path d="M438 32L428 41Q422 33 413 33C403 33 396 40 396 51S403 69 413 69Q422 69 428 61L438 70Q429 82 413 82C395 82 382 69 382 51S395 20 413 20Q429 20 438 32Z"/>
+  </g>
+</svg>

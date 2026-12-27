@@ -1,122 +1,103 @@
-# Quarc
+<div align="center">
 
-Quarc is the open-source security IP family of Abstract Machines. Its
-[product strategy](docs/ip-family.md) defines three cumulative configurations.
+<h1><img src="docs/assets/quarc.svg" width="344" alt="Quarc"></h1>
 
-| Profile | Scope | First use |
+**Open hardware for secure boot and post-quantum key exchange**
+
+A family of SystemVerilog security cores by [Abstract Machines](https://absmach.eu/)
+
+[![CI](https://github.com/absmach/quarc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/absmach/quarc/actions/workflows/ci.yml)
+[![RTL license](https://img.shields.io/badge/RTL-CERN--OHL--P--2.0-087f85)](LICENSE-HARDWARE)
+[![Software license](https://img.shields.io/badge/Software-Apache--2.0-2563eb)](LICENSE)
+
+[Quick start](#quick-start) · [IP family](#ip-family) · [Physical design](#physical-design) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
+
+</div>
+
+Quarc gives chip designers hardware control over **which firmware can run** and **how private keys can be used**. Integrate the root of trust with an existing processor, add a cryptographic subsystem, or explore the standalone secure element built around Ibex.
+
+## Physical design
+
+Two Quarc root-of-trust configurations meet **25 MHz across five SKY130 HD cell timing corners**. The managed version adds factory initialization and runtime access to protected storage through a shared 32-bit port.
+
+| [RoT policy core](docs/rot-corners.md) | [Managed RoT](docs/rot-managed-asic.md) |
+| :---: | :---: |
+| [![OpenROAD routing for the Quarc policy core](docs/assets/quarc_rot_v1.png)](docs/assets/quarc_rot_v1.png) | [![OpenROAD routing for the managed Quarc root of trust](docs/assets/quarc_rot_managed.png)](docs/assets/quarc_rot_managed.png) |
+| 331.645 × 331.645 µm | 413.055 × 413.055 µm |
+
+KLayout rendered these views from the final OpenROAD GDSII files. Each block fills its frame at a different scale. Select either image to inspect the wiring at full resolution.
+
+| Post-route result | Policy core | Managed RoT |
+| --- | ---: | ---: |
+| Block footprint | 0.110 mm² | 0.171 mm² |
+| Mapped flip-flops | 520 | 882 |
+| Worst setup slack at 25 MHz | +11.238 ns | +10.881 ns |
+| Worst hold slack at 25 MHz | +0.101 ns | +0.064 ns |
+| Routing / antenna violations | 0 / 0 | 0 / 0 |
+| KLayout design-rule violations | 0 | 0 |
+| Layout vs. schematic | Match | Match |
+| Logic equivalence | Pass | Pass |
+
+These are **pre-silicon block results**. The table uses OpenROAD finish margins. Each layout also passed independent timing checks with five cell libraries and one extracted wiring model. The layouts exclude the memory macro, signature verifier and processor. Full-chip integration and foundry signoff remain open.
+
+<details>
+<summary><strong>Reproduce the layouts, checks and images</strong></summary>
+
+Follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The builds use one CPU each and can take several hours.
+
+```sh
+make -j1 check-asic-rot-mc
+make -j1 check-asic-rot-managed
+scripts/asic_rot.sh render
+```
+
+The [renderer](scripts/render_rot.py) reads both final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
+
+</details>
+
+## IP family
+
+| Configuration | What it provides | Start here |
 | --- | --- | --- |
-| [Quarc RoT](docs/rot.md) | Boot authorization, lifecycle, rollback and protection interfaces | [Standalone policy fixture](docs/rot-handoff.md) |
-| [Quarc Crypto](docs/ip-family.md#quarc-crypto--cryptographic-subsystem) | RoT plus cryptographic acceleration, private key slots and entropy | [ML-KEM component program](docs/ip-block-plan.md) |
-| [Quarc SE](docs/roadmap.md) | Crypto plus isolated compute, memory, identity and secure host services | Standalone secure element FPGA prototype |
+| **Quarc RoT** | CPU-independent boot authorization, lifecycle control and rollback protection. The host supplies trusted verification and protected storage. | [Integration contract](docs/rot.md) · [Evaluation package](docs/rot-package.md) |
+| **Quarc Crypto** | An APB mailbox for ML-KEM-768 operations. Hardware enforces key usage and keeps private keys in volatile slots. | [Mailbox](docs/crypto-mailbox.md) · [Evaluation package](docs/crypto-package.md) |
+| **Quarc SE** | A standalone FPGA prototype with a dedicated Ibex processor, fixed-ROM boot checks and 16 locked memory protection regions. | [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) |
 
-The [technical decisions](docs/ip-decisions.md) distinguish the target
-architecture from delivered components and open integration questions.
-The [RoT design record](docs/rot-design-record.md) explains the integration boundary.
-The [SKY130 HD implementation](docs/rot-asic.md) of the policy core meets
-25 MHz across [five cell timing corners](docs/rot-corners.md).
+In the [private ML-KEM engine](docs/key-slots.md), firmware exchanges public keys, ciphertexts and status. Session shares stay in hardware. The separate C reference uses CPU memory.
 
-## Embedded RoT source package
-
-Run `make -j1 test-rot-package` to build the draft source archive in
-`build/dist/` and test a fresh extraction. The [packaging guide](docs/rot-package.md)
-describes the included profiles, verification commands and release limits.
-
-## Standalone secure element today
-
-Hardware [checks the fixed ROM and version](docs/boot.md)
-before releasing Ibex, which locks memory protection.
-The [private ML-KEM-768 engine](docs/key-slots.md) generates
-keys in volatile slots and performs encapsulation and decapsulation in
-SystemVerilog. Ibex exchanges public keys, ciphertexts and status. Session
-shares stay in hardware. The [lifecycle controller](docs/key-slots.md#lifecycle)
-restricts the board to Manufacturing until a trusted provisioner is available.
-The simulation supplies private provisioning signals to exercise the other states. The separate C reference still uses CPU memory.
-Signed updates, persistent anti-rollback and the secure channel remain design goals. See the
-[security comparison](docs/security-comparison.md) and
-[IP block plan](docs/ip-block-plan.md).
-
-## Standalone SE target features
-
-- ML-KEM-768 and ML-DSA-65 per FIPS 203/204
-- Key usage enforced in RTL, not firmware convention
-- Secure boot with anti-rollback
-- Noise IK host channel (ML-KEM + X25519 hybrid, AES-256-GCM)
-- TRNG with SP 800-90B health tests, SHAKE-256 DRBG
-
-## Standalone SE status
-
-See the [secure element roadmap](docs/roadmap.md) for current priorities.
-
-| Phase | Deliverable                               | Status                                    |
-| :---: | ----------------------------------------- | ----------------------------------------- |
-|  0–1  | Foundation, Keccak/SHA-3                  | verified                                  |
-|   2   | Entropy (TRNG, DRBG)                      | ring source needs entropy measurements   |
-|   3   | NTT engine                                | sim-verified; basemul timing closure open |
-|   4   | ML-KEM-768                                | private engine and C reference tested     |
-|  5–8  | ML-DSA, security policy, SPI, integration | PMP and slot policy implemented           |
-
-SHA-3 and the NTT butterflies are verified on silicon (BeagleV-Fire); the full
-ML-KEM-768 KAT on the board is blocked by basemul timing closure. Details in the
-[status dashboard](docs/README.md).
+The standalone board remains in Manufacturing until trusted provisioning is available. Persistent rollback protection, signed field updates, ML-DSA-65 and a secure host channel are [development goals](docs/ip-family.md). See the [security comparison](docs/security-comparison.md) for the limits of the current prototypes.
 
 ## Quick start
 
-```bash
-git clone <repo-url> quarc && cd quarc
-git submodule update --init --recursive
+Run the managed RoT simulation with Git, GNU Make, Verilator and Icarus Verilog. No FPGA or RISC-V toolchain is required.
 
-# host self-test, no hardware needed
-make -C tools/host_test run    # expect: HOST KAT: PASS
-
-# unit tests and lint: verilator, python3, C++ compiler
-make -j4 test
-make lint
-
-# same tests on Icarus; needs iverilog and sv2v
-scripts/get_sv2v.sh ~/.local/bin
-make -j4 test SIM=icarus
-
-# firmware on the simulated SoC; needs sv2v and a RISC-V GCC
-make test-kem-private
-make test-policy-soc CROSS=riscv64-unknown-elf-
-make test-boot-fail-soc CROSS=riscv64-unknown-elf-
-make test-mlkem-soc CROSS=riscv64-unknown-elf-
-make test-crypto-soc CROSS=riscv64-unknown-elf-
-make test-soc CROSS=riscv64-unknown-elf-
-
-# formal proofs (sby, yices, sv2v, pinned Ibex), SoC simulation and synthesis
-make formal
-make sim      # full SoC simulation
-make synth    # synthesis + LUT report
-make bitstream CROSS=riscv64-unknown-elf-  # ULX3S ECP5-85K, no programming
-make test-ulx3s-crypto CROSS=riscv64-unknown-elf-  # board loopback in simulation
+```sh
+git clone --recurse-submodules https://github.com/absmach/quarc.git
+cd quarc
+make -j1 test-rot-managed
 ```
 
-The ULX3S build uses the default boot ROM and the 25 MHz board oscillator.
-It requires nextpnr-ecp5 and ecppack in addition to the synthesis tools.
-Check the final routed frequency in `build/pnr.json` or `build/pnr.log`.
-The earlier placement estimate can differ substantially. A successful build
-produces `build/quarc.bit` and `build/quarc.svf`.
+The test interrupts factory initialization, resumes it, restores policy after cold reset and checks that an older firmware version is rejected. Look for this line in the output.
 
-To bring up real hardware, follow [Guide 1](docs/guides/beaglev-fire-bringup.md).
+```text
+PASS: managed RoT factory isolation, interrupted init, cold restore and rollback
+```
 
-## Documentation
+With a C compiler, run the ML-KEM reference known-answer test on the host.
 
-All documentation is under [`docs/`](docs/README.md):
+```sh
+make -C tools/host_test run
+```
 
-- [Quarc RoT integration contract](docs/rot.md)
-- [Product requirements](docs/prd.md)
-- [Implementation plan](docs/implementation-plan.md)
-- [Architecture reference](docs/architecture.md)
-- [Guide 1: board bring-up](docs/guides/beaglev-fire-bringup.md)
-- [Guide 2: gateware build, flash, verify](docs/guides/gateware-build-flash.md)
+For the packaged IP, follow the [RoT](docs/rot-package.md) or [Crypto](docs/crypto-package.md) prerequisites, then run `make -j1 test-rot-package` or `make -j1 test-crypto-package`. Each target tests a fresh extraction of its draft archive.
+
+## Explore Quarc
+
+- [Architecture](docs/architecture.md) · [IP strategy](docs/ip-family.md) · [Technical decisions](docs/ip-decisions.md)
+- [Simulation, formal checks and FPGA builds](docs/guides/development.md) · [ULX3S Crypto loopback](docs/guides/ulx3s-crypto.md)
+- [BeagleV-Fire bring-up](docs/guides/beaglev-fire-bringup.md) · [Gateware build and verification](docs/guides/gateware-build-flash.md)
+- [Documentation index](docs/README.md) · [Implementation plan](docs/implementation-plan.md) · [Product requirements](docs/prd.md)
 
 ## License
 
-Open source under two licenses:
-
-- **Apache-2.0** (`LICENSE`) — firmware, tools, scripts, testbenches, documentation
-- **CERN Open Hardware Licence v2 - Permissive** (`LICENSE-HARDWARE`) — all RTL and gateware (`rtl/`, `boards/*/gateware`)
-
-Both are permissive; the synthesis path uses only MIT/ISC/BSD/Apache-2.0
-components (no GPL/LGPL).
+RTL and gateware use the [CERN Open Hardware Licence v2 – Permissive](LICENSE-HARDWARE). Firmware, tools, scripts, testbenches and documentation use [Apache 2.0](LICENSE).

@@ -14,8 +14,16 @@ case ${1:-} in
         top=quarc_rot_managed
         bench=tb_rot_managed ;;
     mc|sta-mc) work=build/asic-rot-mc; config=multicorner.mk ;;
+    render)
+        docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/build/asic-rot-mc/results:/src/build/asic-rot-mc/results:ro" \
+            -v "$PWD/build/asic-rot-managed/results:/src/build/asic-rot-managed/results:ro" \
+            -v "$PWD/scripts/render_rot.py:/src/render_rot.py:ro" \
+            -v "$PWD/docs/assets:/src/docs/assets" -w /src "$image" \
+            /opt/orfs-python/bin/python3 render_rot.py
+        exit 0 ;;
     check|synth|sta|"") ;;
-    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed]" >&2; exit 2 ;;
+    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed|render]" >&2; exit 2 ;;
 esac
 mkdir -p "$work"
 run_orfs() {
