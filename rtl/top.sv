@@ -7,13 +7,17 @@
 module quarc_top #(
 `ifdef QUARC_CRYPTO
     parameter BOOT_ROM_FILE = "fw/boot_crypto.hex",
+`elsif QUARC_SE_FRAM
+    parameter BOOT_ROM_FILE = "build/boot-v2.hex",
 `else
     parameter BOOT_ROM_FILE = "fw/boot.hex",
 `endif
     parameter BOOT_PIN_FILE = {BOOT_ROM_FILE, ".pin"},
     parameter logic [31:0] MIN_VERSION = 1,
     // Ibex register file: 0 = flip-flops (chip), 1 = distributed RAM (FPGA)
-    parameter int IBEX_REGFILE = 0
+    parameter int IBEX_REGFILE = 0,
+    parameter bit Compact = 0,
+    parameter bit OmitSlotZero = Compact
 ) (
 `ifdef QUARC_CRYPTO
     input wire access_i, abort_i,
@@ -28,6 +32,10 @@ module quarc_top #(
     input wire [31:0] pwdata,
     output wire pready, pslverr, irq,
     output wire [31:0] prdata,
+`endif
+`ifdef QUARC_SE_FRAM
+    output wire fram_cs_n, fram_sck, fram_mosi,
+    input wire fram_miso,
 `endif
     input  wire         clk_25mhz,
     input  wire         uart_rx,
@@ -100,7 +108,8 @@ module quarc_top #(
     wire store_ready, store_done, store_fault, store_denied, lc_advance;
     wire [1:0] policy_state;
     wire [31:0] stored_floor;
-    wire policy_error = store_fault || store_denied;
+    wire storage_valid, storage_error, program_ack;
+    wire policy_error = store_fault || store_denied || storage_error;
     assign led = {bus_led[2] | boot_failed | policy_error, bus_led[1:0]};
 
     // Ibex instruction bus
@@ -226,19 +235,36 @@ module quarc_top #(
     wire [1:0] lc_target = 2'b00;
 `endif
 
+    wire [1:0] bank_we, selector_data;
+    wire [67:0] bank_data;
+    wire selector_we;
+`ifdef QUARC_SE_FRAM
+    wire [67:0] bank0, bank1;
+    wire [1:0] selector;
+    ulx3s_policy u_storage (
+        .clk_i(clk), .rst_ni(por_n),
+        .storage_valid_o(storage_valid), .storage_error_o(storage_error),
+        .program_ack_o(program_ack), .bank0_o(bank0), .bank1_o(bank1),
+        .selector_o(selector), .bank_we_i(bank_we), .bank_data_i(bank_data),
+        .selector_we_i(selector_we), .selector_data_i(selector_data),
+        .cs_no(fram_cs_n), .sck_o(fram_sck), .mosi_o(fram_mosi), .miso_i(fram_miso)
+    );
+`else
+    assign storage_valid = 1'b1;
+    assign storage_error = 1'b0;
+    assign program_ack = 1'b1;
     // FPGA storage model. These registers have configuration initializers
     // and no warm reset. A silicon implementation needs protected NVM.
     localparam logic [33:0] Factory = {2'b0,MIN_VERSION};
     (* keep *) logic [67:0] bank0 = {~Factory,Factory}, bank1 = 0;
     (* keep *) logic [1:0] selector = 2'b10;
-    wire [1:0] bank_we, selector_data;
-    wire [67:0] bank_data;
-    wire selector_we;
     always_ff @(posedge clk) begin
         if (bank_we[0]) bank0 <= bank_data;
         if (bank_we[1]) bank1 <= bank_data;
         if (selector_we) selector <= selector_data;
     end
+
+`endif
 
     logic recovered, confirming;
     logic [31:0] measured_version;
@@ -259,8 +285,8 @@ module quarc_top #(
         else if (boot_confirm) confirming <= 1;
     end
     policy_store #(.MinimumVersion(MIN_VERSION)) u_store (
-        .program_ack(1'b1),
-        .clk(clk), .rst_n(por_n),
+        .program_ack(program_ack),
+        .clk(clk), .rst_n(por_n && storage_valid),
         .advance(lc_advance), .target(lc_target),
         .confirm(boot_confirm), .verified_version(measured_version),
         .ready(store_ready), .fault(store_fault), .done(store_done),
@@ -289,7 +315,8 @@ module quarc_top #(
     assign data_gnt = rst_n && bus_gnt;
 
     // System bus + peripherals
-    quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ)) u_bus (
+    quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ), .Compact(Compact),
+                .OmitSlotZero(OmitSlotZero)) u_bus (
         .clk          (clk),
         .rst_n        (system_n && !clear_bus),
 `ifdef QUARC_CRYPTO

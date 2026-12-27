@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
+prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -79,12 +79,16 @@ $(ROT_ECP5)/core.json: $(ROT_LIST) $(shell cat $(ROT_LIST))
 $(ROT_ECP5)/extended.json: $(ROT_STORAGE_LIST) $(ROT_LIST) $(strip $(file <$(ROT_STORAGE_LIST)) $(file <$(ROT_LIST))) tb/synth/rot_extended.sv
 $(ROT_ECP5)/core.json: private ROT_TOP := quarc_rot_v1
 $(ROT_ECP5)/extended.json: private ROT_TOP := rot_extended
-$(ROT_ECP5)/core.json $(ROT_ECP5)/extended.json:
+ROT_COUNTER_LIST := rtl/rot/quarc_policy_counter.f
+ROT_COUNTER_REPORT := $(ROT_ECP5)/counter-$(ROT_SEED).json
+$(ROT_ECP5)/counter.json: $(ROT_COUNTER_LIST) $(strip $(file <$(ROT_COUNTER_LIST)))
+$(ROT_ECP5)/counter.json: private ROT_TOP := quarc_policy_counter
+$(ROT_ECP5)/core.json $(ROT_ECP5)/extended.json $(ROT_ECP5)/counter.json:
 	@mkdir -p $(@D)
 	yosys -ql $(@:.json=.log) -p "read_verilog -sv $(filter %.sv,$^); synth_ecp5 -abc9 -top $(ROT_TOP) -json $@.tmp"
 	mv $@.tmp $@
 
-$(ROT_REPORTS): $(ROT_ECP5)/%-$(ROT_SEED).json: $(ROT_ECP5)/%.json
+$(ROT_REPORTS) $(ROT_COUNTER_REPORT): $(ROT_ECP5)/%-$(ROT_SEED).json: $(ROT_ECP5)/%.json
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
 		--router router1 --freq 25 --seed $(ROT_SEED) --json $< --report $@.tmp \
 		>$(@:.json=.log) 2>&1 || { tail -30 $(@:.json=.log); exit 1; }
@@ -92,6 +96,34 @@ $(ROT_REPORTS): $(ROT_ECP5)/%-$(ROT_SEED).json: $(ROT_ECP5)/%.json
 
 rot-ecp5: lint-rot-extended $(ROT_REPORTS)
 	python3 scripts/rot_ecp5.py $(ROT_REPORTS)
+
+.PHONY: policy-counter-ecp5 test-policy-counter
+policy-counter-ecp5: $(ROT_COUNTER_REPORT)
+	python3 scripts/rot_ecp5.py --clock clk_i $<
+
+test-policy-counter: | build
+	verilator --lint-only -Wall -f $(ROT_COUNTER_LIST)
+	verilator --lint-only --timing -DPOLICY_COUNTER --top-module tb_policy_fram \
+		-f rtl/rot/quarc_rot_managed.f -f $(ROT_COUNTER_LIST) tb/tb_policy_fram.sv
+	iverilog -g2012 -DPOLICY_COUNTER -s tb_policy_fram -o build/policy-counter.vvp \
+		-f rtl/rot/quarc_rot_managed.f -f $(ROT_COUNTER_LIST) tb/tb_policy_fram.sv
+	vvp build/policy-counter.vvp
+
+.PHONY: test-policy-fram
+test-policy-fram: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_policy_fram.f
+	verilator --lint-only --timing --top-module tb_policy_fram -f rtl/rot/quarc_rot_managed.f \
+		-f rtl/rot/quarc_policy_media.f -f rtl/rot/quarc_policy_fram.f tb/tb_policy_fram.sv
+	iverilog -g2012 -s tb_policy_fram -o build/policy-fram.vvp -f rtl/rot/quarc_rot_managed.f \
+		-f rtl/rot/quarc_policy_media.f -f rtl/rot/quarc_policy_fram.f tb/tb_policy_fram.sv
+	vvp build/policy-fram.vvp
+
+.PHONY: test-policy-media
+test-policy-media: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_policy_media.f
+	iverilog -g2012 -s tb_policy_media -o build/policy-media.vvp -f rtl/rot/quarc_policy_media.f \
+		-f rtl/rot/quarc_policy_nvm.f -f rtl/rot/quarc_policy_init.f tb/tb_policy_media.sv
+	vvp build/policy-media.vvp
 
 .PHONY: test-policy-nvm
 test-policy-nvm: | build

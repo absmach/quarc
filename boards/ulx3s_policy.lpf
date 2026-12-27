@@ -1,0 +1,9 @@
+# Additional dedicated FM25V02A pins on GP4/GN4 and GP5/GN5.
+LOCATE COMP "fram_cs_n" SITE "A7";
+LOCATE COMP "fram_sck"  SITE "A8";
+LOCATE COMP "fram_mosi" SITE "C8";
+LOCATE COMP "fram_miso" SITE "B8";
+IOBUF PORT "fram_cs_n" IO_TYPE=LVCMOS33 PULLMODE=UP DRIVE=4;
+IOBUF PORT "fram_sck"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "fram_mosi" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "fram_miso" IO_TYPE=LVCMOS33 PULLMODE=UP;

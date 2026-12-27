@@ -104,3 +104,63 @@ media, unexpected words, changed jobs, lost grants, bad readback, timeout,
 abort and cold handoff to the actual adapter and policy store.
 `make formal-policy_init` checks authority gating, word bounds, publication
 ordering, completion and sticky faults with a four-bit timer.
+
+## Private media controller
+
+Add `-f rtl/rot/quarc_policy_media.f` to instantiate
+[quarc_policy_media](../rtl/rot/quarc_policy_media.sv) alongside the
+[managed RoT](rot-managed.md) or combined boot controller. Connect the
+eight word-port signals by name with opposite directions. Share the
+clock, both resets and abort. The controller adds no CPU or bus access.
+Existing word-port implementations can omit it.
+
+See the [SPI F-RAM reference backend](policy-fram.md) for a concrete
+implementation and its physical security limits.
+
+### Macro contract
+
+* Supply registered, request-independent inputs. Hold `access_i` high for
+  exclusive ownership throughout operation. Assert `program_i` from trusted
+  write authorization before a write request through its reply. Keep the
+  managed owner's factory and lifecycle checks in place. The controller
+  enforces the word range and selector encoding. The upstream clients
+  enforce inactive-bank targeting and publication order.
+* On a rising edge with `start_o` high, capture `index_o`, `program_o` and
+  (for programming) `code_o`. The pulse is the acceptance event. Assert
+  `quiet_i` only when ready to accept and all previous work has drained.
+  Pulse `complete_i` for one cycle on a later edge with valid `code_i`
+  for a read or after durable programming. Budget for drain and the extra
+  registered reply within the upstream timeout.
+* Raise `fault_i` on media faults, including uncertain erased cells. Hold
+  unresolved faults across reset. Access loss, protocol violations and
+  detected corruption latch failure until reset or abort. An accepted
+  write can finish after authority loss or reset. Keep the macro powered
+  through completion or guarantee independent power-loss recovery. After
+  reset the controller discards old completions until quiet.
+* Provide seven independently rewritable 42-bit units. The entire selector
+  codeword must be atomic. Never erase adjacent units to rewrite a word.
+  A technology wrapper must handle any wider physical granule. The
+  controller cannot prevent substitution of an older valid same-address
+  word or detect wholesale erasure. Physical access control, replay
+  protection and permanent retirement of factory authority remain required.
+
+### Physical encoding
+
+Bits 31–0 carry data and 34–32 carry the word index. Compute six Hamming
+check bits over the inverted 35-bit payload. Assign payload bits from
+least significant upward to non-power-of-two positions 1 through 41.
+XOR the position numbers of set bits to obtain the six-bit check value.
+Append even parity across those 41 bits and invert the entire result
+for storage. Bits 40–35 hold the inverted check value and bit 41 holds
+inverted overall parity. Selector values 1 and 2 encode as
+`0x21e00000001` and `0x22e00000002`. Only the all-ones erased codeword
+may use tag 7. It reads as `0xffffffff`. Reject mismatches without
+correction. This code detects accidental corruption and provides no
+cryptographic authentication.
+
+Run `make test-policy-media` for [simulation](../tb/tb_policy_media.sv)
+with the factory and runtime adapters, a delayed retained array, interrupted
+bank and selector writes, denied commands, address substitution and all
+903 one- and two-bit corruptions of selector 1. Run
+`make formal-policy_media` for command gating, drain entry, sticky failure
+and reply qualification. Neither check models a physical NVM process.

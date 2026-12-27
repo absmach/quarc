@@ -44,4 +44,7 @@ Check the final routed frequency in `build/pnr.json` or `build/pnr.log`.
 The earlier placement estimate can differ substantially. A successful build
 produces `build/quarc.bit` and `build/quarc.svf`.
 
+The [standalone SE F-RAM profile](ulx3s-policy.md) has a separate bitstream,
+dedicated SPI pins and a volatile OTP model for testing policy publication.
+
 To bring up real hardware, follow [Guide 1](beaglev-fire-bringup.md).

@@ -3,7 +3,8 @@
 `default_nettype none
 `timescale 1ns/1ps
 module kue #(
-    parameter integer Pairs = 544
+    parameter integer Pairs = 544,
+    parameter bit OmitSlotZero = 0
 ) (
     input  logic clk, rst_n,
     input  logic bus_req, bus_we,
@@ -31,7 +32,8 @@ module kue #(
     output logic [31:0] out0, out1
 );
     localparam integer Width = $clog2(Pairs);
-    localparam integer Depth = 8 * Pairs;
+    localparam logic [2:0] FirstSlot = OmitSlotZero ? 3'd1 : 3'd0;
+    localparam integer Depth = (OmitSlotZero ? 7 : 8) * Pairs;
     localparam logic [3:0] Decap = 1, Keygen = 2, Erase = 4, Encaps = 5;
     typedef enum logic [3:0] {
         Boot, BootClean, Idle, Load, Fetch, Send, Finish, Clean, Scrub
@@ -54,10 +56,14 @@ module kue #(
     wire active = state == Load || state == Fetch || state == Send || state == Finish;
     wire aborting = engine_abort || (engine_done && state != Finish);
     wire wiping = state == Boot || state == Scrub;
-    wire read_en = rst_n && !aborting &&
+    // The public encapsulation selector remains zero even without a private slot.
+    wire present = !OmitSlotZero || slot != 0;
+    wire reserved = OmitSlotZero && target == 0;
+    wire [2:0] physical = present ? slot - FirstSlot : 3'd0;
+    wire read_en = rst_n && present && !aborting &&
                    (state == Fetch || (state == Send && !key_ready));
-    wire write_en = rst_n && (wiping || (pair_ready && pair_valid));
-    wire [$clog2(Depth)-1:0] addr = $clog2(Depth)'(slot * Pairs + idx);
+    wire write_en = rst_n && present && (wiping || (pair_ready && pair_valid));
+    wire [$clog2(Depth)-1:0] addr = $clog2(Depth)'(physical * Pairs + idx);
     wire [31:0] q0, q1;
     keystore #(.Depth(Depth)) bank0 (
         .clk(clk), .read_en(read_en), .write_en(write_en), .addr(addr),
@@ -95,7 +101,7 @@ module kue #(
         engine_start <= 0;
         if (!rst_n) begin
             state <= Boot;
-            slot <= 0;
+            slot <= FirstSlot;
             idx <= 0;
             valid <= 0;
             irq_en <= 0;
@@ -142,7 +148,7 @@ module kue #(
                         slot <= target;
                         case (op)
                             Keygen: begin
-                                if (!provision_ok || target != grant_slot || policy[2:0] != 3'b110 ||
+                                if (reserved || !provision_ok || target != grant_slot || policy[2:0] != 3'b110 ||
                                     (valid[target] && flags[target][3]) ||
                                     !engine_ready || engine_abort || engine_done) denied <= 1;
                                 else begin
@@ -157,7 +163,7 @@ module kue #(
                                 end
                             end
                             Decap: begin
-                                if (!allowed || !engine_ready || engine_abort || engine_done)
+                                if (reserved || !allowed || !engine_ready || engine_abort || engine_done)
                                     denied <= 1;
                                 else if (limited) exhausted <= 1;
                                 else begin
@@ -179,7 +185,7 @@ module kue #(
                                 end
                             end
                             Erase: begin
-                                if (!erase_ok || target != grant_slot) denied <= 1;
+                                if (reserved || !erase_ok || target != grant_slot) denied <= 1;
                                 else begin
                                     valid[target] <= 0;
                                     state <= Scrub;
@@ -223,7 +229,7 @@ module kue #(
             end
             default: begin
                 valid <= 0;
-                slot <= 0;
+                slot <= FirstSlot;
                 idx <= 0;
                 state <= Boot;
             end
@@ -253,6 +259,11 @@ module kue #(
             assert(state <= Scrub);
             assert(idx < Pairs);
             assert(addr < Depth);
+            if (OmitSlotZero) begin
+                assert(!valid[0]);
+                if (wiping || ((active || state == Clean) && !engine_encaps))
+                    assert(slot != 0);
+            end
             if (state == Boot || state == BootClean) assert(valid == 0);
             if (state == Scrub || state == Load) assert(!valid[slot]);
             if (state == Load) assert(engine_keygen);

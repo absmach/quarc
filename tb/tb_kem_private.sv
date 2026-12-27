@@ -1,8 +1,15 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_kem_private;
+`ifdef QUARC_SE_SKY130
+    localparam bit Compact = 1;
+`elsif QUARC_SE_COMPACT
+    localparam bit Compact = 1;
+`else
+    localparam bit Compact = 0;
+`endif
     logic clk=0, rst_n=0;
-    always #5 clk = !clk;
+    always #20 clk = !clk;
     logic bus_req=0, bus_we=0;
     logic [3:0] bus_be=15;
     logic [7:0] bus_addr=0;
@@ -16,7 +23,8 @@ module tb_kem_private;
     logic command_allowed=1;
     wire idle, slot_valid;
     wire commit;
-    kem_private dut (.*);
+    localparam integer Slot2Base = Compact ? 544 : 1088;
+    kem_private #(.OmitSlotZero(Compact)) dut (.*);
     integer cycles=0;
     always @(posedge clk) begin
         cycles <= cycles + 1;
@@ -35,6 +43,9 @@ module tb_kem_private;
         begin
             bus_req=1; bus_we=0; bus_addr=a;
             @(negedge clk);
+`ifdef QUARC_SE_SKY130
+            #4; // OpenRAM response settles after the falling edge.
+`endif
             if (!bus_ack) $fatal(1,"FAIL: no ack");
             bus_req=0;
         end
@@ -49,10 +60,18 @@ module tb_kem_private;
     task check_scrub;
         integer j;
         begin
+`ifdef QUARC_SE_SKY130
+            for (j=0; j<512; j=j+1)
+                if (dut.engine.vector_lo.large_bank.ram.mem[j] !== 0) $fatal(1,"stale vector low");
+            for (j=0; j<256; j=j+1)
+                if ({dut.engine.vector_hi.small_bank.ram.mem[j],
+                     dut.engine.accumulator.small_bank.ram.mem[j]} !== 0) $fatal(1,"stale scratch");
+`else
             for (j=0; j<768; j=j+1)
                 if (dut.engine.vec[j] !== 0) $fatal(1,"FAIL: stale vector");
             for (j=0; j<256; j=j+1)
                 if (dut.engine.acc[j] !== 0) $fatal(1,"FAIL: stale accumulator");
+`endif
             for (j=0; j<8; j=j+1)
                 if ({dut.engine.d[j],dut.engine.z[j],dut.engine.message[j],dut.engine.sigma[j],
                      dut.engine.candidate[j],dut.engine.fallback[j]} !== 0)
@@ -66,13 +85,16 @@ module tb_kem_private;
         rst_n=1;
         wait_status(1);
         write_reg(0,2); wait_status(5);
+        start_cycle=cycles;
         write_reg(0,18); wait_status(3);
         check_scrub();
-        $display("generated at cycle %d",cycles);
+        $display("KeyGen command to completion in %0d cycles",cycles-start_cycle);
         for (i=0;i<296;i=i+1) begin
             read_reg(36);
             if (bus_rdata!==expected[i]) $fatal(1,"FAIL: pk[%d] %h != %h",i,bus_rdata,expected[i]);
         end
+        read_reg(36);
+        if (bus_rdata !== 0) $fatal(1,"public key read beyond end");
         write_reg(0,18); wait_status(5);
         write_reg(0,17); wait_status(5);
         for (run=0;run<3;run=run+1) begin
@@ -94,11 +116,15 @@ module tb_kem_private;
             $display("session %d verified in %d cycles",run,duration);
         end
         for (i=0;i<296;i=i+1) write_reg(48,expected[i]);
+        start_cycle=cycles;
         write_reg(0,5); wait_status(3);
+        $display("Encaps command to completion in %0d cycles",cycles-start_cycle);
         for (i=0;i<272;i=i+1) begin
             read_reg(52);
             if (bus_rdata!==expected[592+i]) $fatal(1,"FAIL: ciphertext[%d] %h != %h",i,bus_rdata,expected[592+i]);
         end
+        read_reg(52);
+        if (bus_rdata !== 0) $fatal(1,"ciphertext read beyond end");
         for (i=0;i<8;i=i+1)
             if ((session0[i*32+:32]^session1[i*32+:32])!==expected[864+i])
                 $fatal(1,"FAIL: encapsulated session");
@@ -123,9 +149,21 @@ module tb_kem_private;
         check_scrub();
         read_reg(20);
         if (bus_rdata!==0 || session_valid) $fatal(1,"FAIL: committed after source failure");
+`ifdef QUARC_SE_SKY130
+        // Slot 2 spans rows 32..511 of macro 1 and 0..63 of macro 2.
+        for (i=32;i<512;i=i+1)
+            if ({dut.slots.bank0.storage.g_bank[1].ram.mem[i],
+                 dut.slots.bank1.storage.g_bank[1].ram.mem[i]} !== 0)
+                $fatal(1,"FAIL: aborted slot head was not erased");
+        for (i=0;i<64;i=i+1)
+            if ({dut.slots.bank0.storage.g_bank[2].ram.mem[i],
+                 dut.slots.bank1.storage.g_bank[2].ram.mem[i]} !== 0)
+                $fatal(1,"FAIL: aborted slot tail was not erased");
+`else
         for (i=0;i<544;i=i+1)
-            if ({dut.slots.bank0.mem[1088+i],dut.slots.bank1.mem[1088+i]} !== 0)
+            if ({dut.slots.bank0.mem[Slot2Base+i],dut.slots.bank1.mem[Slot2Base+i]} !== 0)
                 $fatal(1,"FAIL: aborted slot was not erased");
+`endif
         $display("PASS: private ML-KEM keygen, encapsulation, decapsulation and implicit rejection");
         $finish;
     end

@@ -1,3 +1,7 @@
+[tasks]
+standard
+compact
+
 [options]
 mode prove
 depth 6
@@ -7,6 +11,7 @@ smtbmc yices
 
 [script]
 read_verilog -formal -sv lifecycle.sv bus.sv
+compact: chparam -set Compact 1 quarc_bus
 proc
 delete quarc_bus/u_boot_rom quarc_bus/u_uart quarc_bus/u_timer quarc_bus/u_sha3 quarc_bus/u_ntt quarc_bus/u_noise quarc_bus/u_trng quarc_bus/private_entropy quarc_bus/u_kem quarc_bus/u_data_ram
 delete -output quarc_bus/o:*

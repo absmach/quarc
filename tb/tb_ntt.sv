@@ -8,7 +8,11 @@
 module tb_ntt;
 
     reg clk = 1'b0;
+`ifdef QUARC_SE_SKY130
+    always #20 clk = ~clk;
+`else
     always #5 clk = ~clk;
+`endif
 
     reg        rst_n;
     reg        bus_req, bus_we;
@@ -55,6 +59,9 @@ module tb_ntt;
             bus_req = 1'b1; bus_we = 1'b0; bus_addr = addr;
             @(posedge clk);
             @(negedge clk);
+`ifdef QUARC_SE_SKY130
+            #4; // OpenRAM model settles three ns after the falling edge.
+`endif
             val = bus_rdata;
             bus_req = 1'b0;
         end
@@ -140,9 +147,9 @@ module tb_ntt;
 
         rst_n = 1'b0;
         bus_req = 1'b0; bus_we = 1'b0; bus_addr = 8'h0; bus_wdata = 32'h0;
-        #20;
+        repeat (2) @(negedge clk);
         rst_n = 1'b1;
-        #20;
+        repeat (2) @(negedge clk);
 
         $readmemh("kat/ntt_in1.txt", poly_a);
         $readmemh("kat/ntt_in2.txt", poly_b);
@@ -185,6 +192,15 @@ module tb_ntt;
         load_poly;
         load_poly_hi;
         run_op(3'd4);
+`ifdef QUARC_SE_SKY130
+        if ({dut.u_core.gen_bank[0].u_ram.held,
+             dut.u_core.gen_bank[1].u_ram.held} !== 0)
+            $fatal(1,"NTT output hold register survived wipe");
+        for (k=0; k<256; k=k+1)
+            if ({dut.u_core.gen_bank[0].u_ram.ram.mem[k],
+                 dut.u_core.gen_bank[1].u_ram.ram.mem[k]} !== 0)
+                $fatal(1,"NTT physical row %d survived wipe",k);
+`endif
         read_result;
         check_result(5);
         read_result;            // the read pointer goes on into polynomial B
@@ -201,7 +217,7 @@ module tb_ntt;
         if (failures == 0)
             $display("PASS: %0d/7 NTT test groups passed", tests);
         else
-            $display("FAIL: %0d of %0d NTT test groups failed", failures, tests);
+            $fatal(1,"FAIL: %0d of %0d NTT test groups failed", failures, tests);
         $finish;
     end
 

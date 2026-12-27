@@ -25,6 +25,23 @@ The SE uses the same policy primitives with its own boot sequence.
 - [x] Route the [combined boot controller](rot-combined-asic.md) on
   SKY130 HD. Verify 25 MHz across five cell corners, reset isolation,
   logic equivalence, DRC and LVS.
+- [x] Route the [policy counter and F-RAM interface](policy-counter-asic.md)
+  on SKY130 HD and check 25 MHz across five cell corners, equivalence,
+  design rules and connectivity.
+- [x] Bind all 13 large arrays to 43 SRAMs in the 32 KiB SE profile and
+  [place the macros in OpenROAD](se-silicon.md#openroad-macro-floorplan).
+- [x] Check [supply connectivity and standard-cell placement](se-silicon.md#power-placement-and-clock-tree),
+  synthesize the SE clock tree and repair hold with placement parasitics.
+- [x] Compare [wider SRAM channels and local address buffers](se-silicon.md#wider-sram-channels)
+  at fixed memory capacity and 25 MHz. Retain the original layout after
+  overflow doubled in the alternate layout.
+- [x] [Compare SRAM address driver placement](se-silicon.md#placing-buffers-beside-the-address-pins)
+  through global routing. Nearest-edge placement reduced address transition
+  violations from 470 to 175 at 25 MHz.
+- [ ] Reserve perimeter rows for full-width address drivers and measure
+  pin distances, electrical violations and met2 overflow.
+- [ ] Resolve routing congestion and electrical violations. Confirm the
+  user window, qualify the SRAMs and check routed timing before shuttle selection.
 - [x] Prototype [2 KiB SRAM staging](rot-sram.md) and replay the mapped
   controller against the OpenRAM model.
 - [x] Replace the overlapping SRAM supply pads with a native 512×32
@@ -69,6 +86,19 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   `--seed 2` reached 26.38 MHz on the same synthesized design.
 - [x] Provide a [protected NVM word interface](policy-nvm.md) for the RoT
   and exercise interrupted publication against a retained memory model.
+- [x] Add an optional [private media controller](policy-nvm.md#private-media-controller)
+  with address tags, integrity checks and reset drain.
+- [x] Exercise the [SPI F-RAM backend](policy-fram.md) with the managed RoT
+  and a pin model at 30 simulated power interruption points.
+- [x] Add an [OTP floor log](policy-counter.md) for Locked runtime, test
+  replay with modeled OTP and route the storage block on ECP5.
+- [x] Integrate the [ULX3S standalone SE storage fixture](guides/ulx3s-policy.md)
+  and simulate Ibex boot, warm recovery and rejection of replayed media.
+  The full lab bitstream routed at 26.99 MHz with +2.95 ns slack at 25 MHz.
+- [ ] Verify SPI waveforms, UART startup and fail-closed behavior on a
+  physical ULX3S with a dedicated FM25V02A.
+- [ ] Bind the controller to protected rewritable NVM and qualify atomic
+  selection, brownout recovery, endurance and replay protection.
 - [x] Initialize blank policy media under external factory authority and
   exercise [signed release and recovery verification](rot-recovery.md)
   through retained floor publication in the reference fixture.

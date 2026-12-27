@@ -14,6 +14,9 @@ module kem_engine (
     output wire pair_valid, key_ready,
     input wire [31:0] key0, key1,
     output logic [31:0] pair0, pair1,
+`ifdef QUARC_SE_SKY130
+    input wire ct_re, pk_re,
+`endif
     input wire ct_we, pk_we,
     input wire [8:0] pk_write_addr, ct_read_addr,
     output wire [31:0] ct_result,
@@ -42,7 +45,9 @@ module kem_engine (
     hash_t hash;
     phase_t phase;
     logic [1:0] row, col;
+`ifndef QUARC_SE_SKY130
     logic [23:0] vec [0:767], acc [0:255];
+`endif
     logic [9:0] num;
     logic [7:0] k;
     logic [5:0] bits_left;
@@ -92,9 +97,16 @@ module kem_engine (
     );
     logic [63:0] d [0:7], z [0:7], sigma [0:7], message [0:7], candidate [0:7], fallback [0:7];
     logic [31:0] rho [0:7], digest [0:7];
+`ifndef QUARC_SE_SKY130
     logic [31:0] pk [0:295], ct [0:271];
+`endif
     logic [8:0] cursor;
     wire [2:0] word_idx = num[2:0];
+`ifdef QUARC_SE_SKY130
+    wire [31:0] pk_word, ct_word;
+    wire [23:0] sum;
+`else
+    wire [23:0] sum = acc[k];
     wire [31:0] pk_word = pk[cursor];
     wire [31:0] ct_word = ct[cursor];
     assign pk_data = pk[pk_addr];
@@ -104,6 +116,7 @@ module kem_engine (
         else if (state == PackWord && encaps) ct[cursor] <= packed_bits[31:0];
     end
 
+`endif
     wire [63:0] h_out;
     // Only public matrix words, rho and H(ek) can enter these registers.
     // Avoid a continuously active XOR on secret sponge outputs.
@@ -115,7 +128,7 @@ module kem_engine (
         if (rst_n && h_valid && ((state == Digest && publish) ||
             (state == Matrix && bits_left < 12))) public_pair <= h_out;
         else public_pair <= 0;
-        if (rst_n && state == PackFetch) public_coeff <= acc[k];
+        if (rst_n && state == PackFetch) public_coeff <= sum;
         else public_coeff <= 0;
     end
     wire [5:0] rate = hash == SampleA ? 42 : (hash == Derive || hash == Expand) ? 18 : 34;
@@ -172,7 +185,7 @@ module kem_engine (
 
     wire [9:0] vec_addr = {col,k};
     logic [23:0] vec_q;
-    wire [23:0] sum = acc[k];
+
     wire [11:0] joined = plus_q(public_coeff[11:0], public_coeff[23:12]);
     // Publish only the final ciphertext during encapsulation. The compare
     // path for decapsulation never enters PackFetch or Pack.
@@ -251,6 +264,9 @@ module kem_engine (
     wire [23:0] received = state == Receive ?
         {key1[11:0],key0[11:0]} : {holding[59:48],holding[27:16]};
     wire [23:0] msg_pair = {half_q(cbd_pair[23:12]),half_q(cbd_pair[11:0])};
+`ifdef QUARC_SE_SKY130
+    `include "asic/se/kem_memories.svh"
+`else
     always_ff @(posedge clk) begin
         vec_q <= (state == LoadB || state == Transfer || state == TransferRead) && col < 3 ? vec[vec_addr] : 0;
         if (state == Scrub) vec[scrub_pos] <= 0;
@@ -277,6 +293,7 @@ module kem_engine (
             pk[(num-396)*2+1] <= holding[63:32];
     end
 
+`endif
     // All non-public scratch registers are cleared before acknowledging wipe.
     always_ff @(posedge clk) begin
         if (!rst_n || (wipe_req && !clearing)) begin

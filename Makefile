@@ -122,7 +122,7 @@ $(LEAK_FW_TESTS): test-leakage-fw-%: $(LEAK_FW) fw/boot_leak.hex fw/boot_leak.he
 	@scripts/check_sim.sh leakage-fw-$* $(LEAK_FW) $(subst -, ,$*)
 
 # Test an upgrade without changing the configured board version.
-build/boot-v2.hex.pin: $(FW_HEX) $(FW_HEX).pin scripts/pack_boot.py | build
+build/boot-v2.hex build/boot-v2.hex.pin &: $(FW_HEX) $(FW_HEX).pin scripts/pack_boot.py | build
 	$(MAKE) -C fw build/boot_phase0.bin
 	python3 scripts/pack_boot.py --version 2 fw/build/boot_phase0.bin build/boot-v2.hex
 
@@ -163,7 +163,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -441,3 +441,147 @@ rot-boot-rom: | build
 	cargo build --locked --release -j1 --manifest-path fw/rot-rom/Cargo.toml \
 		--features handoff --target-dir "$(ROT_CARGO)-handoff" --target $(ROT_TARGET)
 	$(ROT_PYTHON) tb/test_rot_rom.py "$(ROT_CARGO)-handoff/$(ROT_TARGET)/release/quarc-rot-rom" --handoff
+
+# Standalone SE lab configuration with dedicated SPI F-RAM and modeled OTP.
+SE_FRAM_SV := rtl/rot/quarc_policy_nvm.sv $(strip $(file <$(ROT_COUNTER_LIST))) boards/ulx3s_policy.sv
+.PHONY: bitstream-se-fram test-se-fram
+build/se-fram.json: $(ALL_SRCS) $(SE_FRAM_SV) $(ROT_COUNTER_LIST) build/boot-v2.hex build/boot-v2.hex.pin | build
+	yosys -ql build/se-fram-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -DQUARC_SE_FRAM -I rtl $(filter %.sv,$(ALL_SRCS)) $(SE_FRAM_SV); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json $@.tmp"
+	mv $@.tmp $@
+
+build/se-fram.lpf: boards/ulx3s.lpf boards/ulx3s_policy.lpf | build
+	cat $^ > $@
+
+build/se-fram-seed%.json build/se-fram-seed%.config &: build/se-fram.json build/se-fram.lpf
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --threads 1 --router router1 \
+		--seed $* --freq 25 --ignore-loops --json $< --lpf build/se-fram.lpf \
+		--textcfg $(basename $@).config.tmp --report $(basename $@).json.tmp \
+		>$(basename $@).log 2>&1 || { tail -20 $(basename $@).log; exit 1; }
+	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(basename $@).json.tmp
+	mv $(basename $@).config.tmp $(basename $@).config
+	mv $(basename $@).json.tmp $(basename $@).json
+
+SE_FRAM_SEED ?= 1
+bitstream-se-fram: build/se-fram-seed$(SE_FRAM_SEED).config build/se-fram-seed$(SE_FRAM_SEED).json build/se-fram.bin
+	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(word 2,$^)
+	ecppack $< build/se-fram.bit.tmp
+	mv build/se-fram.bit.tmp build/se-fram.bit
+
+build/se-fram.bin build/se-fram.mem &: scripts/se_fram_fixture.py | build
+	python3 scripts/se_fram_fixture.py
+
+test-se-fram: $(SOC_SIM) $(SE_FRAM_SV) build/boot-v2.hex build/boot-v2.hex.pin build/se-fram.mem tb/policy_fram_device.svh | build
+	$(call run-sim,se-fram,tb_se_fram,-DQUARC_SE_FRAM -DPOLICY_COUNTER $(SOC_SIM) $(SE_FRAM_SV) tb/tb_se_fram.sv)
+
+.PHONY: synth-asic-rot-counter check-asic-rot-counter sta-asic-rot-counter
+synth-asic-rot-counter:
+	scripts/asic_rot.sh synth-counter
+check-asic-rot-counter:
+	scripts/asic_rot.sh counter
+sta-asic-rot-counter:
+	scripts/asic_rot.sh sta-counter
+.PHONY: render-asic-rot-counter
+render-asic-rot-counter:
+	scripts/asic_rot.sh render-counter
+
+.PHONY: sweep-asic-rot
+sweep-asic-rot:
+	@for profile in mc managed nor boot counter; do scripts/asic_rot.sh sweep-$$profile || exit 1; done
+
+# Pre-layout logic estimate. Retain large arrays without macro bindings.
+SE_AREA_LIB := build/asic-rot-counter/corners/sky130_fd_sc_hd__tt_025C_1v80.lib
+.PHONY: estimate-asic-se estimate-asic-se-compact
+estimate-asic-se: private SE_AREA_DIR := build/se-area
+estimate-asic-se-compact: private SE_AREA_DIR := build/se-area-compact
+estimate-asic-se-compact: private SE_AREA_PARAMS := chparam -set Compact 1 quarc_top;
+.PHONY: estimate-asic-se-sram
+SE_SRAM_DIR := build/asic-rot-sram32
+SE_SRAM_NAME := sky130_sram_2kbyte_1rw1r_32x512_8
+SE_NTT_NAME := sky130_sram_1kbyte_1rw1r_32x256_8
+SE_ARRAY_COUNT := 13
+estimate-asic-se-sram: private SE_EXCLUDE := -dont_use sky130_fd_sc_hd__probe* -dont_use sky130_fd_sc_hd__lpflow*
+estimate-asic-se-sram: private SE_AREA_DIR := build/se-area-sram
+estimate-asic-se-sram: private SE_AREA_PARAMS := chparam -set OmitSlotZero 1 quarc_top;
+estimate-asic-se-sram: private SE_ARRAY_COUNT := 0
+estimate-asic-se-sram: private SE_MACRO_LIB := read_liberty -lib $(SE_SRAM_DIR)/views/$(SE_SRAM_NAME)_TT_1p8V_25C.lib; read_liberty -lib build/se-ntt/$(SE_NTT_NAME)_TT_1p8V_25C.lib;
+estimate-asic-se-sram: private SE_MACRO_RTL := -overwrite -DQUARC_SE_SKY130 asic/se/sky130_ntt.sv asic/se/sky130_bank.sv asic/se/sky130_kem.sv
+estimate-asic-se-sram: private SE_MACRO_CHECK := select -assert-count 35 t:$(SE_SRAM_NAME); select -assert-count 8 t:$(SE_NTT_NAME);
+# Only the digital floorplan exports the two analog noise sources as pins.
+estimate-asic-se-sram: private SE_NETLIST := expose -evert t:noise_source; select -assert-none t:noise_source; write_verilog -noattr -noexpr -nohex $(abspath build/se-area-sram)/digital.v;
+estimate-asic-se-sram: check-se-sram-views
+.PHONY: check-se-sram-views se-ntt-views
+se-ntt-views:
+	scripts/se_ntt_views.sh
+check-se-sram-views: se-ntt-views
+	@cd $(SE_SRAM_DIR)/views && sha256sum -c ../../../asic/rot/sram.sha256
+
+estimate-asic-se estimate-asic-se-compact estimate-asic-se-sram: $(ALL_SRCS) $(SE_FRAM_SV) build/boot-v2.hex build/boot-v2.hex.pin | build
+	@mkdir -p $(SE_AREA_DIR)
+	@test -f $(SE_AREA_LIB) || { echo "Run make synth-asic-rot-counter to prepare Liberty files"; exit 1; }
+	@grep 'tt_025C_1v80.lib' asic/rot/corners.sha256 | (cd build/asic-rot-counter/corners && sha256sum -c -)
+	yosys -ql $(SE_AREA_DIR)/coarse.log -p '$(SE_MACRO_LIB) read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -DQUARC_SE_FRAM -I rtl $(SE_MACRO_RTL) $(filter-out rtl/noise_source.sv,$(filter %.sv,$(ALL_SRCS))) $(SE_FRAM_SV) asic/se/noise_stub.sv; $(SE_AREA_PARAMS) synth -flatten -top quarc_top -run :fine; write_rtlil $(SE_AREA_DIR)/coarse.il'
+	yosys -ql $(SE_AREA_DIR)/map.log -p 'read_rtlil $(SE_AREA_DIR)/coarse.il; memory_map t:$$mem_v2 r:SIZE<256 r:WR_PORTS=0 %u %i; opt -full; select -list t:$$mem_v2; select -assert-count $(SE_ARRAY_COUNT) t:$$mem_v2; $(SE_MACRO_CHECK) write_json $(SE_AREA_DIR)/arrays.json; techmap; opt -fast; dfflibmap -liberty $(SE_AREA_LIB); abc $(SE_EXCLUDE) -script asic/se/area.abc -liberty $(SE_AREA_LIB); clean; stat -top quarc_top -liberty $(SE_AREA_LIB); $(SE_NETLIST)'
+	@grep -E 'Chip area|Area for cell type' $(SE_AREA_DIR)/map.log
+	python3 scripts/se_area.py $(SE_AREA_DIR)
+
+.PHONY: test-se-compact
+test-se-compact: $(KAT_VEC) $(SOC_SIM) $(SE_FRAM_SV) build/boot-v2.hex build/boot-v2.hex.pin build/se-fram.mem tb/policy_fram_device.svh | build
+	$(call run-sim,kue-compact,tb_kue,-DQUARC_SE_COMPACT $(SRC_kue))
+	$(call run-sim,bus-compact,tb_bus,-DQUARC_SE_COMPACT $(SRC_bus))
+	$(call run-sim,kem-private-compact,tb_kem_private,-DQUARC_SE_COMPACT $(SRC_kem-private))
+	$(call run-sim,se-compact,tb_se_fram,-DQUARC_SE_COMPACT -DQUARC_SE_FRAM -DPOLICY_COUNTER $(SOC_SIM) $(SE_FRAM_SV) tb/tb_se_fram.sv)
+
+# Replace the inferred memory primitive only in the SKY130 simulation.
+build/se-ntt/ntt.v: $(NTT_V)
+	@mkdir -p $(@D)
+	sed '/^module prim_ram_1r1w /,/^endmodule/d' $< > $@
+
+SE_NTT_SIM := asic/se/sky130_kem.sv asic/se/sky130_ntt.sv build/se-ntt/model.v
+SE_NTT_CORE := $(if $(filter icarus,$(SIM)),build/se-ntt/ntt.v,$(filter-out rtl/prim_ram_1r1w.sv,$(NTT_SV)))
+se-sram-sources = $(SE_NTT_CORE) $(SE_NTT_SIM) $(filter-out $(NTT_SIM),$(1))
+.PHONY: test-se-ntt
+test-se-ntt: se-ntt-views build/se-ntt/ntt.v $(KAT_VEC)
+	iverilog -g2012 -s tb_se_ntt_bank -o build/se-ntt/bank.vvp $(SE_NTT_SIM) tb/tb_se_ntt_bank.sv
+	vvp build/se-ntt/bank.vvp
+	iverilog -g2012 -DQUARC_SE_SKY130 -s tb_ntt -o build/se-ntt/ntt.vvp $(SE_NTT_SIM) build/se-ntt/ntt.v tb/tb_ntt.sv
+	vvp build/se-ntt/ntt.vvp
+
+SE_SRAM_SIM := -DQUARC_SE_SKY130 asic/se/sky130_bank.sv $(SE_SRAM_DIR)/model.v
+.PHONY: test-se-sram
+test-se-sram: SIM_OPT = -O2
+test-se-sram: test-rot-sram test-se-ntt $(KAT_VEC) $(SOC_SIM) $(SE_FRAM_SV) build/boot-v2.hex build/boot-v2.hex.pin build/se-fram.mem tb/policy_fram_device.svh | build
+	iverilog -g2012 -s tb_se_bank -o build/se-bank.vvp $(SE_SRAM_SIM) tb/tb_se_bank.sv
+	vvp build/se-bank.vvp
+	iverilog -g2012 -DQUARC_SE_COMPACT -s tb_kue -o build/kue-sram.vvp $(SE_SRAM_SIM) $(SRC_kue)
+	vvp build/kue-sram.vvp
+	$(call run-sim,bus-sram,tb_bus,$(SE_SRAM_SIM) $(call se-sram-sources,$(SRC_bus)))
+	$(call run-sim,kem-private-sram,tb_kem_private,$(SE_SRAM_SIM) $(call se-sram-sources,$(SRC_kem-private)))
+	$(call run-sim,se-sram,tb_se_fram,$(SE_SRAM_SIM) -DQUARC_SE_FRAM -DPOLICY_COUNTER $(call se-sram-sources,$(SOC_SIM)) $(SE_FRAM_SV) tb/tb_se_fram.sv)
+
+.PHONY: floorplan-asic-se
+floorplan-asic-se: estimate-asic-se-sram
+	scripts/se_floorplan.sh
+	python3 scripts/se_floorplan_svg.py
+
+# Exploratory OpenROAD run. Each stage also accepts the prior ODB via
+# scripts/se_floorplan.sh for incremental engineering runs.
+.PHONY: power-asic-se place-asic-se cts-asic-se grt-asic-se
+power-asic-se: floorplan-asic-se
+	scripts/se_floorplan.sh power
+	scripts/se_floorplan.sh audit
+place-asic-se: power-asic-se
+	scripts/se_floorplan.sh place
+	scripts/se_floorplan.sh legalize
+cts-asic-se: place-asic-se
+	scripts/se_floorplan.sh cts
+	scripts/se_floorplan.sh verify
+	scripts/se_floorplan.sh hold
+	python3 scripts/se_floorplan_svg.py --stage hold
+grt-asic-se: cts-asic-se
+	scripts/se_floorplan.sh route
+
+.PHONY: grt-asic-se-channels grt-asic-se-drivers grt-asic-se-edges
+grt-asic-se-channels grt-asic-se-drivers grt-asic-se-edges: estimate-asic-se-sram
+	set -e; for stage in floorplan power audit place legalize cts verify hold route; do \
+		SE_LAYOUT=$(@:grt-asic-se-%=%) scripts/se_floorplan.sh "$$stage"; \
+	done

@@ -19,6 +19,9 @@ LISTS = {
     "quarc_rot_image": "rtl/rot/quarc_rot_image.f",
     "quarc_rot_recovery": "rtl/rot/quarc_rot_recovery.f",
     "quarc_policy_init": "rtl/rot/quarc_policy_init.f",
+    "quarc_policy_counter": "rtl/rot/quarc_policy_counter.f",
+    "quarc_policy_fram": "rtl/rot/quarc_policy_fram.f",
+    "quarc_policy_media": "rtl/rot/quarc_policy_media.f",
     "quarc_policy_nvm": "rtl/rot/quarc_policy_nvm.f",
     "quarc_rot_v1": "rtl/rot/quarc_rot_v1.f",
     "quarc_rot_storage": "rtl/rot/quarc_rot_storage.f",
@@ -39,6 +42,9 @@ rtl/rot/quarc_rot_slots.sv formal/rot_slots.sby tb/tb_rot_slots.sv docs/rot-slot
 rtl/rot/quarc_rot_image.sv formal/rot_image.sby tb/tb_rot_image.sv docs/rot-image.md
 rtl/rot/quarc_rot_recovery.sv formal/rot_recovery.sby docs/rot-recovery.md
 rtl/rot/quarc_policy_init.sv tb/tb_policy_init.sv formal/policy_init.sby
+rtl/rot/quarc_policy_counter.sv formal/policy_counter.sby docs/policy-counter.md
+rtl/rot/quarc_policy_fram.sv tb/tb_policy_fram.sv tb/policy_fram_device.svh docs/policy-fram.md
+rtl/rot/quarc_policy_media.sv tb/tb_policy_media.sv formal/policy_media.sby
 rtl/rot/quarc_policy_nvm.sv tb/tb_policy_nvm.sv formal/policy_nvm.sby
 rtl/policy_store.sv rtl/lifecycle.sv rtl/rollback.sv rtl/rot/quarc_rot_v1.sv
 rtl/rot/quarc_rot_anchors.sv rtl/rot/quarc_rot_provision.sv
@@ -62,6 +68,9 @@ def collect():
     sources.update({"README.md": "ip/rot/README.md", "Makefile": "ip/rot/Makefile"})
     data = read_sources(sources, EXCLUDED_LINKS)
     lists = {name: data[path].decode().splitlines() for name, path in LISTS.items()}
+    counter = lists.pop("quarc_policy_counter")
+    if counter != lists["quarc_policy_media"] + lists["quarc_policy_fram"] + ["rtl/rot/quarc_policy_counter.sv"]:
+        raise ValueError("Counter configuration has inconsistent dependencies")
     managed = lists.pop("quarc_rot_managed")
     expected = (lists["quarc_rot_v1"] + lists["quarc_policy_init"]
                 + lists["quarc_policy_nvm"] + ["rtl/rot/quarc_rot_managed.sv"])
@@ -73,7 +82,7 @@ def collect():
                      + ["rtl/rot/quarc_rot_boot.sv"])
     if boot != expected_boot:
         raise ValueError("Combined boot configuration has inconsistent dependencies")
-    rtl = [f for files in lists.values() for f in files] + [managed[-1], boot[-1]]
+    rtl = [f for files in lists.values() for f in files] + [managed[-1], boot[-1], counter[-1]]
     if sorted(rtl) != sorted(f for f in FILES if f.startswith("rtl/")):
         raise ValueError("RTL manifests and package allowlist disagree")
     manifest = {

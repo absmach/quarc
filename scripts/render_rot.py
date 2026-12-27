@@ -33,7 +33,9 @@ def render(profile, top, suffix=""):
                                  box.enlarged(box.width() * 0.02), False)
 
 
-if sys.argv[1:] == ["--sram"]:
+if sys.argv[1:] == ["--counter"]:
+    render("counter", "quarc_policy_counter")
+elif sys.argv[1:] == ["--sram"]:
     render("sram32", "quarc_rot_boot", "_sram")
 else:
     render("mc", "quarc_rot_v1")

@@ -5,7 +5,7 @@ import re
 import sys
 
 rtl = Path(sys.argv[1]).read_text()
-top = re.search(r"^module (quarc_rot_v1|quarc_rot_managed|quarc_rot_nor_storage|quarc_rot_boot)\(", rtl, re.M)[1]
+top = re.search(r"^module (quarc_policy_counter|quarc_rot_v1|quarc_rot_managed|quarc_rot_nor_storage|quarc_rot_boot)\(", rtl, re.M)[1]
 ports = re.findall(r"^  input (\[\d+:0\] )?(\w+);", rtl, re.M)
 cells = re.findall(r"^  (sky130_fd_sc_hd__\w+) [^;]+?\((.*?)\);", rtl, re.M | re.S)
 state = []
@@ -34,11 +34,16 @@ if not state or not any(name == "cold_ni" for _, name in ports):
 width = f"[{len(state)-1}:0]"
 print(rtl.replace(");", f", snapshot);\n  output {width} snapshot;", 1)
       .replace("endmodule", "assign snapshot = {" + ",".join(state) + "};\nendmodule"))
+# The SPI engine has its own power domain and drains through client resets.
+resets = {"cold_ni", "por_ni"} if top == "quarc_policy_counter" else {"cold_ni"}
+if not resets.issubset({name for _, name in ports}):
+    sys.exit("Missing power-domain reset")
 inputs = [f"input {size}{side}_{name}" for side in "ab" for size, name in ports
-          if name != "cold_ni"]
+          if name not in resets]
 print("module reset_miter(output same,", ", ".join(inputs), ");")
 for side in "ab":
     print(f"wire {width} {side};")
-    args = [f".{name}({side}_{name})" for _, name in ports if name != "cold_ni"]
-    print(f"{top} copy_{side}(.cold_ni(1'b0), .snapshot({side}),", ", ".join(args), ");")
+    args = [f".{name}({side}_{name})" for _, name in ports if name not in resets]
+    args.extend(f".{name}(1'b0)" for name in sorted(resets))
+    print(f"{top} copy_{side}(.snapshot({side}),", ", ".join(args), ");")
 print("assign same = a == b; endmodule")

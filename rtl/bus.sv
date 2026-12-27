@@ -15,7 +15,9 @@
 
 module quarc_bus #(
     parameter BOOT_ROM_FILE = "fw/boot.hex",
-    parameter int CLK_FREQ  = 15_000_000
+    parameter int CLK_FREQ  = 15_000_000,
+    parameter bit Compact = 0,
+    parameter bit OmitSlotZero = Compact
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -148,7 +150,7 @@ module quarc_bus #(
     // Decode the entire page address so MMIO cannot alias at other bases.
     wire data_crypto_sel = (data_addr[31:12] == 20'h10000);
     wire data_periph_sel = (data_addr[31:12] == 20'h20000);
-    wire data_ram_sel    = (data_addr[31:16] == 16'h0001) && (data_addr[15:14] == 2'b01 || data_addr[15:14] == 2'b10);
+    wire data_ram_sel    = (data_addr[31:16] == 16'h0001) && (data_addr[15:14] == 2'b01 || (!Compact && data_addr[15:14] == 2'b10));
     wire data_rom_sel    = (data_addr[31:15] == 17'h0) && !data_we;
     wire uart_sel        = data_periph_sel && (data_addr[11:8] == 4'h1);
     wire timer_sel       = data_periph_sel && (data_addr[11:8] == 4'h2);
@@ -373,7 +375,7 @@ module quarc_bus #(
     assign service_err = 0;
     assign service_rdata = 0;
 `endif
-    kem_private u_kem (
+    kem_private #(.OmitSlotZero(OmitSlotZero)) u_kem (
         .clk(clk), .rst_n(kem_rst_n),
         .commit(kem_commit), .command_allowed(lc_allowed && !blocked && service_allowed), .idle(kem_idle), .slot_valid(slot_valid),
         .bus_req(data_gnt && kem_sel), .bus_we(data_we), .bus_be(data_be),
@@ -386,11 +388,11 @@ module quarc_bus #(
     );
     assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq | kue_done | kue_error;
 
-    // ── Data RAM (0x0001_4000, 32 KiB) ────────────────────────────────────────
+    // ── Data RAM (0x0001_4000, 32 KiB or 16 KiB compact) ────────────────────────────────────────
     logic        ram_rvalid;
     logic [31:0] ram_rdata;
 
-    data_ram u_data_ram (
+    data_ram #(.Compact(Compact)) u_data_ram (
         .clk    (clk),
         .rst_n  (rst_n),
         .req    (data_gnt && data_ram_sel),
@@ -513,6 +515,8 @@ module quarc_bus #(
         past_valid <= 1;
         if (!past_valid) assume(!rst_n);
         assert($onehot0(selects));
+        if (Compact && data_addr >= 32'h0001_8000 && data_addr < 32'h0001_c000)
+            assert(selects == 0);
         if (data_addr[31:12] == 20'h00020) assert(selects == 0);
         if (blocked) begin
             assert(!kem_sel && !trng_sel);

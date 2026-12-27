@@ -8,6 +8,14 @@ config=config.mk
 top=quarc_rot_v1
 bench=tb_quarc_rot
 extra_tb=()
+sweep=0
+if [[ ${1:-} == sweep-* ]]; then
+    sweep=1
+    case "$1" in
+        sweep-mc|sweep-managed|sweep-nor|sweep-boot|sweep-counter) set -- "${1#sweep-}" ;;
+        *) echo "Unsupported clock sweep: $1" >&2; exit 2 ;;
+    esac
+fi
 case ${1:-} in
     audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram|synth-sram|test-sram)
         work=build/asic-rot-sram32
@@ -21,6 +29,12 @@ case ${1:-} in
         top=quarc_rot_boot
         bench=tb_rot_combined
         extra_tb=(tb/rot_nor_device.sv) ;;
+    counter|synth-counter|sta-counter)
+        work=build/asic-rot-counter
+        config=counter.mk
+        top=quarc_policy_counter
+        bench=tb_policy_fram
+        extra_tb=(-DPOLICY_COUNTER -f rtl/rot/quarc_rot_managed.f) ;;
     nor|synth-nor|sta-nor)
         work=build/asic-rot-nor
         config=nor.mk
@@ -33,12 +47,14 @@ case ${1:-} in
         top=quarc_rot_managed
         bench=tb_rot_managed ;;
     mc|sta-mc) work=build/asic-rot-mc; config=multicorner.mk ;;
-    render-sram)
+    render-counter|render-sram)
+        profile=counter
+        if [[ $1 == render-sram ]]; then profile=sram32; fi
         docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD/build/asic-rot-sram32/results:/src/build/asic-rot-sram32/results:ro" \
+            -v "$PWD/build/asic-rot-$profile/results:/src/build/asic-rot-$profile/results:ro" \
             -v "$PWD/scripts/render_rot.py:/src/render_rot.py:ro" \
             -v "$PWD/docs/assets:/src/docs/assets" -w /src "$image" \
-            /opt/orfs-python/bin/python3 render_rot.py --sram
+            /opt/orfs-python/bin/python3 render_rot.py "--${1#render-}"
         exit 0 ;;
     render)
         docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -51,7 +67,7 @@ case ${1:-} in
             /opt/orfs-python/bin/python3 render_rot.py
         exit 0 ;;
     check|synth|sta|"") ;;
-    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed|nor|synth-nor|sta-nor|boot|synth-boot|sta-boot|audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram|synth-sram|test-sram|render-sram|render]" >&2; exit 2 ;;
+    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed|counter|synth-counter|sta-counter|nor|synth-nor|sta-nor|boot|synth-boot|sta-boot|audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram|synth-sram|test-sram|render-sram|render-counter|render]" >&2; exit 2 ;;
 esac
 mkdir -p "$work"
 if [[ $config == sram.mk ]]; then
@@ -106,6 +122,21 @@ replay_corners() {
             { tail -20 /work/corners/scenes.log; exit 1; }'
     python3 scripts/check_rot_corners.py "$work/corners"
 }
+if ((sweep)); then
+    prepare_corners
+    run_orfs 'source env.sh
+        mkdir -p /work/sweep
+        for mhz in 25 32 40 50; do
+            export SWEEP_MHZ=$mhz
+            log=/work/sweep/$mhz.log
+            openroad -no_init -threads 1 -exit /src/asic/rot/scenes.tcl </dev/null >"$log" 2>&1 ||
+                { tail -20 "$log"; exit 1; }
+            if grep -E "^(\[?(ERROR|WARNING)|Warning:)" "$log"; then exit 1; fi
+            echo "$ROT_TOP $mhz MHz"
+            grep "^worst slack" "$log"
+        done'
+    exit 0
+fi
 case ${1:-} in
     audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram)
         run_orfs "python3 /src/asic/rot/check_sram.py /work/views/$name"
@@ -175,11 +206,11 @@ case ${1:-} in
             grep '^PASS:' "$work/$bench.log"
         done
         exit 0 ;;
-    mc|managed|synth-managed|nor|synth-nor|boot|synth-boot) prepare_corners ;;
-    sta|sta-mc|sta-managed|sta-nor|sta-boot) prepare_corners; replay_corners; exit 0 ;;
+    mc|counter|synth-counter|managed|synth-managed|nor|synth-nor|boot|synth-boot) prepare_corners ;;
+    sta|sta-mc|sta-counter|sta-managed|sta-nor|sta-boot) prepare_corners; replay_corners; exit 0 ;;
 esac
 run_flow synth
-if [[ $top != quarc_rot_nor_storage ]]; then
+if [[ $top != quarc_rot_nor_storage && $top != quarc_policy_counter ]]; then
     python3 scripts/check_rot_state.py "$netlists/1_2_yosys.v"
 fi
 run_orfs 'source env.sh; yosys -q -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_latch flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib; write_verilog -noattr /work/cells.v"'
@@ -201,14 +232,17 @@ for init in 0 1; do
         diff -u tb/vectors/rot-handoff.csv "$work/mapped.csv"
     fi
 done
-if [[ ${1:-} == synth || ${1:-} == synth-managed || ${1:-} == synth-nor || ${1:-} == synth-boot || ${1:-} == synth-sram ]]; then exit 0; fi
+if [[ ${1:-} == synth || ${1:-} == synth-counter || ${1:-} == synth-managed || ${1:-} == synth-nor || ${1:-} == synth-boot || ${1:-} == synth-sram ]]; then exit 0; fi
 run_flow finish
-if [[ $top != quarc_rot_nor_storage ]]; then
+if [[ $top == quarc_policy_counter ]]; then
+    grep -F "No difference was found." "$work/logs/$base/6_final_lec.log"
+fi
+if [[ $top != quarc_rot_nor_storage && $top != quarc_policy_counter ]]; then
     python3 scripts/check_rot_state.py "$netlists/6_final.v"
 fi
 python3 scripts/check_rot_route.py "$work/logs/$base"
-if [[ ${1:-} == mc || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then replay_corners; fi
-if [[ ${1:-} == check || ${1:-} == mc || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then
+if [[ ${1:-} == mc || ${1:-} == counter || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then replay_corners; fi
+if [[ ${1:-} == check || ${1:-} == mc || ${1:-} == counter || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then
     run_flow drc lvs
     test "$(cat "$work/reports/$base/6_drc_count.rpt")" = 0
     grep -F "Netlists match." "$work/logs/$base/6_lvs.log"

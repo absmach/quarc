@@ -14,7 +14,23 @@ while {[gets $fd line] >= 0} {
 close $fd
 set_scene sky130_fd_sc_hd__tt_025C_1v80
 read_db $design.odb
-read_sdc $design.sdc
+if {[info exists ::env(SWEEP_MHZ)]} {
+    # Change only the period. Retain the original absolute I/O budgets.
+    set mhz $::env(SWEEP_MHZ)
+    set in [open $design.sdc r]
+    set sdc [read $in]
+    close $in
+    set period [format %.6f [expr {1000.0 / $mhz}]]
+    if {[regsub -all {create_clock -name core -period 40\.0000 } $sdc "create_clock -name core -period $period " sdc] != 1} {
+        error "Expected one 25 MHz clock"
+    }
+    set out [open /work/sweep/$mhz.sdc w]
+    puts -nonewline $out $sdc
+    close $out
+    read_sdc /work/sweep/$mhz.sdc
+} else {
+    read_sdc $design.sdc
+}
 foreach scene $scenes {
     read_spef -scene $scene $design.spef
 }

@@ -1,0 +1,23 @@
+[tasks]
+policy
+scrub
+
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+policy: read_verilog -formal -sv keystore.sv kue.sv
+policy: chparam -set OmitSlotZero 1 kue
+scrub: plugin -i slang
+scrub: read_slang -DKUE_SCRUB_PROOF --top kue -G OmitSlotZero=1 keystore.sv kue.sv
+prep -top kue
+select -assert-any t:$check
+
+[files]
+rtl/keystore.sv
+rtl/kue.sv
+formal/kue_scrub.svh

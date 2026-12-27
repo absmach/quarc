@@ -86,3 +86,15 @@ arrival times, output requirements and interconnect to the rest of the
 system open. A consumer must time the complete paths through its verifier,
 memory locks, storage adapter and fetch gates with the real clock network.
 These measurements do not establish board timing, ASIC area or power.
+
+## Separate policy storage measurement, 27 December 2026
+
+Run `make policy-counter-ecp5` for the [Locked runtime counter](policy-counter.md)
+including the integrity controller and SPI F-RAM interface. With 16 OTP
+slots, ECP5-85K CABGA381 speed grade 6 and placement seed 1, the block
+used 1,547 TRELLIS_COMB and 308 TRELLIS_FF, with no block RAM or DSP.
+Internal Fmax was 82.34 MHz (+27.85 ns at 25 MHz). This measurement
+excludes the OTP adapter and the managed client. The default standalone SE
+image uses configuration-initialized registers. The optional SE F-RAM
+image integrates this block with four modeled OTP slots and routes at
+26.99 MHz for the full design.

@@ -8,15 +8,20 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [rot-boot.md](rot-boot.md) | Signed trial execution from A/B storage on Ibex |
+| [se-silicon.md](se-silicon.md) | Standalone product strategy, shuttle fit, measured operation cycles and ASIC clock sweep |
 | [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |
 | [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |
 | [crypto-package.md](crypto-package.md) | Build and verify the Crypto reference SoC evaluation archive |
+| [guides/ulx3s-policy.md](guides/ulx3s-policy.md) | Standalone SE FPGA with SPI F-RAM and modeled OTP |
 | [guides/ulx3s-crypto.md](guides/ulx3s-crypto.md) | ULX3S Crypto APB loopback, simulation and LED results |
 | [crypto-mailbox.md](crypto-mailbox.md) | Draft APB4 host interface, private service handshake and verification |
 | [rot-package.md](rot-package.md) | Build and verify the standalone RoT evaluation archive |
 | [rot-ecp5.md](rot-ecp5.md) | Matched 25 MHz resource and timing estimates for embedded RoT configurations |
 | [rot-storage.md](rot-storage.md) | Shared signing-anchor adapter, exclusive ownership and recovery |
 | [rot-managed.md](rot-managed.md) | Factory and runtime ownership of one protected policy port |
+| [policy-counter-asic.md](policy-counter-asic.md) | SKY130 HD implementation of the policy counter and serial memory interface |
+| [policy-counter.md](policy-counter.md) | OTP-backed bank selection and minimum firmware version |
+| [policy-fram.md](policy-fram.md) | SPI F-RAM physical format and controller |
 | [policy-nvm.md](policy-nvm.md) | Private protected memory port, publication and reset recovery |
 | [rot-combined.md](rot-combined.md) | Combined managed policy, SPI NOR and locked firmware staging |
 | [rot-nor.md](rot-nor.md) | SPI NOR bank storage and selector journal |

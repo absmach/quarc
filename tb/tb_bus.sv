@@ -7,6 +7,16 @@
 `timescale 1ns/1ps
 
 module tb_bus;
+`ifdef QUARC_SE_COMPACT
+    localparam bit Compact = 1;
+`else
+    localparam bit Compact = 0;
+`endif
+`ifdef QUARC_SE_SKY130
+    localparam bit OmitSlotZero = 1;
+`else
+    localparam bit OmitSlotZero = Compact;
+`endif
     reg clk = 0, rst_n = 0;
     always #20 clk = ~clk;
 
@@ -19,7 +29,8 @@ module tb_bus;
     reg [31:0] pc = 0;
     wire instr_valid, instr_err;
 
-    quarc_bus #(.BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
+    localparam integer Words = Compact ? 4096 : 8192;
+    quarc_bus #(.Compact(Compact), .OmitSlotZero(OmitSlotZero), .BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
         .clk(clk), .rst_n(rst_n),
         .version_floor(32'd3), .image_version(32'd5), .boot_confirmed(1'b0), .boot_confirm(),
         .policy_ready(1'b1), .policy_done(1'b0), .policy_state(2'b0), .lc_advance(),
@@ -50,7 +61,7 @@ module tb_bus;
             req = 1; we = w; addr = a; wdata = d; n = 0;
             #1;
             while (!gnt && n < 5000) begin @(negedge clk); #1; n = n + 1; end
-            if (!gnt) begin $display("FAIL: no grant for %h", a); $finish; end
+            if (!gnt) $fatal(1,"FAIL: no grant for %h", a);
             @(negedge clk);
         end
     endtask
@@ -59,7 +70,7 @@ module tb_bus;
         begin
             req = 0; n = 0;
             while (responses != grants && n < 5000) begin @(negedge clk); n = n + 1; end
-            if (responses != grants) begin $display("FAIL: %0d grants, %0d responses", grants, responses); $finish; end
+            if (responses != grants) $fatal(1,"FAIL: %0d grants, %0d responses", grants, responses);
         end
     endtask
     task rd(input [31:0] a, output [31:0] d); begin issue(0, a, 0); idle; d = last; end endtask
@@ -92,9 +103,20 @@ module tb_bus;
         repeat (4) @(negedge clk);
         rst_n = 1;
         @(negedge clk);
-        for (i = 0; i < 8192; i = i + 1) issue(1, RAM + 4*i, 32'hA5000000 + i);
+        for (i = 0; i < Words; i = i + 1) issue(1, RAM + 4*i, 32'hA5000000 + i);
         idle;
 
+        // Interleave accesses to distinct macros at the same row.
+        for (i = 0; i < Words; i = i + 512) begin
+            be = 4'b0101;
+            issue(1, RAM + 4*i, 32'h11223344);
+            be = 4'hf;
+            rd(RAM + 4*i, v);
+            if (v !== ((32'hA5000000 + i) & 32'hff00ff00 | 32'h00220044))
+                $fatal(1, "byte write failed at %d", i);
+            issue(1, RAM + 4*i, 32'hA5000000 + i);
+        end
+        idle;
         // SHA3-256("abc") with other devices accessed right behind each SHA-3
         // access, while it is still waiting
         for (i = 0; i < 5; i = i + 1) issue(1, SHA + 32'h2C, 32'h1234567 * (i + 1));
@@ -112,6 +134,13 @@ module tb_bus;
         if (v !== 32'h2D175C04) begin errors = errors + 1; $display("FAIL: digest word 2 is %h", v); end
         rd(32'h5000_0000, v);          // unmapped
         if (errs != 1) begin errors = errors + 1; $display("FAIL: %0d bus errors, expected 1", errs); end
+        if (Compact) begin
+            denied(0, RAM + 16384);
+            denied(1, RAM + 16384);
+            denied(0, RAM + 32764);
+            denied(1, RAM + 32764);
+            idle;
+        end
         fetch(32'h7FFC, 0);
         fetch(32'h8000, 1);
         fetch(RAM, 1);
@@ -142,7 +171,7 @@ module tb_bus;
         we = 1; addr = RAM + 32'h100; wdata = 32'hDEADBEEF;
         repeat (3) @(negedge clk);
 
-        for (i = 0; i < 8192; i = i + 1) begin
+        for (i = 0; i < Words; i = i + 1) begin
             rd(RAM + 4*i, v);
             if (v !== 32'hA5000000 + i) begin
                 errors = errors + 1;
@@ -151,7 +180,7 @@ module tb_bus;
         end
         if (strays != 0) begin errors = errors + 1; $display("FAIL: %0d requests seen without a grant", strays); end
         if (errors == 0) $display("PASS: bus");
-        else             $display("FAIL: %0d errors", errors);
+        else             $fatal(1,"FAIL: %0d errors", errors);
         $finish;
     end
 endmodule
