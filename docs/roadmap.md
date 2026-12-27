@@ -63,8 +63,14 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   a private scratch read never reaches the bus.
 - [ ] Qualify the host protection signal, trap handling and fault recovery
   without simulation-only access to the processor's internal registers.
-- [ ] Integrate durable slots, recovery selection, independent health
-  and confirmation. Verify interrupted installation across physical power loss.
+- [x] Bind a [trial watchdog](rot-health.md) to a supervisor decision.
+  In the [reference host](rot-boot.md#installation-and-confirmation), verify a
+  separate recovery image, confirm a release and restore floor and slot
+  after cold reset using retained word models.
+- [ ] Boot the restored slot and authenticate fallback after interruption
+  between floor and slot publication. Verify power loss at each boundary.
+- [ ] Integrate durable slots and an independent platform health supervisor.
+  Verify interrupted installation across physical power loss.
 - [ ] Connect a trusted provisioning path, device root and physical protected storage.
   Prove a cold boot cannot restore
   manufacturing privileges or a lower firmware version.

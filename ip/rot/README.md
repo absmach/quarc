@@ -28,6 +28,7 @@ CPU submodule or network access is required.
 | A/B storage | Add `-f rtl/rot/quarc_rot_slots.f` alongside volatile staging | `docs/rot-slots.md` |
 | Volatile staging | Add `-f rtl/rot/quarc_rot_image.f` and connect `quarc_rot_image` | `tb/tb_rot_image.sv` |
 | Factory policy initialization | Use `-f rtl/rot/quarc_policy_init.f` with exclusive memory ownership | `tb/tb_policy_init.sv` |
+| Trial watchdog | Add `-f rtl/rot/quarc_rot_health.f` to qualify independent health replies | `docs/rot-health.md` |
 | Recovery verification | Add `-f rtl/rot/quarc_rot_recovery.f` to qualify commit evidence | `docs/rot-recovery.md` |
 | Policy plus protected word port | Add `-f rtl/rot/quarc_policy_nvm.f` and connect `quarc_policy_nvm` | `tb/tb_policy_nvm.sv` |
 | Policy plus signing anchors | Add `-f rtl/rot/quarc_rot_storage.f` and instantiate `quarc_rot_storage` alongside the policy top | `tb/tb_rot_storage.sv` |

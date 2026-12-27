@@ -9,13 +9,14 @@ processor-independent RTL package and the standalone board image.
 ## Reproduce
 
 Install the [live ROM prerequisites](rot-rom.md#run-the-example) and run
-`make -j1 test-rot-boot` from the repository root. The test builds the
-Rust verifier, generates the signed test inputs, and compiles the Ibex
-simulation with Verilator. It needs no signing secrets. The public key
-and signature in the [vector generator](../tb/test_rot_rom.py) are for
-this 256-byte test application only.
+`make -j1 test-rot-boot` from the repository root. For installation and confirmation,
+run `make -j1 test-rot-confirm`. Both targets build the
+Rust verifier, generate the signed test inputs and compile the Ibex
+simulation with Verilator. They need no signing secrets. The public keys
+and signatures in the [vector generator](../tb/test_rot_rom.py) are for
+256-byte test images only.
 
-## Handoff
+## Trial-only handoff
 
 1. Read the Locked lifecycle record and version floor through the
    seven-word policy port. Read the preferred slot through a separate
@@ -52,13 +53,15 @@ this 256-byte test application only.
 | `0x30010000` | 16 KiB | R | Denied | Locked bytes for verification |
 | `0x40000000` | 512 B | RW | Denied | Response and setup registers |
 | `0x30020000` | 256 B | Denied | X | Signed test image |
+| `0x30030000` | 256 B | R | Denied | Recovery metadata |
+| `0x30040000` | 16 KiB | R | Denied | Recovery read window |
 | `0x50000000` | 8 B | Denied | RW | Test monitor |
 
 PMP defines upper bounds. The bus accepts only defined transactions.
-With `mseccfg.MML` set, the five machine entries have the lock bit set
+With `mseccfg.MML` set, the seven machine entries have the lock bit set
 and the two user entries have it clear. User code cannot change PMP
 CSRs. The monitor continues checking both user entries because privileged
-code could change them. The other nine entries are locked off.
+code could change them. The other seven entries are locked off.
 `mseccfg.MMWP` denies unmatched accesses. Rule lock bypass is clear.
 
 ## Simulation results
@@ -76,12 +79,46 @@ the same cycle that the window drops any pending fetch response.
 | B | Version 5, floor 6 | No application fetch |
 | B | Version 5, floor 3 | Monitor store, denied read, revocation |
 
+## Installation and confirmation
+
+The `+confirm` run uses the same Ibex, policy core and signed boot path
+with separate release and recovery keys. A trusted snapshot flag at
+`0x300000fc` selects recovery verification. Install the 64-word candidate
+in B while A remains preferred. Read B back into the locked window.
+The ROM verifies an independent version-5 recovery image (source 2,
+mask 4) and writes its private verdict at `0x40000040`. The
+[recovery controller](rot-recovery.md) binds that verdict to the
+attempt, source and digest. The ROM then verifies the candidate
+(mask 3) and responds at `0x40000000`. Both decisions use Ed25519.
+
+The update test program reports progress and loops. It does not issue
+the negative PMP probe used by the trial-only test. The [watchdog](rot-health.md)
+waits for a separate, attempt-tagged supervisor check. The test bench
+models that decision and verifies that the application marker alone
+cannot advance policy. An approved trial proceeds in this order.
+
+1. Pause the simulated host clock at a falling edge. Retain PMP while
+   execution permission is withdrawn during publication.
+2. Commit version 5 from floor 3 through the protected policy adapter.
+   Check the three inactive bank writes and selector update.
+3. Require policy confirmation before changing the preferred slot to B.
+   Read the selector back, cold reset, and check that both floor 5 and
+   preference B return with no stale confirmation or recovery verdict.
+
+All three installation cases passed in simulation. The negative cases
+change a recovery instruction or reject the running
+trial through the supervisor. Neither case may change the floor or
+preferred slot. An inactive slot may contain unconfirmed bytes.
+
 ## Limits
 
-The monitor store demonstrates execution only. Health, recovery and
-commit inputs stay inactive. The test supplies trusted metadata, expected
-digest, roles, lifecycle record and read-only media. The direct CSR taps,
-fault injection and monitor are simulation instrumentation. A product
+The monitor store demonstrates execution only. The test supplies trusted
+metadata, expected digests, roles, lifecycle record, an immutable recovery
+array and retained word models. It checks selector recovery after reset.
+A fresh execution from the restored slot remains untested. Automatic fallback between
+the two publications, physical power loss and a real platform health
+assessment remain open. The simulated host pause is a fixture convention.
+The direct CSR taps, fault injection and monitor are simulation instrumentation. A product
 must provide a trusted protection signal, gate the immutable handoff code
 separately from verifier data access, and qualify trap handling, register
 clearing, master identity, timeouts, recovery and durable updates.

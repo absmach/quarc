@@ -23,9 +23,11 @@ _start:
     put pmpaddr4, 0x1000003f
     put pmpaddr5, 0x0c00801f
     put pmpaddr6, 0x14000000
+    put pmpaddr7, 0x0c00c01f
+    put pmpaddr8, 0x0c0107ff
     put pmpcfg0, 0x99999b9d
-    put pmpcfg1, 0x801b1c9b
-    put pmpcfg2, 0x80808080
+    put pmpcfg1, 0x991b1c9b
+    put pmpcfg2, 0x80808099
     put pmpcfg3, 0x80808080
     csrwi 0x747, 3  # mseccfg.MML | MMWP
     check pmpaddr0, 0x04000fff
@@ -35,9 +37,11 @@ _start:
     check pmpaddr4, 0x1000003f
     check pmpaddr5, 0x0c00801f
     check pmpaddr6, 0x14000000
+    check pmpaddr7, 0x0c00c01f
+    check pmpaddr8, 0x0c0107ff
     check pmpcfg0, 0x99999b9d
-    check pmpcfg1, 0x801b1c9b
-    check pmpcfg2, 0x80808080
+    check pmpcfg1, 0x991b1c9b
+    check pmpcfg2, 0x80808099
     check pmpcfg3, 0x80808080
     check 0x747, 3
     li t0, 0x40000100

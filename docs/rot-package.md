@@ -1,7 +1,7 @@
 # Quarc RoT evaluation package
 
 The first draft, `0.1.0-draft.1`, packages the CPU-independent policy core
-and optional signing-anchor, policy NVM, factory, A/B storage, staging and recovery modules.
+and optional signing-anchor, policy NVM, factory, A/B storage, staging, health and recovery modules.
 The [managed profile](rot-managed.md) has a standalone compile list.
 The package includes the shared identity
 snapshot and the first-boot recovery correction described in the
