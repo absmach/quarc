@@ -8,6 +8,10 @@ use core::{arch::global_asm, panic::PanicInfo, ptr::write_volatile};
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "handoff")]
+global_asm!(include_str!("handoff.S"));
+
+#[cfg(not(feature = "handoff"))]
 global_asm!(
     ".section .entry,\"ax\"",
     ".global _start",
@@ -90,6 +94,14 @@ extern "C" fn boot() -> ! {
         // Only a final success marker may enable a positive verdict.
         core::arch::asm!("fence iorw, iorw");
         write_volatile(RESPONSE, if version.is_some() { 1 } else { 2 });
+        #[cfg(feature = "handoff")]
+        if version.is_some() {
+            // The platform separately gates instruction delivery on trial approval.
+            extern "C" {
+                fn enter_user() -> !;
+            }
+            enter_user();
+        }
     }
     loop {
         core::hint::spin_loop();

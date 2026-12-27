@@ -29,6 +29,30 @@ with open(sys.argv[1], "rb") as f:
     assert len(code) <= 32768
 
 
+def write_words(name, data):
+    Path("build/rot-rom." + name).write_text(
+        "".join(f"{word:08x}\n" for word, in struct.iter_unpack("<I", data)))
+
+
+if sys.argv[2:] == ["--handoff"]:
+    write_words("handoff", code.ljust(32768, b"\0"))
+    # Signed execution fixture, independent of the original byte-ramp vectors.
+    # Enter user mode at image offset 0x80. Signal the monitor, then probe scratch.
+    # lui t0,0x50000 / addi t1,zero,0x51 / sw t1,0(t0) / lui t0,0x20000 / lw t1,0(t0) / j .
+    app = bytes(128) + struct.pack(
+        "<6I", 0x500002b7, 0x05100313, 0x0062a023, 0x200002b7, 0x0002a303, 0x0000006f
+    ) + bytes(104)
+    app_key = bytes.fromhex("64e7f1537210ea116b365f40efaac393afd4a17b32ce4956e2accf01fba6f216")
+    app_meta = descriptor + bytes.fromhex(
+        "82603d78ae01e2c81d9b7158ce32b86349f6fe1d02d971e2217704841771f5ed"
+        "84ffae4fe3e6c0fadf64d81097e987a49e6553583effa7cada71ef7f6fc9d70e")
+    app_digest = hashlib.sha256(app).digest()
+    write_words("app", app)
+    write_words("appmeta", app_key + app_meta)
+    Path("build/rot-rom.appdigest").write_text(app_digest.hex() + "\n")
+    sys.exit(0)
+
+
 def run(attempt, source, expected, *, key=KEY, roles=7, revoked=0, floor=3,
         words=64, ram=PROGRAM, digest=DIGEST, meta=META):
     snapshot = struct.pack("<6I", attempt, source, words, floor, roles, revoked) + key + digest + meta
@@ -85,13 +109,6 @@ Path("build/rot-rom.vec").write_text("\n".join(vectors)+"\n")
 print(f"PASS: RV32IMC ROM {len(code)} bytes, {len(vectors)} checks")
 Path("build/rot-rom.digest").write_text(DIGEST.hex()+"\n")
 
-
-
-def write_words(name, data):
-    Path("build/rot-rom." + name).write_text(
-        "".join(f"{word:08x}\n" for word, in struct.iter_unpack("<I", data)))
-
-
 write_words("hex", PROGRAM.ljust(16384, b"\0"))
 write_words("code", code + bytes(32768-len(code)))
 write_words("meta", KEY + META)
@@ -100,16 +117,3 @@ write_words("meta", KEY + META)
 # accepted candidate. Exercise both intact and corrupted signature stores.
 Path("build/rot-recovery.vec").write_text(
     run(1, 2, 5) + "\n" + run(1, 2, 0, meta=change(META, 79)) + "\n")
-
-# Signed execution fixture, independent of the original byte-ramp vectors.
-# Ibex starts at boot_addr + 0x80. Write 0x51 to the test monitor and loop.
-# lui t0,0x50000 / addi t1,zero,0x51 / sw t1,0(t0) / jal zero,0
-app = bytes(128) + struct.pack("<4I", 0x500002b7, 0x05100313, 0x0062a023, 0x0000006f) + bytes(112)
-app_key = bytes.fromhex("a3eea1e8962123c1aad129869a3127517294c9ad36f95380ab212bbaa4509cee")
-app_meta = descriptor + bytes.fromhex(
-    "a1e63a4322973edcd7b494f8c401c5b6a151ccca3172320a6f6771bcc35d33cd"
-    "36622eb4c4a9ef0d4c5c2e9a6f6e5d665d9068126f90a70232defeecf2579603")
-app_digest = hashlib.sha256(app).digest()
-write_words("app", app)
-write_words("appmeta", app_key + app_meta)
-Path("build/rot-rom.appdigest").write_text(app_digest.hex() + "\n")

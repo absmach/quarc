@@ -366,7 +366,7 @@ sta-asic-rot-managed:
 
 # Integrated boot reference fixture, outside the CPU-independent RoT package.
 .PHONY: test-rot-boot
-test-rot-boot: rot-rom $(IBEX_V)
+test-rot-boot: rot-boot-rom $(IBEX_V)
 	@mkdir -p build/vl/rot-boot
 	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
 		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM \
@@ -375,3 +375,9 @@ test-rot-boot: rot-rom $(IBEX_V)
 		-f rtl/rot/quarc_rot_image.f rtl/rot/quarc_rom_response.sv \
 		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_boot.sv
 	build/vl/rot-boot/Vtb_rot_boot
+
+.PHONY: rot-boot-rom
+rot-boot-rom: | build
+	cargo build --locked --release -j1 --manifest-path fw/rot-rom/Cargo.toml \
+		--features handoff --target-dir "$(ROT_CARGO)-handoff" --target $(ROT_TARGET)
+	$(ROT_PYTHON) tb/test_rot_rom.py "$(ROT_CARGO)-handoff/$(ROT_TARGET)/release/quarc-rot-rom" --handoff

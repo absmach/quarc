@@ -79,9 +79,10 @@ verdict and exclude loading. Only the approved case permitted the test
 fetch. Budget independent verification and total boot deadlines
 using maximum image sizes, realistic bus contention and fault handling.
 
-The fixture supplies trusted master identity, valid policy, expected
+The verifier-only fixture supplies trusted master identity, valid policy, expected
 digest and the PMP lock signal. The live instance obtains the RAM lock
-from the image window. It neither programs PMP nor tests physical isolation. Protect
+from the image window. The separate [handoff build](rot-boot.md) programs
+and checks PMP on Ibex. Physical isolation still needs validation. Protect
 the snapshot and code mapping, restrict the response port to immutable
 code, flush pending writes on abort and erase scratch on exit. Production
 integration must enforce execution bounds, retry limits, watchdogs,

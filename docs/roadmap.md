@@ -58,8 +58,11 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] Demonstrate [signed trial boot](rot-boot.md) from both modeled
   slots with the managed policy port and a real Ibex instruction stream
   in simulation. Reject signature, payload and version failures.
-- [ ] Establish and verify locked PMP before application entry in the
-  reference handoff. Isolate verifier state across the transition.
+- [x] Configure and read back Ibex PMP in the [reference host](rot-boot.md).
+  Wipe scratch, enter user mode without resetting PMP and check that
+  a private scratch read never reaches the bus.
+- [ ] Qualify the host protection signal, trap handling and fault recovery
+  without simulation-only access to the processor's internal registers.
 - [ ] Integrate durable slots, recovery selection, independent health
   and confirmation. Verify interrupted installation across physical power loss.
 - [ ] Connect a trusted provisioning path, device root and physical protected storage.

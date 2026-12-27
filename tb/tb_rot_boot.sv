@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Reference integration only. Read-only storage models and external PMP
-// attestation stand in for platform hardware. No trial can commit here.
+// Reference integration only. Read-only storage models stand in
+// for platform hardware. No trial can commit here.
 `timescale 1ns/1ps
 `default_nettype none
 module tb_rot_boot;
-    logic clk=0, cold=0, select_slot=0, start=0, corrupt=0, pmp=1;
+    logic clk=0, cold=0, select_slot=0, start=0, corrupt=0, revoke=0;
     logic [31:0] attempt=0, policy[0:6], media[0:130], payload[0:63];
     logic [255:0] measurement[0:0];
     wire slot_ready, slot_fault, staged, load, push, last, accept, locked, image_fault;
@@ -15,6 +15,8 @@ module tb_rot_boot;
     always_ff @(posedge clk) policy_done <= cold && policy_req && !policy_done;
     wire [1:0] slot, source;
     wire rom, app, ready, verifying, trial, debug_en;
+    wire protected_map, denied_probe;
+    wire pmp = protected_map && !revoke;
     wire [3:0] failure;
     wire wr, verdict, signed_ok, key_ok, read_en, fetch, marker, valid, denied;
     wire [31:0] addr, data, id, version, offset, word_out;
@@ -72,12 +74,15 @@ module tb_rot_boot;
         .verdict_source_o(verdict_source), .verdict_image_o(digest)
     );
 
-    // Hold the same core in reset across the source switch. The verifier
-    // cannot supply an instruction to the application or vice versa.
-    logic prior_app;
-    always_ff @(posedge clk) prior_app <= app;
-    wire run = cold && ((verifying && !verdict) || (app && prior_app));
-    rot_rom_cpu #(.Metadata("build/rot-rom.appmeta")) cpu (
+    // Start the immutable setup code in Idle. Keep the CPU and its
+    // protection registers live through verification, cleanup and MRET.
+    logic running;
+    // Withdraw the CPU grant in the same cycle as the external fault.
+    // The window deliberately discards outstanding replies on revocation.
+    wire run = cold && !revoke && running;
+    always_ff @(posedge clk) running <= cold && staged && (rom || app);
+    rot_rom_cpu #(.Metadata("build/rot-rom.appmeta"), .Code("build/rot-rom.handoff")) cpu (
+        .protected_map(protected_map), .denied_probe(denied_probe),
         .clk(clk), .run(run), .application(app), .corrupt(corrupt),
         .attempt(attempt), .source(source), .words(length), .minimum(minimum),
         .digest(measurement[0]), .ram_read(read_en), .ram_valid(valid),
@@ -86,18 +91,26 @@ module tb_rot_boot;
     );
 
     logic approved, fetched;
+    integer wipe_count;
+
     always_ff @(posedge clk) begin
         if (!cold) begin
             approved <= 0;
             fetched <= 0;
+            wipe_count <= 0;
         end else begin
+            if (app && cpu.dreq && addr[31:14] == 18'h08000) begin
+                if (!cpu.we || be != 15 || data != 0 || addr != 32'h2000_0000 + 4*wipe_count)
+                    $fatal(1,"scratch wipe ordering");
+                wipe_count <= wipe_count + 1;
+            end
             if (verdict) approved <= signed_ok && key_ok;
             if (slot_write || policy_write || slot_fault || policy_fault || image_fault ||
                 denied || debug_en || (rom && app)) $fatal(1,"boot isolation");
             if ((app || fetch || marker) && !(approved && trial && locked && staged && pmp))
                 $fatal(1,"unapproved application");
             if (fetch) begin
-                if (!fetched && offset != 32) $fatal(1,"wrong reset vector");
+                if (!fetched && (offset != 32 || wipe_count != 4096)) $fatal(1,"wrong reset vector");
                 fetched <= 1;
             end
             if (marker && !fetched) $fatal(1,"marker before fetch");
@@ -112,7 +125,7 @@ module tb_rot_boot;
         integer base;
         bit good;
         cold=0; tick();
-        pmp=1; attempt++; corrupt=bad_signature;
+        revoke=0; attempt++; corrupt=bad_signature;
         good=!(bad_signature || changed || rollback);
         record={2'd2,rollback ? 32'd6 : 32'd3};
         {policy[2],policy[1],policy[0]}={28'd0,~record,record};
@@ -126,7 +139,11 @@ module tb_rot_boot;
         cold=1;
         while (!slot_ready) tick();
         select_slot=1; tick(); select_slot=0;
-        while (!ready) tick();
+        repeat (2000) begin
+            if (ready) break;
+            tick();
+        end
+        if (!ready || !protected_map) $fatal(1,"PMP setup failed pc=%h",cpu.pc);
         if (source !== {1'b0,bank} || length != 64 || minimum != record[31:0])
             $fatal(1,"wrong snapshot");
         start=1; tick(); start=0;
@@ -137,14 +154,19 @@ module tb_rot_boot;
         tick();
         if (good) begin
             if (!trial || !app) $fatal(1,"missing trial");
-            repeat (100) begin
+            repeat (100000) begin
                 if (marker) break;
                 tick();
             end
             if (!marker) $fatal(1,"application did not execute");
-            tick(); pmp=0; #1;
-            if (app || fetch || valid || marker) $fatal(1,"late revocation");
-            tick(); pmp=1;
+            repeat (32) begin
+                if (denied_probe) break;
+                tick();
+            end
+            if (!denied_probe) $fatal(1,"missing user PMP fault");
+            tick(); revoke=1; #1;
+            if (run || app || fetch || valid || marker) $fatal(1,"late revocation");
+            tick(); revoke=0;
         end
         repeat (12) begin
             tick();
@@ -156,10 +178,10 @@ module tb_rot_boot;
         $fflush();
     endtask
     initial begin
+        boot(1,0,0,1);
         boot(0,0,0,0);
         boot(1,1,0,0);
         boot(0,0,1,0);
-        boot(1,0,0,1);
         boot(1,0,0,0);
         $display("PASS: managed RoT, A/B staging, signed Ibex execution and revocation");
         $finish;

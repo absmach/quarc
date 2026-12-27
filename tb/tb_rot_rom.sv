@@ -95,6 +95,7 @@ module tb_rot_rom;
     );
     rot_rom_cpu cpu (
         .application(1'b0), .minimum(32'd3), .fetch(), .fetch_offset(), .marker(),
+        .protected_map(), .denied_probe(),
         .clk(clk), .run(verifying && rom), .corrupt(corrupt),
         .attempt(attempt), .words(length), .source(loaded_source),
         .digest(measured), .ram_read(ram_read), .ram_valid(ram_valid), .ram_word(ram_word),
