@@ -32,7 +32,8 @@ The bench streams 64 words and supplies the captured length and source
 to the verifier. It checks a valid image, a corrupted signature and a
 payload with one changed bit. After each decision the bench requests an
 instruction word from the window. Only trial approval permits that read.
-The synthetic payload never executes. The separate
+The synthetic payload never executes in this test. The [signed trial boot](rot-boot.md)
+uses a separate executable image and checks a store by the application. The
 [update test](rot-recovery.md) replays verifier responses through
 confirmation and cold policy recovery with `make test-rot-update`.
 

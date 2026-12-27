@@ -7,6 +7,8 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [rot-boot.md](rot-boot.md) | Signed trial execution from A/B storage on Ibex |
+| [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |
 | [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |
 | [crypto-package.md](crypto-package.md) | Build and verify the Crypto reference SoC evaluation archive |
 | [guides/ulx3s-crypto.md](guides/ulx3s-crypto.md) | ULX3S Crypto APB loopback, simulation and LED results |

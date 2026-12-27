@@ -363,3 +363,15 @@ check-asic-rot-managed:
 
 sta-asic-rot-managed:
 	scripts/asic_rot.sh sta-managed
+
+# Integrated boot reference fixture, outside the CPU-independent RoT package.
+.PHONY: test-rot-boot
+test-rot-boot: rot-rom $(IBEX_V)
+	@mkdir -p build/vl/rot-boot
+	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
+		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM \
+		--top-module tb_rot_boot -Mdir build/vl/rot-boot \
+		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_slots.f \
+		-f rtl/rot/quarc_rot_image.f rtl/rot/quarc_rom_response.sv \
+		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_boot.sv
+	build/vl/rot-boot/Vtb_rot_boot

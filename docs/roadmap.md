@@ -1,5 +1,7 @@
 # Secure element roadmap
 
+See the [IP release plan](release-plan.md) for milestones and exit criteria.
+
 This roadmap covers the standalone SE product, which incorporates Crypto
 and RoT. See the [IP family strategy](ip-family.md) for portfolio decisions
 and the [embedded RoT contract](rot.md) for the CPU-independent interface.
@@ -53,8 +55,13 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   immutable readback and separate verifier and application permissions.
 - [x] Exercise [A/B installation](rot-slots.md) and reset recovery over a
   retained logical word port with modeled confirmation.
-- [ ] Integrate durable firmware slots, recovery selection and the CPU
-  handoff. Verify interrupted installation across physical power loss.
+- [x] Demonstrate [signed trial boot](rot-boot.md) from both modeled
+  slots with the managed policy port and a real Ibex instruction stream
+  in simulation. Reject signature, payload and version failures.
+- [ ] Establish and verify locked PMP before application entry in the
+  reference handoff. Isolate verifier state across the transition.
+- [ ] Integrate durable slots, recovery selection, independent health
+  and confirmation. Verify interrupted installation across physical power loss.
 - [ ] Connect a trusted provisioning path, device root and physical protected storage.
   Prove a cold boot cannot restore
   manufacturing privileges or a lower firmware version.

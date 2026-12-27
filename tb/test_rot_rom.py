@@ -100,3 +100,16 @@ write_words("meta", KEY + META)
 # accepted candidate. Exercise both intact and corrupted signature stores.
 Path("build/rot-recovery.vec").write_text(
     run(1, 2, 5) + "\n" + run(1, 2, 0, meta=change(META, 79)) + "\n")
+
+# Signed execution fixture, independent of the original byte-ramp vectors.
+# Ibex starts at boot_addr + 0x80. Write 0x51 to the test monitor and loop.
+# lui t0,0x50000 / addi t1,zero,0x51 / sw t1,0(t0) / jal zero,0
+app = bytes(128) + struct.pack("<4I", 0x500002b7, 0x05100313, 0x0062a023, 0x0000006f) + bytes(112)
+app_key = bytes.fromhex("a3eea1e8962123c1aad129869a3127517294c9ad36f95380ab212bbaa4509cee")
+app_meta = descriptor + bytes.fromhex(
+    "a1e63a4322973edcd7b494f8c401c5b6a151ccca3172320a6f6771bcc35d33cd"
+    "36622eb4c4a9ef0d4c5c2e9a6f6e5d665d9068126f90a70232defeecf2579603")
+app_digest = hashlib.sha256(app).digest()
+write_words("app", app)
+write_words("appmeta", app_key + app_meta)
+Path("build/rot-rom.appdigest").write_text(app_digest.hex() + "\n")
