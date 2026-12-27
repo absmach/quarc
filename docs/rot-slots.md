@@ -45,7 +45,8 @@ on any fault. Dropping a request cannot cancel an accepted physical write.
 A power cut after a floor increase and before selector publication can
 leave the preferred firmware below the floor. Keep an independent
 [recovery source](rot-recovery.md) eligible at the new floor. The platform
-must invoke it on failure, including a corrupt selector. Never lower the
+must invoke it on failure, including a corrupt selector. The optional
+[fallback sequencer](rot-fallback.md) handles this retry. Never lower the
 floor to recover. Protect the only eligible copy before retrying installation.
 
 ## Evidence

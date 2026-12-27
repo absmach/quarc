@@ -8,7 +8,7 @@ module rot_rom_cpu #(
     parameter string Code = "build/rot-rom.code"
 ) (
     input wire clk, run, corrupt,
-    input wire application, update, damage_backup,
+    input wire application, update, restoring, damage_backup,
     input wire [255:0] backup_digest,
     input wire [31:0] attempt, words, minimum,
     output wire fetch, marker, protected_map, denied_probe,
@@ -23,10 +23,11 @@ module rot_rom_cpu #(
     output wire [3:0] be
 );
     logic [31:0] rom[0:8191], scratch[0:4095], meta[0:27];
-    logic [31:0] backup[0:63], backup_meta[0:27];
+    logic [31:0] backup[0:63], backup_meta[0:27], old_meta[0:27];
     initial begin
         $readmemh(Code,rom);
         if (update) begin
+            $readmemh("build/rot-rom.oldmeta",old_meta);
             $readmemh("build/rot-rom.releasemeta",meta);
             $readmemh("build/rot-rom.rescue",backup);
             $readmemh("build/rot-rom.rescuemeta",backup_meta);
@@ -65,12 +66,14 @@ module rot_rom_cpu #(
     assign fetch = run && application && protected_map && ireq && in_window;
     assign fetch_offset = (pc - 32'h3002_0000) >> 2;
     assign marker = run && application && user_mode && dreq && we && be == 15 &&
-                    addr == 32'h5000_0000 && data == 32'h51;
+                    addr == 32'h5000_0000 && data == (restoring ? 32'h50 + {30'b0,source} : 32'h51);
     assign ram_read = run && !application && dreq && !we && addr[31:14] == 18'h0c004;
     logic ram_pending, fetch_pending;
     assign write = run && !application && dreq && we && addr[31:8] == 24'h400000;
     wire [7:0] index = addr[9:2];
     wire backup_snapshot = update && addr[31:8] == 24'h300300;
+    wire rescue_key = backup_snapshot || (restoring && source == 2);
+    wire old_key = restoring && source == 0;
     wire [255:0] selected_digest = backup_snapshot ? backup_digest : digest;
     wire [31:0] chunk = selected_digest[255-32*(index-14)-:32];
     always_ff @(posedge clk) begin
@@ -96,7 +99,7 @@ module rot_rom_cpu #(
                 if (!write) $fatal(1,"FAIL: unexpected write %h",addr);
             end else if (addr[31:15] == 17'h02000) rdata <= rom[addr[14:2]];
             else if (addr[31:14] == 18'h0c004) rdata <= 0;
-            else if (addr == 32'h3000_00fc) rdata <= {31'b0,update};
+            else if (addr == 32'h3000_00fc) rdata <= {31'b0,update && !restoring};
             else if (update && addr[31:8] == 24'h300400)
                 rdata <= backup[addr[7:2]] ^ {31'd0,damage_backup && addr[7:2] == 33};
             else if ((addr[31:8] == 24'h300000 || backup_snapshot) && index < 42) begin
@@ -105,12 +108,14 @@ module rot_rom_cpu #(
                     1: rdata <= backup_snapshot ? 2 : {30'b0,source};
                     2: rdata <= backup_snapshot ? 64 : words;
                     3: rdata <= minimum;
-                    4: rdata <= backup_snapshot ? 4 : update ? 3 : 7;
+                    4: rdata <= rescue_key ? 4 : update ? 3 : 7;
                     5: rdata <= 0;
                     default: begin
-                        if (index < 14) rdata <= backup_snapshot ? backup_meta[index-6] : meta[index-6];
+                        if (index < 14) rdata <= rescue_key ? backup_meta[index-6] :
+                                                 old_key ? old_meta[index-6] : meta[index-6];
                         else if (index < 22) rdata <= {chunk[7:0],chunk[15:8],chunk[23:16],chunk[31:24]};
-                        else if (backup_snapshot) rdata <= backup_meta[index-14];
+                        else if (rescue_key) rdata <= backup_meta[index-14];
+                        else if (old_key) rdata <= old_meta[index-14];
                         else rdata <= meta[index-14] ^ {31'd0,corrupt && index == 41};
                     end
                 endcase

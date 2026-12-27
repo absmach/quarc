@@ -7,6 +7,7 @@ from package_ip import finish, git, package, read_sources
 VERSION = "0.1.0-draft.1"
 NAME = f"quarc-rot-{VERSION}"
 LISTS = {
+    "quarc_rot_fallback": "rtl/rot/quarc_rot_fallback.f",
     "quarc_rot_health": "rtl/rot/quarc_rot_health.f",
     "quarc_rot_managed": "rtl/rot/quarc_rot_managed.f",
     "quarc_rot_slots": "rtl/rot/quarc_rot_slots.f",
@@ -20,6 +21,7 @@ LISTS = {
 # No directory scans. New design files and fixtures require explicit review.
 FILES = """
 LICENSE LICENSE-HARDWARE
+rtl/rot/quarc_rot_fallback.sv formal/rot_fallback.sby tb/tb_rot_fallback.sv tb/tb_rot_powercut.sv docs/rot-fallback.md
 rtl/rot/quarc_rot_health.sv formal/rot_health.sby tb/tb_rot_health.sv docs/rot-health.md
 rtl/rot/quarc_rot_managed.sv formal/rot_managed.sby tb/tb_rot_managed.sv docs/rot-managed.md
 rtl/rot/quarc_rot_slots.sv formal/rot_slots.sby tb/tb_rot_slots.sv docs/rot-slots.md

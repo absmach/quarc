@@ -7,7 +7,20 @@ module tb_rot_boot;
     logic clk=0, cold=0, select_slot=0, start=0, corrupt=0, revoke=0;
     logic [31:0] attempt=0, policy[0:6], media[0:130], payload[0:63];
     logic [255:0] measurement[0:0];
-    bit update = $test$plusargs("confirm");
+    bit restore_test = $test$plusargs("restore");
+    bit update = $test$plusargs("confirm") || $test$plusargs("restore");
+    logic restoring=0;
+    logic [31:0] old_payload[0:63], saved_policy[0:6], saved_media[0:130];
+    logic [255:0] old_digest[0:0];
+    wire retry_flush, retry_halt, primary_start, rescue_start, rescue, retry_start;
+    wire [31:0] retry_attempt;
+    logic [6:0] sent_rescue;
+    logic rejected_old, rejected_rescue;
+    wire flush = restoring && retry_flush;
+    wire backup_boot = restoring && rescue;
+    wire installing = update && !restoring;
+    wire launch = restoring ? retry_start : start;
+    wire [31:0] tag = restoring ? retry_attempt : attempt;
     logic damage_backup=0, check_valid=0, check_ok=0, commit_req=0;
     logic pause=0, publish=0;
     logic [255:0] rescue_digest[0:0];
@@ -36,9 +49,16 @@ module tb_rot_boot;
     wire [3:0] be;
     wire [1:0] verdict_source;
     wire [255:0] digest;
+    wire [255:0] expected_digest = backup_boot ? rescue_digest[0] :
+        restoring && source == 0 ? old_digest[0] : measurement[0];
+    wire rescue_push = backup_boot && accept && sent_rescue < 64;
+    wire [31:0] rescue_word = cpu.backup[sent_rescue[5:0]] ^
+                              {31'b0,damage_backup && sent_rescue == 33};
     always #5 clk=!clk;
     initial begin
         if (update) begin
+            $readmemh("build/rot-rom.old",old_payload);
+            $readmemh("build/rot-rom.olddigest",old_digest);
             $readmemh("build/rot-rom.release",payload);
             $readmemh("build/rot-rom.releasedigest",measurement);
             $readmemh("build/rot-rom.rescuedigest",rescue_digest);
@@ -48,10 +68,29 @@ module tb_rot_boot;
         end
     end
 
+    quarc_rot_fallback fallback (
+        .clk_i(clk), .cold_ni(cold && restoring), .rst_ni(1'b1), .abort_i(1'b0),
+        .slot_ready_i(slot_ready), .slot_fault_i(slot_fault), .image_fault_i(image_fault),
+        .policy_fault_i(policy_fault), .ready_i(ready), .trial_i(trial), .source_i(source),
+        .failure_i(failure), .slot_start_o(primary_start), .rescue_start_o(rescue_start),
+        .rescue_o(rescue), .start_o(retry_start), .attempt_o(retry_attempt),
+        .flush_o(retry_flush), .halt_o(retry_halt)
+    );
+    always_ff @(posedge clk) begin
+        if (!cold || flush) sent_rescue <= 0;
+        else if (rescue_push) sent_rescue <= sent_rescue+1;
+        if (!cold) rejected_rescue <= 0;
+        else if (backup_boot && verdict && !signed_ok && minimum == 5 && id == 2 &&
+                 verdict_source == 2 && digest == rescue_digest[0]) rejected_rescue <= 1;
+        if (!cold) rejected_old <= 0;
+        else if (restoring && verdict && source == 0 && !signed_ok && minimum == 5)
+            rejected_old <= 1;
+    end
+
     quarc_rot_slots #(.AddrBits(6)) slots (
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
-        .preferred_o(preferred), .ready_o(slot_ready), .fault_o(slot_fault), .start_i(select_slot),
-        .install_i(update), .grant_i(1'b1), .words_i(64), .valid_i(sent < 64),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush || backup_boot),
+        .preferred_o(preferred), .ready_o(slot_ready), .fault_o(slot_fault), .start_i(restoring ? primary_start : select_slot),
+        .install_i(installing), .grant_i(1'b1), .words_i(64), .valid_i(sent < 64),
         .last_i(sent == 63), .data_i(payload[sent[5:0]]), .ready_data_o(take),
         .wdata_o(slot_data), .published_o(published), .load_o(load), .push_o(push), .last_o(last),
         .words_o(size), .data_o(word_in), .source_o(slot), .load_ready_i(accept),
@@ -61,16 +100,17 @@ module tb_rot_boot;
         .idle_i(1'b1), .done_i(slot_req), .error_i(1'b0), .rdata_i(media[slot_addr])
     );
     quarc_rot_image #(.AddrBits(6)) window (
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
-        .start_i(load), .load_grant_i(1'b1), .words_i(size), .source_i(slot),
-        .valid_i(push), .last_i(last), .data_i(word_in), .ready_o(accept),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
+        .start_i(backup_boot ? rescue_start : load), .load_grant_i(1'b1), .words_i(backup_boot ? 64 : size), .source_i(backup_boot ? 2'd2 : slot),
+        .valid_i(backup_boot ? rescue_push : push), .last_i(backup_boot ? sent_rescue == 63 : last),
+        .data_i(backup_boot ? rescue_word : word_in), .ready_o(accept),
         .locked_o(locked), .fault_o(image_fault), .words_o(length), .source_o(source),
         .rom_enable_i(rom), .app_enable_i(app), .read_i(read_en || fetch),
         .fetch_i(fetch), .offset_i(fetch ? offset : {20'b0,addr[13:2]}),
         .valid_o(valid), .error_o(denied), .data_o(word_out)
     );
     quarc_rot_managed policy_core (
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
         .factory_i(1'b0), .factory_grant_i(1'b0), .eligible_i(1'b0),
         .isolated_i(1'b0), .init_start_i(1'b0), .init_floor_i(0),
         .req_o(policy_req), .write_o(policy_write), .addr_o(policy_addr), .wdata_o(policy_data),
@@ -79,16 +119,16 @@ module tb_rot_boot;
         .ram_locked_i(locked), .wipe_done_i(1'b0), .debug_enable_o(debug_en),
         .rom_enable_o(rom), .app_enable_o(app), .verify_ready_o(verifying),
         .start_ready_o(ready), .trial_o(trial), .floor_o(minimum), .failure_o(failure),
-        .start_i(start), .attempt_i(attempt), .source_i(source), .image_i(measurement[0]),
+        .start_i(launch), .attempt_i(tag), .source_i(source), .image_i(expected_digest),
         .verdict_valid_i(verdict), .signature_ok_i(signed_ok), .key_allowed_i(key_ok),
         .verdict_attempt_i(id), .version_i(version), .verdict_source_i(verdict_source),
         .verdict_image_i(digest), .health_valid_i(health_valid), .health_ok_i(health_ok),
         .health_attempt_i(health_attempt), .healthy_o(healthy), .confirmed_o(confirmed),
-        .commit_i(commit_req), .commit_attempt_i(attempt),
+        .commit_i(commit_req), .commit_attempt_i(tag),
         .recovery_ok_i(recovery_ok), .recovery_version_i(recovery_version)
     );
     quarc_rom_response bridge (
-        .clk_i(clk), .rst_ni(cold), .rom_enable_i(rom), .verify_ready_i(verifying),
+        .clk_i(clk), .rst_ni(cold && !flush), .rom_enable_i(rom), .verify_ready_i(verifying),
         .write_i(wr && !addr[6]), .trusted_master_i(verifying && !app), .addr_i(addr),
         .data_i(data), .be_i(be), .verdict_valid_o(verdict), .signature_ok_o(signed_ok),
         .key_allowed_o(key_ok), .verdict_attempt_o(id), .version_o(version),
@@ -96,7 +136,7 @@ module tb_rot_boot;
     );
 
     quarc_rom_response #(.Base(32'h4000_0040)) backup_port (
-        .clk_i(clk), .rst_ni(cold), .rom_enable_i(1'b1), .verify_ready_i(recovery_ready),
+        .clk_i(clk), .rst_ni(cold && !flush), .rom_enable_i(1'b1), .verify_ready_i(recovery_ready),
         .write_i(wr && addr[6]), .trusted_master_i(verifying && !app),
         .addr_i(addr), .data_i(data), .be_i(be), .verdict_valid_o(backup_verdict),
         .signature_ok_o(backup_ok), .key_allowed_o(backup_allowed),
@@ -104,8 +144,8 @@ module tb_rot_boot;
         .verdict_source_o(backup_source), .verdict_image_o(backup_image)
     );
     quarc_rot_recovery evidence (
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
-        .start_i(start && update), .locked_i(update), .attempt_i(attempt),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
+        .start_i(start && installing), .locked_i(update), .attempt_i(tag),
         .candidate_source_i(source), .recovery_source_i(2'd2), .recovery_image_i(rescue_digest[0]),
         .verdict_valid_i(backup_verdict), .signature_ok_i(backup_ok), .key_allowed_i(backup_allowed),
         .verdict_attempt_i(backup_id), .version_i(backup_version), .verdict_source_i(backup_source),
@@ -113,9 +153,9 @@ module tb_rot_boot;
         .recovery_ok_o(recovery_ok), .recovery_version_o(recovery_version)
     );
     quarc_rot_health monitor (
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
-        .trial_i(trial), .progress_i(marker), .attempt_i(attempt),
-        .check_valid_i(check_valid), .check_ok_i(check_ok), .check_attempt_i(attempt),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
+        .trial_i(trial), .progress_i(marker), .attempt_i(tag),
+        .check_valid_i(check_valid), .check_ok_i(check_ok), .check_attempt_i(tag),
         .check_ready_o(check_ready), .health_valid_o(health_valid),
         .health_ok_o(health_ok), .health_attempt_o(health_attempt)
     );
@@ -125,14 +165,14 @@ module tb_rot_boot;
     logic running;
     // Withdraw the CPU grant in the same cycle as the external fault.
     // The window deliberately discards outstanding replies on revocation.
-    wire run = cold && !revoke && failure == 0 && running;
-    always_ff @(posedge clk) running <= cold && (pause || (staged && (rom || app)));
+    wire run = cold && !flush && !revoke && failure == 0 && running;
+    always_ff @(posedge clk) running <= cold && !flush && (pause || ((backup_boot ? locked : staged) && (rom || app)));
     rot_rom_cpu #(.Metadata("build/rot-rom.appmeta"), .Code("build/rot-rom.handoff")) cpu (
         .protected_map(protected_map), .denied_probe(denied_probe),
-        .clk(clk && !pause), .run(run), .update(update), .damage_backup(damage_backup),
+        .clk(clk && !pause), .run(run), .update(update), .restoring(restoring), .damage_backup(damage_backup),
         .backup_digest(rescue_digest[0]), .application(app), .corrupt(corrupt),
-        .attempt(attempt), .source(source), .words(length), .minimum(minimum),
-        .digest(measurement[0]), .ram_read(read_en), .ram_valid(valid),
+        .attempt(tag), .source(source), .words(length), .minimum(minimum),
+        .digest(expected_digest), .ram_read(read_en), .ram_valid(valid),
         .ram_word(word_out), .write(wr), .addr(addr), .data(data), .be(be),
         .fetch(fetch), .fetch_offset(offset), .marker(marker)
     );
@@ -141,7 +181,8 @@ module tb_rot_boot;
     integer wipe_count;
 
     always_ff @(posedge clk) begin
-        if (!cold) begin
+        if (restoring && (policy_write || slot_write)) $fatal(1,"boot attempted a write");
+        if (!cold || flush) begin
             approved <= 0;
             fetched <= 0;
             wipe_count <= 0;
@@ -154,24 +195,24 @@ module tb_rot_boot;
                 wipe_count <= wipe_count + 1;
             end
             if (verdict) begin
-                if (update && !recovery_ok) $fatal(1,"candidate before recovery");
+                if (installing && !recovery_ok) $fatal(1,"candidate before recovery");
                 approved <= signed_ok && key_ok;
             end
             if (take) sent <= sent+1;
             if (slot_write) begin
-                if (!update || slot_addr>130 || (slot_addr!=0 && slot_addr<66))
+                if (!installing || slot_addr>130 || (slot_addr!=0 && slot_addr<66))
                     $fatal(1,"preferred slot write");
                 if (slot_addr==0 && (!confirmed || minimum!=5 || slot_data!=2))
                     $fatal(1,"premature slot publication");
                 media[slot_addr] <= slot_data;
             end
             if (policy_write && policy_done) begin
-                if (!pause || !update || !check_ok || !recovery_ok || app || rom ||
+                if (!pause || !installing || !check_ok || !recovery_ok || app || rom ||
                     policy_addr != 3+writes || writes>=4) $fatal(1,"unsafe policy write");
                 writes <= writes+1;
                 policy[policy_addr] <= policy_data;
             end
-            if (slot_fault || policy_fault || image_fault ||
+            if ((slot_fault && !restoring) || policy_fault || image_fault ||
                 denied || debug_en || (rom && app)) $fatal(1,"boot isolation");
             if ((app || fetch || marker) && !(approved && (trial || healthy || confirmed) && locked && pmp))
                 $fatal(1,"unapproved application");
@@ -250,6 +291,8 @@ module tb_rot_boot;
         record={2'd2,32'd3};
         {policy[2],policy[1],policy[0]}={28'd0,~record,record};
         policy[6]=2; media[0]=1;
+        media[1]=64;
+        for (int i=0;i<64;i++) media[2+i]=old_payload[i];
         cold=1;
         while (!slot_ready) tick();
         select_slot=1; tick(); select_slot=0;
@@ -289,6 +332,13 @@ module tb_rot_boot;
         // Test host clock stops at a falling edge through commit and cold reset.
         // This keeps PMP live without running through a permission gap.
         pause=1; commit_req=1; tick(); commit_req=0;
+        // Capture the first retained state after the policy selector write,
+        // before policy readback and before the independent slot publication.
+        while (writes < 4 && failure==0) tick();
+        if (writes!=4 || policy[6]!=1 || media[0]!=1 || confirmed)
+            $fatal(1,"missing interruption point");
+        saved_policy=policy;
+        saved_media=media;
         repeat (100) begin
             if (confirmed) break;
             tick();
@@ -303,9 +353,41 @@ module tb_rot_boot;
         if (minimum!=5 || !slot_ready || !preferred || recovery_ok || app || confirmed)
             $fatal(1,"cold restoration failed");
         $display("PASS: signed recovery, user trial, floor 3 -> 5, slot B and cold restore");
+        $fflush();
+    endtask
+    // Replay cold boots from the successful and interrupted storage states.
+    task automatic restore(input bit cut, bad_selector, damage, input integer expected);
+        cold=0; restoring=1; check_ok=0; damage_backup=damage; tick();
+        if (cut) begin
+            policy=saved_policy;
+            media=saved_media;
+        end
+        if (bad_selector) media[0]=3;
+        cold=1;
+        while (!marker && !retry_halt) tick();
+        if (expected==0) begin
+            if (!retry_halt || !rejected_rescue || fetched || app || marker) $fatal(1,"failed rescue ran");
+        end else begin
+            if (retry_halt || !trial || !fetched || !marker || minimum!=5 || tag!=expected ||
+                source!=expected || data!=32'h50+expected || recovery_ok || confirmed)
+                $fatal(1,"wrong restored execution");
+            if (cut && !bad_selector && !rejected_old) $fatal(1,"missing rollback rejection");
+        end
+        if (policy[6]!=1 || policy[3]!=5 || media[0]!=(bad_selector ? 3 : cut ? 1 : 2))
+            $fatal(1,"boot changed retained state");
+        $display("PASS: cut=%b corrupt selector=%b damaged rescue=%b source=%0d halt=%b",
+                 cut,bad_selector,damage,source,retry_halt);
+        $fflush();
     endtask
     initial begin
-        if (update) begin
+        if (restore_test) begin
+            install(0,1);
+            restore(0,0,0,1);
+            restore(1,1,1,0);
+            restore(1,0,0,2);
+            restore(1,1,0,2);
+            $finish;
+        end else if (update) begin
             install(1,0);
             install(0,1);
             install(0,0);

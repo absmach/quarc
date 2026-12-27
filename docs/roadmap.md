@@ -67,8 +67,13 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   In the [reference host](rot-boot.md#installation-and-confirmation), verify a
   separate recovery image, confirm a release and restore floor and slot
   after cold reset using retained word models.
-- [ ] Boot the restored slot and authenticate fallback after interruption
-  between floor and slot publication. Verify power loss at each boundary.
+- [x] Boot the restored slot and authenticate independent recovery
+  [on Ibex](rot-boot.md#cold-boot-and-interrupted-publication) after a
+  simulated interruption between floor and slot publication. Sweep all
+  [144 modeled reset cases](rot-fallback.md#reset-sweep).
+- [ ] Restore a normal boot path from authenticated recovery. Preserve
+  the only eligible copy across interrupted repair and verify a fresh
+  boot from the repaired slot without lowering the floor.
 - [ ] Integrate durable slots and an independent platform health supervisor.
   Verify interrupted installation across physical power loss.
 - [ ] Connect a trusted provisioning path, device root and physical protected storage.

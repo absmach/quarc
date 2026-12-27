@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
+prove-rot: formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -134,3 +134,16 @@ test-rot-health: | build
 	verilator --lint-only -Wall -f rtl/rot/quarc_rot_health.f
 	iverilog -g2012 -s tb_rot_health -o build/rot-health.vvp -f rtl/rot/quarc_rot_health.f tb/tb_rot_health.sv
 	vvp build/rot-health.vvp
+
+.PHONY: test-rot-fallback
+test-rot-fallback: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_fallback.f
+	iverilog -g2012 -s tb_rot_fallback -o build/rot-fallback.vvp -f rtl/rot/quarc_rot_fallback.f tb/tb_rot_fallback.sv
+	vvp build/rot-fallback.vvp
+
+.PHONY: test-rot-powercut
+test-rot-powercut: | build
+	iverilog -g2012 -s tb_rot_powercut -o build/rot-powercut.vvp \
+		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_fallback.f \
+		-f rtl/rot/quarc_rot_slots.f -f rtl/rot/quarc_rot_image.f tb/tb_rot_powercut.sv
+	vvp build/rot-powercut.vvp

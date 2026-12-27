@@ -10,7 +10,8 @@ processor-independent RTL package and the standalone board image.
 
 Install the [live ROM prerequisites](rot-rom.md#run-the-example) and run
 `make -j1 test-rot-boot` from the repository root. For installation and confirmation,
-run `make -j1 test-rot-confirm`. Both targets build the
+run `make -j1 test-rot-confirm`. For cold boot and fallback, run
+`make -j1 test-rot-restore`. These targets build the
 Rust verifier, generate the signed test inputs and compile the Ibex
 simulation with Verilator. They need no signing secrets. The public keys
 and signatures in the [vector generator](../tb/test_rot_rom.py) are for
@@ -110,16 +111,43 @@ change a recovery instruction or reject the running
 trial through the supervisor. Neither case may change the floor or
 preferred slot. An inactive slot may contain unconfirmed bytes.
 
+## Cold boot and interrupted publication
+
+The `+restore` simulation begins with a version-3 slot A and installs
+version 5 into B. It saves both retained arrays immediately after the
+policy selector write, before readback and before the independent slot
+selector changes. The test completes publication and boots the updated
+device. It then cold boots the saved state to replay the interruption.
+
+The [fallback supervisor](rot-fallback.md) controls source selection
+and boot attempts. After a primary rejection it aborts the policy,
+image and host clients, reloads the floor, and stages the recovery
+bytes from the same protected array used during installation. The ROM
+verifies the selected image from scratch. Source 2 uses the recovery
+key and mask 4. A and B use release credentials and mask 3. Each
+successful boot must execute a user-mode store from its own image.
+The test rejects any attempted write to policy or slot storage on restart.
+
+| Retained state | Observed result on Ibex |
+| --- | --- |
+| Floor 5, B preferred | Signed B executes and writes `0x51` |
+| Floor 5, A preferred | Version 3 is rejected, signed recovery executes and writes `0x52` |
+| Invalid selector | Signed recovery executes and writes `0x52` |
+| Invalid selector and damaged recovery | Recovery verifier rejects the image and the host halts |
+
+The separate [reset sweep](rot-fallback.md#reset-sweep) exercises
+every acknowledged write boundary in both directions with modeled
+verification. The live Ibex run uses the selected cases above.
+
 ## Limits
 
 The monitor store demonstrates execution only. The test supplies trusted
 metadata, expected digests, roles, lifecycle record, an immutable recovery
-array and retained word models. It checks selector recovery after reset.
-A fresh execution from the restored slot remains untested. Automatic fallback between
-the two publications, physical power loss and a real platform health
-assessment remain open. The simulated host pause is a fixture convention.
-The direct CSR taps, fault injection and monitor are simulation instrumentation. A product
-must provide a trusted protection signal, gate the immutable handoff code
-separately from verifier data access, and qualify trap handling, register
-clearing, master identity, timeouts, recovery and durable updates.
-The test timeout only guards the simulation.
+array and retained word models. It does not repair the preferred selector
+or install a replacement release from recovery. Physical power loss and
+a real platform health assessment remain open. The simulated host pause
+is a fixture convention. The direct CSR taps, fault injection and monitor
+are simulation instrumentation. A product must provide a trusted protection
+signal, gate the immutable handoff code separately from verifier data
+access, and qualify trap handling, register clearing, master identity,
+timeouts, recovery and durable updates.

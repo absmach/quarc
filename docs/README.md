@@ -18,6 +18,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [rot-storage.md](rot-storage.md) | Shared signing-anchor adapter, exclusive ownership and recovery |
 | [rot-managed.md](rot-managed.md) | Factory and runtime ownership of one protected policy port |
 | [policy-nvm.md](policy-nvm.md) | Private protected memory port, publication and reset recovery |
+| [rot-fallback.md](rot-fallback.md) | Cold-boot fallback and recovery attempt limits |
 | [rot-health.md](rot-health.md) | Trial watchdog and independent supervisor decisions |
 | [rot-recovery.md](rot-recovery.md) | Binding a verified recovery image to the current update |
 | [rot-asic.md](rot-asic.md) | OpenROAD flow, timing assumptions and physical design scope |

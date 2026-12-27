@@ -52,15 +52,19 @@ if sys.argv[2:] == ["--handoff"]:
     Path("build/rot-rom.appdigest").write_text(app_digest.hex() + "\n")
 
     # Independent example keys and source masks for release and recovery.
-    def signed_image(name, marker, mask, key, signature):
+    def signed_image(name, marker, mask, key, signature, version=5):
         image = bytes(128) + struct.pack(
             "<4I", 0x500002b7, (marker << 20) | 0x313, 0x0062a023, 0x6f
         ) + bytes(112)
-        header = struct.pack("<4I", 1, mask, 64, 5)
+        header = struct.pack("<4I", 1, mask, 64, version)
         write_words(name, image)
         write_words(name + "meta", bytes.fromhex(key) + header + bytes.fromhex(signature))
         Path("build/rot-rom." + name + "digest").write_text(hashlib.sha256(image).hexdigest() + "\n")
 
+    signed_image("old", 0x50, 3,
+                 "420d60756fb4e720a0020636e36030986c58d2cd0b0baca60279879239bc45bc",
+                 "ce3885aadc1e3c4451aae5daef6b682ac3e382fafbd18a877cc2d69eb79d5b2b"
+                 "48e5896cdaa9c90d46dc011680dbdd10378796b19e56f0eda8bf7925fee1470b", version=3)
     signed_image("release", 0x51, 3,
                  "1c9f08497249c03988bf83283876ecf83d920e2ebe704081ef869160c5ec1e98",
                  "a88dc1293c9ae8ca96c4b0db689a8d034bdefb35029f41fc3f82f5f4b3bab28c"
