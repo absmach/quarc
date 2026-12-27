@@ -12,6 +12,8 @@ Quarc is the open-source security IP family of Abstract Machines. Its
 The [technical decisions](docs/ip-decisions.md) distinguish the target
 architecture from delivered components and open integration questions.
 The [RoT design record](docs/rot-design-record.md) explains the integration boundary.
+The [SKY130 HD implementation](docs/rot-asic.md) of the policy core meets
+25 MHz across [five cell timing corners](docs/rot-corners.md).
 
 ## Embedded RoT source package
 
@@ -79,13 +81,15 @@ make test-kem-private
 make test-policy-soc CROSS=riscv64-unknown-elf-
 make test-boot-fail-soc CROSS=riscv64-unknown-elf-
 make test-mlkem-soc CROSS=riscv64-unknown-elf-
+make test-crypto-soc CROSS=riscv64-unknown-elf-
 make test-soc CROSS=riscv64-unknown-elf-
 
-# formal proofs (sby, yices), full SoC simulation, synthesis (yosys)
+# formal proofs (sby, yices, sv2v, pinned Ibex), SoC simulation and synthesis
 make formal
 make sim      # full SoC simulation
 make synth    # synthesis + LUT report
 make bitstream CROSS=riscv64-unknown-elf-  # ULX3S ECP5-85K, no programming
+make test-ulx3s-crypto CROSS=riscv64-unknown-elf-  # board loopback in simulation
 ```
 
 The ULX3S build uses the default boot ROM and the 25 MHz board oscillator.

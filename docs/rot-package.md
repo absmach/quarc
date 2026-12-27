@@ -1,7 +1,9 @@
 # Quarc RoT evaluation package
 
 The first draft, `0.1.0-draft.1`, packages the CPU-independent policy core
-and optional signing-anchor storage RTL. It includes the shared identity
+and optional signing-anchor, policy NVM, factory, A/B storage, staging and recovery modules.
+The [managed profile](rot-managed.md) has a standalone compile list.
+The package includes the shared identity
 snapshot and the first-boot recovery correction described in the
 [design record](rot-design-record.md). This is an unsigned evaluation build.
 No release tag has been issued.
@@ -25,19 +27,19 @@ make -j1 check-rot
 The CI packaging test builds twice with sorted paths and fixed archive
 metadata, compares bytes and verifies an extracted tree in a temporary
 directory. It runs the isolated core regression and trace comparison,
-the four anchor and storage tests, and extended harness lint. Use
+the anchor, storage and NVM recovery tests, and extended harness lint. Use
 `make package-rot` for packaging alone. The producer uses Python and Git.
 The extracted [consumer checks](../ip/rot/README.md) require neither.
 
 For optional proofs, put SymbiYosys, Yosys and Yices on PATH and run
-`make -j1 prove-rot` in the extracted directory. The package carries eight
+`make -j1 prove-rot` in the extracted directory. The package carries twelve
 component proof targets, including their assumptions and coverage goals.
 For the optional FPGA comparison see [ECP5 characterization](rot-ecp5.md).
 
 ## Contents and provenance
 
 The [builder](../scripts/package_rot.py) reads only allowlisted source
-files. The two RTL file lists must account for exactly the selected RTL.
+files. The six RTL file lists must account for exactly the selected RTL.
 The [package Makefile](../ip/rot/Makefile) is also included by the root
 build. Test vectors are synthetic. Documentation links to excluded material
 become plain text. The archive excludes firmware, external repositories,

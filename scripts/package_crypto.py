@@ -26,7 +26,9 @@ formal/kem_cleanup.sby formal/kem_cleanup.svh formal/kem_memories.sby
 formal/kem_memories.sv formal/kem_scrub.sby formal/kem_scrub.svh
 formal/kue_scrub.sby formal/kue_scrub.svh formal/kue_paths.ys formal/kue_policy.sby
 formal/crypto_service.sby formal/crypto_mailbox.sby formal/crypto_watchdog.sby
-formal/boot_policy.sby formal/bus_decoder.sby
+formal/boot_policy.sby formal/bus_decoder.sby formal/request.sby
+formal/pmp_map.sby formal/pmp_map.sv
+formal/pmp_lock.sby formal/pmp_lock.sv formal/pmp_policy.svh formal/pmp_setup.mem scripts/check_pmp_boot.py
 docs/crypto-mailbox.md docs/key-slots.md docs/policy-store.md
 """.split()
 

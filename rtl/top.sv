@@ -199,14 +199,16 @@ module quarc_top #(
         .core_sleep_o              ()
     );
 
-    // Capture only PMP-checked requests. Ibex holds the request until grant.
-    // Return the downstream grant for the captured request, breaking the
-    // combinational path from the CPU address adder through PMP back to Ibex.
+    // Ibex holds its PMP-checked request and payload until grant. Register
+    // the request first so the late PMP decision drives a single flop
+    // instead of the enables of all 69 payload bits. No early grant.
+    logic capture;
     assign cpu_gnt = data_gnt;
     always_ff @(posedge clk) begin
+        capture <= rst_n && !capture && !data_req && cpu_req;
         if (!rst_n || data_gnt) begin
             {data_req, data_we, data_be, data_addr, data_wdata} <= '0;
-        end else if (!data_req && cpu_req) begin
+        end else if (capture) begin
             data_req   <= 1'b1;
             data_we    <= cpu_we;
             data_be    <= cpu_be;
@@ -276,6 +278,7 @@ module quarc_top #(
         .rejected(rejected), .clear_bus(clear_bus), .run(rst_n), .failed(boot_failed)
     );
     rollback #(.MinimumVersion(MIN_VERSION)) u_rollback (
+        .cold_n(1'b1),
         .clk(clk), .rst_n(system_n), .verdict(verdict),
         .image_verified(verified && store_ready && measured_version >= stored_floor),
         .image_version(measured_version), .confirm(finish_confirm),
@@ -379,6 +382,12 @@ module quarc_top #(
             if (cpu_we) assume(cpu_wdata == $past(cpu_wdata));
         end
         if (past_valid) begin
+            assert(!(capture && data_req));
+            assert(capture == $past(rst_n && !capture && !data_req && cpu_req));
+            if (capture) begin
+                assert(cpu_req);
+                assert(payload == 0);
+            end
             if ($past(rst_n) && data_req) begin
                 assert(cpu_req);
                 assert({data_we, data_be, data_addr} == {cpu_we, cpu_be, cpu_addr});
@@ -389,7 +398,7 @@ module quarc_top #(
             else if ($past(data_req && !data_gnt)) begin
                 assert(data_req);
                 assert(payload == $past(payload));
-            end else if ($past(cpu_req)) begin
+            end else if ($past(capture)) begin
                 assert(data_req);
                 assert({data_we, data_be, data_addr} == $past({cpu_we, cpu_be, cpu_addr}));
                 assert(data_wdata == $past(cpu_we ? cpu_wdata : 32'b0));

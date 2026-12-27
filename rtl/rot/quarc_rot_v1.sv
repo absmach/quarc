@@ -87,7 +87,8 @@ module quarc_rot_v1 #(
     );
 
     // This profile consumes provisioned state. No runtime provisioning port.
-    lifecycle #(.Managed(1)) u_lifecycle (
+    lifecycle #(.Managed(1), .ColdReset(1)) u_lifecycle (
+        .cold_n(cold_ni),
         .clk(clk_i), .rst_n(live && storage_ok), .restore(store_ready),
         .restored_state(stored_state), .advance(), .state(lifecycle_o),
         .fault(lc_fault), .wipe_req(wipe_req_o), .wipe_done(wipe_done_i),
@@ -98,7 +99,8 @@ module quarc_rot_v1 #(
         .transition_done(), .transition_err()
     );
 
-    rollback #(.MinimumVersion(MinimumVersion)) u_rollback (
+    rollback #(.MinimumVersion(MinimumVersion), .ColdReset(1)) u_rollback (
+        .cold_n(cold_ni),
         .clk(clk_i), .rst_n(live && phase != Halt),
         .verdict(verdict), .image_verified(accept), .image_version(version_i),
         .confirm(finish), .boot_allowed(boot_allowed), .rejected(rejected),

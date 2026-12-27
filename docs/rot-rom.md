@@ -27,8 +27,14 @@ corruption, revoked and mismatched keys, source permissions, rollback,
 length, target, digest, payload and version changes. The [RTL test](../tb/tb_rot_rom.sv)
 replays these writes and checks denial on partial, untrusted, out-of-order,
 interrupted and stale responses. The optional [Ibex model](../tb/rot_rom_cpu.sv)
-executes the same ROM against one-cycle memories with valid and corrupted
-signatures. The simulation ends at the trial decision. No payload executes.
+executes the same ROM against the [locked image RAM](rot-image.md).
+The bench streams 64 words and supplies the captured length and source
+to the verifier. It checks a valid image, a corrupted signature and a
+payload with one changed bit. After each decision the bench requests an
+instruction word from the window. Only trial approval permits that read.
+The synthetic payload never executes. The separate
+[update test](rot-recovery.md) replays verifier responses through
+confirmation and cold policy recovery with `make test-rot-update`.
 
 ## Synthetic input contract
 
@@ -64,13 +70,17 @@ The policy block independently compares the echoed identity.
 ## Evidence and limits
 
 The release build used 27,696 ROM bytes. The largest observed stack
-watermark was 8,636 bytes. With slow multiplication the simulated Ibex
-took 21,684,876 clocks to approve the example and 21,681,397 to reject
-a corrupted signature. These are verifier timings for one fixture. Budget independent verification and total boot deadlines
+watermark was 8,636 bytes. With slow multiplication and the locked image
+window, the simulated Ibex approved the 256-byte example in 21,684,876
+cycles. It rejected a corrupted signature in 21,681,397 cycles and a
+changed image in 33,213 cycles. These counts run from verifier entry to
+verdict and exclude loading. Only the approved case permitted the test
+fetch. Budget independent verification and total boot deadlines
 using maximum image sizes, realistic bus contention and fault handling.
 
-The fixture supplies trusted master identity, valid policy and memory
-lock signals. It neither programs PMP nor tests physical isolation. Protect
+The fixture supplies trusted master identity, valid policy, expected
+digest and the PMP lock signal. The live instance obtains the RAM lock
+from the image window. It neither programs PMP nor tests physical isolation. Protect
 the snapshot and code mapping, restrict the response port to immutable
 code, flush pending writes on abort and erase scratch on exit. Production
 integration must enforce execution bounds, retry limits, watchdogs,

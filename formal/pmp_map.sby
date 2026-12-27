@@ -1,0 +1,17 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -defer ibex.v
+read_verilog -formal -sv pmp_map.sv
+prep -top pmp_map
+select -assert-count 3 t:$check
+
+[files]
+build/ibex.v
+formal/pmp_map.sv
+formal/pmp_policy.svh

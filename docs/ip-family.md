@@ -320,6 +320,6 @@ Record which measurements come from simulation, routing or physical hardware.
 
 The historical SE build at `e4880db` met a 25 MHz ULX3S constraint at 26.02
 and 26.38 MHz for two placements. Those figures belong to the SE prototype.
-The [embedded FPGA comparison](rot-ecp5.md) measures policy and signing-anchor logic in isolation. ASIC area, speed, energy and silicon security remain unmeasured. No profile
+The [embedded FPGA comparison](rot-ecp5.md) measures policy and signing-anchor logic in isolation. The [SKY130 HD flow](rot-asic.md) targets the policy core. Full-chip ASIC area, speed, energy and silicon security remain unmeasured. No profile
 inherits certification, resistance to physical attacks or production readiness
 from another profile's test results.

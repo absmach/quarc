@@ -95,3 +95,8 @@ def write_words(name, data):
 write_words("hex", PROGRAM.ljust(16384, b"\0"))
 write_words("code", code + bytes(32768-len(code)))
 write_words("meta", KEY + META)
+
+# Separate protected recovery source for the same attempt as the first
+# accepted candidate. Exercise both intact and corrupted signature stores.
+Path("build/rot-recovery.vec").write_text(
+    run(1, 2, 5) + "\n" + run(1, 2, 0, meta=change(META, 79)) + "\n")

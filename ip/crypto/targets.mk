@@ -25,7 +25,7 @@ crypto-mailbox-ecp5: | build
 
 CRYPTO_SV := rtl/crypto/quarc_crypto_mailbox.sv rtl/crypto/quarc_crypto_service.sv rtl/crypto/quarc_crypto_watchdog.sv
 .PHONY: test-crypto-soc sim-crypto-soc
-test-crypto-soc: $(SOC_SIM) kat/kem_private.mem | build
+test-crypto-soc: check-pmp-boot $(SOC_SIM) kat/kem_private.mem | build
 	@sh scripts/check_sim.sh crypto-soc $(MAKE) --no-print-directory sim-crypto-soc
 
 sim-crypto-soc: SIM_OPT = -O2
@@ -72,4 +72,15 @@ sim-kem-acvp: $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) | build
 .PHONY: prove-crypto
 prove-crypto: formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog \
               formal-crypto_service formal-crypto_mailbox formal-kue_policy \
-              formal-bus_decoder formal-boot_policy
+              formal-bus_decoder formal-boot_policy formal-request formal-pmp-map formal-pmp-lock
+
+.PHONY: formal-pmp-map
+formal-pmp-map: $(IBEX_V)
+	sby -f formal/pmp_map.sby
+
+.PHONY: formal-pmp-lock check-pmp-boot
+formal-pmp-lock: $(IBEX_V)
+	sby -f --sequential formal/pmp_lock.sby
+
+check-pmp-boot: fw/boot_crypto.hex
+	python3 scripts/check_pmp_boot.py $< formal/pmp_setup.mem

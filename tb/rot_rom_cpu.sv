@@ -8,7 +8,8 @@ module rot_rom_cpu (
     input wire [31:0] attempt, words,
     input wire [1:0] source,
     input wire [255:0] digest,
-    output wire [11:0] ram_index,
+    output wire ram_read,
+    input wire ram_valid,
     input wire [31:0] ram_word,
     output wire write,
     output wire [31:0] addr, data,
@@ -23,13 +24,17 @@ module rot_rom_cpu (
     wire [31:0] pc;
     logic ivalid, dvalid;
     logic [31:0] instruction, rdata;
-    assign ram_index = addr[13:2];
+    wire [11:0] ram_index = addr[13:2];
+    assign ram_read = run && dreq && !we && addr[31:14] == 18'h0c004;
+    logic ram_pending;
     assign write = run && dreq && we && addr[31:8] == 24'h400000;
     wire [7:0] index = addr[9:2];
     wire [31:0] chunk = digest[255-32*(index-14)-:32];
     always_ff @(posedge clk) begin
         ivalid <= run && ireq;
         dvalid <= run && dreq;
+        ram_pending <= ram_read;
+        if (run && ram_pending && !ram_valid) $fatal(1,"missing image response");
         if (run && ireq) begin
             if (pc[31:15] != 17'h02000) $fatal(1,"FAIL: fetch outside ROM");
             instruction <= rom[pc[14:2]];
@@ -42,7 +47,7 @@ module rot_rom_cpu (
             end else if (we) begin
                 if (!write) $fatal(1,"FAIL: unexpected write %h",addr);
             end else if (addr[31:15] == 17'h02000) rdata <= rom[addr[14:2]];
-            else if (addr[31:14] == 18'h0c004) rdata <= ram_word;
+            else if (addr[31:14] == 18'h0c004) rdata <= 0;
             else if (addr[31:10] == (32'h3000_0000 >> 10) && index < 42) begin
                 case (index)
                     0: rdata <= attempt;
@@ -69,7 +74,7 @@ module rot_rom_cpu (
         .instr_addr_o(pc), .instr_rdata_i(instruction), .instr_rdata_intg_i('0), .instr_err_i(1'b0),
         .data_req_o(dreq), .data_gnt_i(dreq), .data_rvalid_i(dvalid),
         .data_we_o(we), .data_be_o(be), .data_addr_o(addr), .data_wdata_o(data),
-        .data_rdata_i(rdata), .data_rdata_intg_i('0), .data_err_i(1'b0),
+        .data_rdata_i(ram_valid ? ram_word : rdata), .data_rdata_intg_i('0), .data_err_i(1'b0),
         .irq_software_i(1'b0), .irq_timer_i(1'b0), .irq_external_i(1'b0),
         .irq_fast_i('0), .irq_nm_i(1'b0), .scramble_key_valid_i(1'b0),
         .scramble_key_i('0), .scramble_nonce_i('0), .debug_req_i(1'b0),

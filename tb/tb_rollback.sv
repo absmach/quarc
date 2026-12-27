@@ -7,7 +7,7 @@ module tb_rollback;
     logic [31:0] image_version=0;
     wire [31:0] counter, bus_rdata;
     wire bus_ack, bus_err, boot_allowed, confirmed, rejected;
-    rollback dut (.*);
+    rollback dut (.cold_n(1'b1),.*);
     always #5 clk = !clk;
     task automatic check(input logic [31:0] minimum, input logic [2:0] status);
         begin

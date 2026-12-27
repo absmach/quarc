@@ -318,6 +318,7 @@ module quarc_bus #(
     end
     assign lc_done = rst_n && lc_ack_q && policy_match && !lc_fault && !lc_wipe;
     lifecycle #(.Managed(1)) u_lifecycle (
+        .cold_n(1'b1),
         .restore((!rst_n && policy_ready) || published),
         .restored_state(policy_state), .advance(lc_advance),
         .clk(clk), .rst_n(rst_n), .bus_req(data_gnt && lc_sel),

@@ -21,7 +21,7 @@ module lifecycle_case #(parameter bit DirectRma=0) (output logic done);
     wire bus_ack, bus_err, allowed, transition_done, transition_err, wipe_req, fault;
     wire [1:0] state;
     wire advance_req;
-    lifecycle dut (.restore(1'b0),.restored_state(2'b0),.advance(advance_req),.*);
+    lifecycle dut (.cold_n(1'b1),.restore(1'b0),.restored_state(2'b0),.advance(advance_req),.*);
     always #5 clk = !clk;
 
     task automatic permissions(input logic [1:0] expected_state);

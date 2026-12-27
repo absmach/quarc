@@ -31,7 +31,7 @@ The integration example is [tb_crypto_soc.sv](../tb/tb_crypto_soc.sv).
 | `check-crypto` | Offline mailbox simulation, lint and local vector generation |
 | `lint-crypto` | Verilator elaboration of the integrated reference design with Ibex |
 | `test-crypto-soc` | Service ROM build, private processor, APB loopback, known answers and recovery |
-| `prove-crypto` | Focused proofs including lane scheduling, scratch cleanup, slot policy, bus decoding, boot policy, mailbox and watchdog |
+| `prove-crypto` | Focused proofs including lane scheduling, scratch cleanup, slot policy, CPU request capture, locked PMP map and CSR persistence, bus decoding, boot policy, mailbox and watchdog |
 | `test-kem-acvp` | Optional [NIST engine samples](crypto-mailbox.md#nist-sample-coverage) |
 | `crypto-soc-ecp5` | Out-of-context timing for selected placement seeds |
 

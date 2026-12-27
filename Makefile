@@ -162,8 +162,8 @@ bitstream: pnr
 prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
-# The remaining Phase 6 PMP configuration proof is tracked in the roadmap.
-formal: formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+# The integrated boot ordering proof is tracked in the roadmap.
+formal: formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -274,7 +274,7 @@ test-rot-rom-ibex: rot-rom $(IBEX_V)
 	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
 		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM -DLIVE_IBEX \
 		--top-module tb_rot_rom -Mdir build/vl/rot-rom $(ROM_RTL) \
-		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_rom.sv
+		$(IBEX_V) -f rtl/rot/quarc_rot_image.f tb/rot_rom_cpu.sv tb/tb_rot_rom.sv
 	build/vl/rot-rom/Vtb_rot_rom
 
 include ip/crypto/targets.mk
@@ -285,3 +285,81 @@ package-crypto:
 
 test-crypto-package:
 	python3 scripts/package_crypto.py --test
+
+# Board-only lab fixture, excluded from the reusable IP packages.
+ULX_CRYPTO := boards/ulx3s_crypto.sv
+.PHONY: test-ulx3s-crypto
+test-ulx3s-crypto: SIM_OPT = -O2
+test-ulx3s-crypto: $(SOC_SIM) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	$(call run-sim,ulx3s-crypto,tb_ulx3s_crypto,-DQUARC_CRYPTO $(SOC_SIM) $(CRYPTO_SV) $(ULX_CRYPTO) tb/tb_ulx3s_crypto.sv)
+ifeq ($(SIM),verilator)
+	build/vl/ulx3s-crypto/Vtb_ulx3s_crypto +bad_status
+	build/vl/ulx3s-crypto/Vtb_ulx3s_crypto +timeout
+else
+	vvp build/sim_ulx3s-crypto.vvp +bad_status
+	vvp build/sim_ulx3s-crypto.vvp +timeout
+endif
+
+build/ulx3s-crypto.json: $(ALL_SRCS) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	yosys -ql build/ulx3s-crypto-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -DQUARC_CRYPTO -I rtl $(filter %.sv,$(ALL_SRCS)) $(CRYPTO_SV) $(ULX_CRYPTO); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp"
+	mv $@.tmp $@
+
+ULX_CRYPTO_SEEDS ?= 1
+ULX_CRYPTO_REPORTS = $(foreach seed,$(ULX_CRYPTO_SEEDS),build/ulx3s-crypto-seed$(seed).json)
+ULX_CLOCK = '$$glbnet$$clk_25mhz$$TRELLIS_IO_IN'
+
+# Publish a pair only when routing and the independent clock check pass.
+build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-crypto.json boards/ulx3s.lpf
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --threads 1 --router router1 \
+		--seed $* --freq 25 --ignore-loops --json $< --lpf boards/ulx3s.lpf \
+		--textcfg $(basename $@).config.tmp --report $(basename $@).json.tmp \
+		>$(basename $@).log 2>&1 || { tail -20 $(basename $@).log; exit 1; }
+	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(basename $@).json.tmp
+	mv $(basename $@).config.tmp $(basename $@).config
+	mv $(basename $@).json.tmp $(basename $@).json
+
+.PHONY: timing-ulx3s-crypto bitstream-ulx3s-crypto
+timing-ulx3s-crypto: $(ULX_CRYPTO_REPORTS)
+	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $^
+
+# The lab image always uses seed 1. A timing sweep never replaces it.
+bitstream-ulx3s-crypto: build/ulx3s-crypto-seed1.config build/ulx3s-crypto-seed1.json
+	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(word 2,$^)
+	ecppack $< build/ulx3s-crypto.bit.tmp
+	mv build/ulx3s-crypto.bit.tmp build/ulx3s-crypto.bit
+
+.PHONY: test-rot-update
+test-rot-update: rot-rom
+	iverilog -g2012 -s tb_rot_update -o build/rot-update.vvp $(ROM_RTL) \
+		-f rtl/rot/quarc_policy_nvm.f -f rtl/rot/quarc_rot_recovery.f tb/tb_rot_update.sv
+	vvp build/rot-update.vvp
+
+.PHONY: synth-asic-rot asic-rot check-asic-rot
+synth-asic-rot:
+	scripts/asic_rot.sh synth
+
+asic-rot:
+	scripts/asic_rot.sh
+
+check-asic-rot:
+	scripts/asic_rot.sh check
+
+.PHONY: sta-asic-rot check-asic-rot-mc sta-asic-rot-mc
+sta-asic-rot:
+	scripts/asic_rot.sh sta
+
+check-asic-rot-mc:
+	scripts/asic_rot.sh mc
+
+sta-asic-rot-mc:
+	scripts/asic_rot.sh sta-mc
+
+.PHONY: synth-asic-rot-managed check-asic-rot-managed sta-asic-rot-managed
+synth-asic-rot-managed:
+	scripts/asic_rot.sh synth-managed
+
+check-asic-rot-managed:
+	scripts/asic_rot.sh managed
+
+sta-asic-rot-managed:
+	scripts/asic_rot.sh sta-managed

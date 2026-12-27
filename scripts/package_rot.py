@@ -7,12 +7,24 @@ from package_ip import finish, git, package, read_sources
 VERSION = "0.1.0-draft.1"
 NAME = f"quarc-rot-{VERSION}"
 LISTS = {
+    "quarc_rot_managed": "rtl/rot/quarc_rot_managed.f",
+    "quarc_rot_slots": "rtl/rot/quarc_rot_slots.f",
+    "quarc_rot_image": "rtl/rot/quarc_rot_image.f",
+    "quarc_rot_recovery": "rtl/rot/quarc_rot_recovery.f",
+    "quarc_policy_init": "rtl/rot/quarc_policy_init.f",
+    "quarc_policy_nvm": "rtl/rot/quarc_policy_nvm.f",
     "quarc_rot_v1": "rtl/rot/quarc_rot_v1.f",
     "quarc_rot_storage": "rtl/rot/quarc_rot_storage.f",
 }
 # No directory scans. New design files and fixtures require explicit review.
 FILES = """
 LICENSE LICENSE-HARDWARE
+rtl/rot/quarc_rot_managed.sv formal/rot_managed.sby tb/tb_rot_managed.sv docs/rot-managed.md
+rtl/rot/quarc_rot_slots.sv formal/rot_slots.sby tb/tb_rot_slots.sv docs/rot-slots.md
+rtl/rot/quarc_rot_image.sv formal/rot_image.sby tb/tb_rot_image.sv docs/rot-image.md
+rtl/rot/quarc_rot_recovery.sv formal/rot_recovery.sby docs/rot-recovery.md
+rtl/rot/quarc_policy_init.sv tb/tb_policy_init.sv formal/policy_init.sby
+rtl/rot/quarc_policy_nvm.sv tb/tb_policy_nvm.sv formal/policy_nvm.sby
 rtl/policy_store.sv rtl/lifecycle.sv rtl/rollback.sv rtl/rot/quarc_rot_v1.sv
 rtl/rot/quarc_rot_anchors.sv rtl/rot/quarc_rot_provision.sv
 rtl/rot/quarc_rot_retire.sv rtl/rot/quarc_rot_storage.sv
@@ -24,9 +36,9 @@ formal/rot_provision.sby formal/rot_retire.sby formal/policy_store.sby
 formal/policy_store_proof.sv formal/lifecycle_fsm.sby formal/rollback.sby
 docs/rot.md docs/rot-storage.md docs/rot-anchors.md docs/rot-handoff.md
 docs/rot-provision.md docs/rot-retire.md docs/rot-ecp5.md docs/rot-design-record.md
-docs/policy-store.md docs/ip-decisions.md
+docs/policy-store.md docs/ip-decisions.md docs/policy-nvm.md
 """.split()
-EXCLUDED_LINKS = {"docs/ip-family.md", "docs/rot-rom.md", "docs/boot.md",
+EXCLUDED_LINKS = {"docs/ip-family.md", "docs/rot-rom.md", "docs/rot-managed-asic.md", "docs/boot.md",
                   "rtl/boot_guard.sv", "fw/pmp.h"}
 
 
@@ -34,7 +46,13 @@ def collect():
     sources = {f: f for f in [*FILES, *LISTS.values()]}
     sources.update({"README.md": "ip/rot/README.md", "Makefile": "ip/rot/Makefile"})
     data = read_sources(sources, EXCLUDED_LINKS)
-    rtl = [f for path in LISTS.values() for f in data[path].decode().splitlines()]
+    lists = {name: data[path].decode().splitlines() for name, path in LISTS.items()}
+    managed = lists.pop("quarc_rot_managed")
+    expected = (lists["quarc_rot_v1"] + lists["quarc_policy_init"]
+                + lists["quarc_policy_nvm"] + ["rtl/rot/quarc_rot_managed.sv"])
+    if managed != expected:
+        raise ValueError("Managed configuration has inconsistent dependencies")
+    rtl = [f for files in lists.values() for f in files] + [managed[-1]]
     if sorted(rtl) != sorted(f for f in FILES if f.startswith("rtl/")):
         raise ValueError("RTL manifests and package allowlist disagree")
     manifest = {

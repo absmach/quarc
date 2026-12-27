@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
+prove-rot: formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -92,3 +92,39 @@ $(ROT_REPORTS): $(ROT_ECP5)/%-$(ROT_SEED).json: $(ROT_ECP5)/%.json
 
 rot-ecp5: lint-rot-extended $(ROT_REPORTS)
 	python3 scripts/rot_ecp5.py $(ROT_REPORTS)
+
+.PHONY: test-policy-nvm
+test-policy-nvm: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_policy_nvm.f
+	iverilog -g2012 -s tb_policy_nvm -o build/policy-nvm.vvp -f $(ROT_LIST) \
+		-f rtl/rot/quarc_policy_nvm.f tb/tb_policy_nvm.sv
+	vvp build/policy-nvm.vvp
+
+.PHONY: test-policy-init
+test-policy-init: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_policy_init.f
+	iverilog -g2012 -s tb_policy_init -o build/policy-init.vvp rtl/policy_store.sv \
+		-f rtl/rot/quarc_policy_nvm.f -f rtl/rot/quarc_policy_init.f tb/tb_policy_init.sv
+	vvp build/policy-init.vvp
+
+.PHONY: lint-rot-recovery
+lint-rot-recovery:
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_recovery.f
+
+.PHONY: test-rot-image
+test-rot-image: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_image.f
+	iverilog -g2012 -s tb_rot_image -o build/rot-image.vvp -f rtl/rot/quarc_rot_image.f tb/tb_rot_image.sv
+	vvp build/rot-image.vvp
+
+.PHONY: test-rot-slots
+test-rot-slots: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_slots.f
+	iverilog -g2012 -s tb_rot_slots -o build/rot-slots.vvp -f rtl/rot/quarc_rot_slots.f -f rtl/rot/quarc_rot_image.f tb/tb_rot_slots.sv
+	vvp build/rot-slots.vvp
+
+.PHONY: test-rot-managed
+test-rot-managed: | build
+	verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL --top-module quarc_rot_managed -f rtl/rot/quarc_rot_managed.f
+	iverilog -g2012 -s tb_rot_managed -o build/rot-managed.vvp -f rtl/rot/quarc_rot_managed.f tb/tb_rot_managed.sv
+	vvp build/rot-managed.vvp

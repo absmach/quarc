@@ -2,6 +2,7 @@
 `default_nettype none
 `timescale 1ns/1ps
 module tb_crypto_soc;
+    `include "formal/pmp_policy.svh"
     logic clk=0, access_ok=0, abort_req=0, transition=0;
     logic [7:0] mask=8'h03;
     logic sel=0, en=0, wr=0;
@@ -48,6 +49,14 @@ module tb_crypto_soc;
         if (timeout_fault && !stall_test) $fatal(1,"unexpected watchdog expiry");
     end
     always @(posedge clk) begin
+        // Check the processor's live outputs at the confirmation request,
+        // before policy storage has acknowledged the new version.
+        if (dut.boot_confirm || dut.confirmed) begin
+            if (dut.u_ibex.u_ibex_core.csr_pmp_cfg !== Config ||
+                dut.u_ibex.u_ibex_core.csr_pmp_addr !== Regions ||
+                dut.u_ibex.u_ibex_core.csr_pmp_mseccfg !== 3'b011)
+                $fatal(1,"boot confirmation without the locked PMP map");
+        end
         if (dut.u_bus.u_kem.start) starts <= starts + 1;
         if (irq && (!dut.confirmed || !dut.u_bus.kem_idle)) $fatal(1,"early report");
         if (dut.rst_n && dut.data_rvalid && dut.data_err) $fatal(1,"private bus error");

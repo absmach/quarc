@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Expose mapped state for a two-copy cold reset convergence proof."""
+from pathlib import Path
+import re
+import sys
+
+rtl = Path(sys.argv[1]).read_text()
+top = re.search(r"^module (quarc_rot_v1|quarc_rot_managed)\(", rtl, re.M)[1]
+ports = re.findall(r"^  input (\[\d+:0\] )?(\w+);", rtl, re.M)
+cells = re.findall(r"^  (sky130_fd_sc_hd__\w+) [^;]+?\((.*?)\);", rtl, re.M | re.S)
+state = []
+for cell, pins in cells:
+    if ".Q(" in pins:
+        if cell != "sky130_fd_sc_hd__dfxtp_1" or ".CLK(clk_i)" not in pins:
+            sys.exit(f"Review sequential cell {cell}")
+        state.append(re.search(r"\.Q\(([^)]+)\)", pins)[1].strip() + " ")
+if not state or not any(name == "cold_ni" for _, name in ports):
+    sys.exit("Missing state or reset")
+width = f"[{len(state)-1}:0]"
+print(rtl.replace(");", f", snapshot);\n  output {width} snapshot;", 1)
+      .replace("endmodule", "assign snapshot = {" + ",".join(state) + "};\nendmodule"))
+inputs = [f"input {size}{side}_{name}" for side in "ab" for size, name in ports
+          if name != "cold_ni"]
+print("module reset_miter(output same,", ", ".join(inputs), ");")
+for side in "ab":
+    print(f"wire {width} {side};")
+    args = [f".{name}({side}_{name})" for _, name in ports if name != "cold_ni"]
+    print(f"{top} copy_{side}(.cold_ni(1'b0), .snapshot({side}),", ", ".join(args), ");")
+print("assign same = a == b; endmodule")

@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: CERN-OHL-P-2.0
+// Isolated lab fixture. Only the public APB transport is exercised.
+// The synthetic platform grant and lifecycle authority are for this image only.
+`default_nettype none
+`timescale 1ns/1ps
+module ulx3s_crypto (
+    input wire clk_25mhz,
+    output wire [2:0] led
+);
+    typedef enum logic [3:0] {
+        Startup, Poll, Arm, Submit, WaitIrq, Check, Download, Clear,
+        Transition, Fetch, Upload, Passed, Failed
+    } state_t;
+    typedef enum logic [1:0] {KeyGen, Encap, Decap} job_t;
+    state_t state = Startup;
+    job_t job = KeyGen;
+    logic [23:0] elapsed = 0;
+    logic [8:0] index = 0;
+    logic [31:0] words [0:295];
+    logic [31:0] word_q;
+    logic enable = 0;
+    logic select_bus, write_bus;
+    logic [7:0] addr;
+    logic [31:0] data;
+    wire ready, err, irq, timeout_fault;
+    wire [31:0] result;
+    wire running = state != Passed && state != Failed;
+    wire grant = running && state != Startup;
+    assign led = {state == Failed, state == Passed, running};
+
+    quarc_top #(.IBEX_REGFILE(1)) soc (
+        .clk_25mhz(clk_25mhz), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
+        .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
+        .access_i(grant), .abort_i(1'b0), .slot_mask(8'h03),
+        .timeout_o(timeout_fault), .lc_transition(state == Transition),
+        .lc_authorized(1'b1), .lc_root_valid(1'b1), .lc_target(2'd1),
+        .psel(select_bus), .penable(enable), .pwrite(write_bus), .paddr(addr),
+        .pprot(3'b001), .pstrb(write_bus ? 4'hf : 4'h0), .pwdata(data),
+        .pready(ready), .pslverr(err), .irq(irq), .prdata(result)
+    );
+
+    always_comb begin
+        select_bus = 1;
+        write_bus = 1;
+        addr = 0;
+        data = 0;
+        case (state)
+            Poll, Check: begin addr = 4; write_bus = 0; end
+            Arm: begin addr = 8; data = 1; end
+            Submit: data = job == KeyGen ? 32'h12 : job == Encap ? 5 : 32'h11;
+            Download: begin addr = 20; write_bus = 0; end
+            Clear: begin addr = 12; data = 1; end
+            Upload: begin addr = 16; data = word_q; end
+            default: select_bus = 0;
+        endcase
+    end
+
+    // Reuse the public key buffer for the ciphertext after encapsulation.
+    wire accepted = enable && ready && !err;
+    always_ff @(posedge clk_25mhz) begin
+        if (state == Download && accepted) words[index] <= result;
+        if (state == Fetch) word_q <= words[index];
+    end
+
+    always_ff @(posedge clk_25mhz) begin
+        if (running) elapsed <= elapsed + 1'b1;
+        if (&elapsed || (grant && timeout_fault)) begin
+            state <= Failed;
+            enable <= 0;
+        end else if (select_bus) begin
+            // Hold the setup payload stable through all APB wait states.
+            if (!enable) enable <= 1;
+            else if (ready) begin
+                enable <= 0;
+                // The service rejects status reads during measured boot
+                // and the lifecycle update. Retry only in those windows.
+                if (err) begin
+                    if (state != Poll) state <= Failed;
+                end else case (state)
+                    Poll: if (result == 1) state <= Arm;
+                    Arm: state <= job == KeyGen ? Submit : Fetch;
+                    Submit: state <= WaitIrq;
+                    Check: begin
+                        if (job == Decap) state <= result == 2 ? Clear : Failed;
+                        else if (result == (job == KeyGen ? 32'h0128_000a : 32'h0110_000a))
+                            state <= Download;
+                        else state <= Failed;
+                    end
+                    Download: begin
+                        if (index == (job == KeyGen ? 295 : 271)) begin
+                            index <= 0;
+                            state <= Clear;
+                        end else index <= index + 1'b1;
+                    end
+                    Clear: case (job)
+                        KeyGen: begin job <= Encap; state <= Transition; end
+                        Encap: begin job <= Decap; state <= Fetch; end
+                        default: state <= Passed;
+                    endcase
+                    Upload: begin
+                        if (index == (job == Encap ? 295 : 271)) begin
+                            index <= 0;
+                            state <= Submit;
+                        end else begin
+                            index <= index + 1'b1;
+                            state <= Fetch;
+                        end
+                    end
+                    default: state <= Failed;
+                endcase
+            end
+        end else case (state)
+            Startup: if (elapsed == 63) state <= Poll;
+            WaitIrq: if (irq) state <= Check;
+            Transition: state <= Poll;
+            Fetch: state <= Upload;
+            Passed, Failed: ;
+            default: state <= Failed;
+        endcase
+    end
+endmodule
+`default_nettype wire

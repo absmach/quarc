@@ -27,6 +27,7 @@ multilib compiler supporting RV32IMC and Zicsr.
 ```sh
 export IBEX_DIR=/path/to/ibex
 make -j1 lint-crypto
+make -j1 check-pmp-boot CROSS=riscv64-unknown-elf-
 make -j1 test-crypto-soc CROSS=riscv64-unknown-elf-
 make -j1 prove-crypto
 make -j1 crypto-soc-ecp5 CROSS=riscv64-unknown-elf- CRYPTO_SEEDS="1 2"

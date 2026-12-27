@@ -5,6 +5,20 @@ and RoT. See the [IP family strategy](ip-family.md) for portfolio decisions
 and the [embedded RoT contract](rot.md) for the CPU-independent interface.
 The SE uses the same policy primitives with its own boot sequence.
 
+## ASIC implementation
+
+- [x] Route the [RoT policy core](rot-asic.md) on SKY130 HD at 25 MHz.
+  Verify mapped reset, lifecycle state preservation, extracted timing, DRC and LVS.
+- [x] Meet 25 MHz across [five SKY130 HD cell corners](rot-corners.md)
+  with the same extracted interconnect and repeat physical checks.
+- [x] Route the [managed policy block](rot-managed-asic.md) with factory
+  initialization and a shared protected storage port. Verify five cell
+  corners at 25 MHz, logic equivalence, DRC and LVS.
+- [ ] Integrate protected memory macros, signing key authorization, the
+  verifier and A/B image storage into the physical build.
+- [ ] Qualify interconnect corners and integration budgets. Measure
+  Crypto and SE separately.
+
 ## Baseline at `a71986b`
 
 The active SoC uses SystemVerilog, Ibex with 16 locked PMP regions, bus
@@ -30,7 +44,18 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   Gate key access during recovery and wait for private KEM wipe on RMA.
   Both routes met 25 MHz. The default route reached 26.02 MHz and
   `--seed 2` reached 26.38 MHz on the same synthesized design.
-- [ ] Connect a trusted provisioning path, device root and protected storage.
+- [x] Provide a [protected NVM word interface](policy-nvm.md) for the RoT
+  and exercise interrupted publication against a retained memory model.
+- [x] Initialize blank policy media under external factory authority and
+  exercise [signed release and recovery verification](rot-recovery.md)
+  through retained floor publication in the reference fixture.
+- [x] Add a [volatile image window](rot-image.md) with bounded loading,
+  immutable readback and separate verifier and application permissions.
+- [x] Exercise [A/B installation](rot-slots.md) and reset recovery over a
+  retained logical word port with modeled confirmation.
+- [ ] Integrate durable firmware slots, recovery selection and the CPU
+  handoff. Verify interrupted installation across physical power loss.
+- [ ] Connect a trusted provisioning path, device root and physical protected storage.
   Prove a cold boot cannot restore
   manufacturing privileges or a lower firmware version.
 - [x] Gate KEM commands at the KUE, enforce read-only lifecycle status
@@ -48,8 +73,10 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   verification depends on the ML-DSA work below.
 - [ ] Lock down debug and test access by lifecycle. Route faults to a
   central alert controller with defined wipe, halt and recovery behavior.
-- [ ] Complete the PMP proof and repeat the SoC and 25 MHz checks
-  after integration. Preserve Ibex, PMP and hardware slot enforcement.
+- [x] Prove the locked PMP access map and CSR persistence. Check the
+  [compiled Crypto ROM](crypto-mailbox.md) before its confirmation store.
+- [ ] Prove confirmation ordering through the integrated processor and
+  bus, including trap paths. Repeat SoC and 25 MHz checks after integration.
 - [ ] Migrate or retire the remaining handwritten Verilog. Track the SPI
   slave with the channel, ML-DSA with signing, and the DRBG with entropy
   validation. Move regression users of the old Keccak, SHA-3, sampling,

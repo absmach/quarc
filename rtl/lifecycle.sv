@@ -1,8 +1,9 @@
-// FPGA prototype. Configuration initializes the state, warm reset preserves it.
+// Embedded RoT uses synchronous cold reset. FPGA configuration initializes standalone state.
 // Only a trusted controller may drive the transition and wipe handshakes.
 `default_nettype none
 `timescale 1ns/1ps
-module lifecycle #(parameter bit Managed = 0) (
+module lifecycle #(parameter bit Managed = 0, parameter bit ColdReset = 0) (
+    input wire cold_n,
     // Managed mode only adopts a verified storage record. Authorization
     // starts a write and does not by itself change the live policy.
     input wire restore,
@@ -23,19 +24,21 @@ module lifecycle #(parameter bit Managed = 0) (
     output logic [1:0] state
 );
     localparam logic [1:0] Mfg = 0, Prov = 1, Locked = 2, Rma = 3;
-    // Codewords differ in at least four bits. Invalid codes deny all commands.
+    // Keep the distance-four encoding through state machine synthesis.
     localparam logic [7:0] MfgCode = 8'h0f, ProvCode = 8'h33,
                            LockedCode = 8'h55, RmaCode = 8'haa;
-    (* keep *) logic [7:0] code;
+    (* keep, fsm_encoding = "none" *) logic [7:0] code;
     logic invalid, legal;
     logic fault_latched;
     logic wiped, wipe_armed;
 
-    initial begin
-        code = MfgCode;
-        fault_latched = 0;
-        wiped = 0;
-        wipe_armed = 0;
+    if (!ColdReset) begin : gen_fpga_init
+        initial begin
+            code = MfgCode;
+            fault_latched = 0;
+            wiped = 0;
+            wipe_armed = 0;
+        end
     end
 
     always_comb begin
@@ -113,6 +116,11 @@ module lifecycle #(parameter bit Managed = 0) (
                 if (!wipe_done) wipe_armed <= 1;
                 else if (wipe_armed) wiped <= 1;
             end
+        end
+        if (ColdReset && !cold_n) begin
+            code <= MfgCode;
+            fault_latched <= 0;
+            {wiped, wipe_armed} <= 0;
         end
     end
 

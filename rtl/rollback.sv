@@ -1,9 +1,10 @@
-// FPGA prototype. The version floor survives warm reset only.
+// Embedded RoT uses synchronous cold reset. FPGA configuration initializes standalone state.
 // The trusted verifier supplies one verdict per boot. Confirmation is
 // independent of MMIO and commits only the version captured with that verdict.
 `default_nettype none
 `timescale 1ns/1ps
-module rollback #(parameter logic [31:0] MinimumVersion = 0) (
+module rollback #(parameter logic [31:0] MinimumVersion = 0, parameter bit ColdReset = 0) (
+    input wire cold_n,
     input  logic clk, rst_n,
     input  logic bus_req, bus_we,
     input  logic [7:0] bus_addr,
@@ -19,9 +20,11 @@ module rollback #(parameter logic [31:0] MinimumVersion = 0) (
     logic confirm_q;
     typedef enum logic [1:0] {Waiting, Trial, Committed, Blocked} phase_t;
     phase_t phase;
-    initial begin
-        floor_q = MinimumVersion;
-        phase = Waiting;
+    if (!ColdReset) begin : gen_fpga_init
+        initial begin
+            floor_q = MinimumVersion;
+            phase = Waiting;
+        end
     end
     assign counter = floor_q;
     assign boot_allowed = rst_n && (phase == Trial || phase == Committed);
@@ -59,6 +62,12 @@ module rollback #(parameter logic [31:0] MinimumVersion = 0) (
             Committed: if (verdict) phase <= Blocked;
             default: phase <= Blocked;
         endcase
+        if (ColdReset && !cold_n) begin
+            floor_q <= MinimumVersion;
+            phase <= Waiting;
+            candidate <= 0;
+            confirm_q <= 1;
+        end
     end
 
 `ifdef FORMAL

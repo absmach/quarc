@@ -80,6 +80,47 @@ clock. The integrated APB ports use the standalone mailbox signal names
 without direction suffixes. The fabric must isolate APB during private
 reset when PREADY is low. Wait for status bit 0 before submitting work.
 
+On the private data bus, Ibex holds the PMP-qualified request through
+grant. The first rising edge registers that request. The next captures
+the payload and raises the downstream request. This adds one clock per
+CPU data access compared with direct payload capture. Only a downstream
+grant acknowledges the transfer to Ibex. Read requests carry zero write
+data. Neither APB nor the boot controller uses this CPU request stage.
+
+Run `make formal-request` to check the register sequence, payload stability
+during stalls, grant forwarding and clearing on reset or grant. The
+[proof](../formal/request.sby) assumes Ibex holds the transaction until
+grant and the bus only grants a request. It isolates the interface from
+the PMP implementation. The full repository's `make test-pmp-soc`
+exercises the actual Ibex protection configuration.
+
+Run `make formal-pmp-map` with the pinned Ibex checkout and sv2v to check
+the Ibex PMP module for every RV32 address in machine and user mode. The
+[map proof](../formal/pmp_map.sv) fixes the intended locked CSR values
+and checks execute, write and read permissions. Peripheral subpage
+permissions remain a bus-level check.
+
+Run `make formal-pmp-lock` to check the [Ibex CSR bank](../formal/pmp_lock.sv).
+The induction proof starts from any state with the intended 16 locked
+entries and MSECCFG equal to 3. It checks all CSR addresses, data and
+operations with debug and trap controls inactive. The map and MSECCFG
+must remain unchanged until reset. A separate cover run reaches that
+state from reset with the [eleven CSR writes](../formal/pmp_setup.mem).
+Each row packs a 12-bit CSR number above its 32-bit value.
+
+`make check-pmp-boot` checks the compiled Crypto ROM from offset 0x80
+through its first store. The [checker](../scripts/check_pmp_boot.py)
+requires the same writes in order, a read and comparison for each CSR,
+a branch to the halt loop on each mismatch, then the confirmation word
+at 0x10000708. It accepts a limited set of RV32IMC encodings and fails
+on unfamiliar sequences. The integrated simulation checks the live Ibex
+outputs at that store and while confirmation remains asserted.
+
+The ROM check assumes reset entry and normal instruction execution.
+The hardware trusts measured firmware to send the confirmation word.
+Neither the prefix check nor the CSR proof establishes control flow
+through the full CPU under faults, interrupts or arbitrary firmware.
+
 The trusted controller drives `access_i`, `abort_i`, `slot_mask` and the
 separate lifecycle controls. Bit 0 grants encapsulation. Bits 1–7 grant
 generation and decapsulation for the corresponding slot, subject to
@@ -216,6 +257,7 @@ evidence only. No validation certificate has been issued.
 
 ## Integrated ECP5 timing
 
+These measurements predate the extra CPU request stage described above.
 The 26 December 2026 runs target a 40 ns clock period. The original seed-1
 route spent 10.77 ns in logic and 28.62 ns in routing between the shared
 SHA-3 column counter and a row register. The revised masked Keccak core

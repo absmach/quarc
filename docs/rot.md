@@ -26,8 +26,19 @@ Separate private controllers handle [factory provisioning](rot-provision.md)
 and [signer retirement](rot-retire.md). The optional [shared storage
 controller](rot-storage.md) arbitrates all three clients.
 
+The optional [policy NVM adapter](policy-nvm.md) converts the two-bank
+interface into a private 32-bit word port with durable readback.
+The [factory initializer](policy-nvm.md#factory-initialization) prepares blank
+media. The [managed profile](rot-managed.md) combines both clients with
+the policy core and controls ownership of the protected word port.
+The [recovery module](rot-recovery.md) binds an independent
+verifier result to the update attempt.
+The optional [image window](rot-image.md) locks a bounded stream of
+firmware words before verification and gates reads with RoT permissions.
+The optional [A/B controller](rot-slots.md) loads that window and updates
+the protected slot preference after trusted confirmation.
 The integrator owns the loader, release format, key provisioning, protected
-storage adapter, isolation, source selection, retry policy and deadlines.
+memory backend, isolation, source selection, retry policy and deadlines.
 Keep these in the consuming repository. Before enabling production boot,
 test all sources against the same policy, check every bus master, inject
 resets during publication and qualify storage durability and freshness.
@@ -42,8 +53,8 @@ The policy fixture models storage contents and verifier responses.
 | --- | --- |
 | [quarc_rot_v1.sv](../rtl/rot/quarc_rot_v1.sv) | New execution gate, attempt binding, health and release sequencing. No host register interface. |
 | [policy_store.sv](../rtl/policy_store.sv) | Reuses the [two-bank record](policy-store.md) with delayed programming acknowledgement. External protected storage must provide atomic selection. No key hashes or revocation bits in this record. |
-| [lifecycle.sv](../rtl/lifecycle.sv) | Managed mode restores state. All transition and bus inputs tied inactive. Locked alone is eligible. RMA requests a wipe. Existing initialization assumes FPGA-style initial state, requiring explicit cold initialization for ASIC use. |
-| [rollback.sv](../rtl/rollback.sv) | One verdict per attempt and a retained local floor. Wrapper also checks the selected record and delays confirmation until publication. Its local floor uses configuration initialization. |
+| [lifecycle.sv](../rtl/lifecycle.sv) | Managed mode restores state. All transition and bus inputs tied inactive. Locked alone is eligible. RMA requests a wipe. Synchronous cold reset initializes the shadow before protected restore. |
+| [rollback.sv](../rtl/rollback.sv) | One verdict per attempt and a retained local floor. Wrapper also checks the selected record and delays confirmation until publication. Cold reset restores the configured minimum. Protected storage supplies the durable floor. |
 | [boot_guard.sv](../rtl/boot_guard.sv), excluded | Quarc-specific 32 KiB ROM, SHA3-256 MMIO and fixed version pin. |
 | [pmp.h](../fw/pmp.h), excluded | Quarc's memory map, lock checks and confirmation doorbell belong to the standalone ROM. The platform must supply its own memory permissions and independently enforce non-CPU access restrictions. |
 

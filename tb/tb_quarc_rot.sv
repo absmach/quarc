@@ -112,7 +112,14 @@ module tb_quarc_rot;
     end
     task automatic handoff;
         // A fresh epoch, with a retained Locked record at version 6.
-        cold_n=0; id=0; tick(); cold_n=1; repeat(4) tick();
+        cold_n=0; id=0; tick();
+`ifndef ROT_MAPPED
+        if (dut.u_rollback.counter !== 1) $fatal(1,"FAIL: rollback cold reset");
+`endif
+        if (lc !== 0 || app || rom)
+            $fatal(1,"FAIL: cold reset of policy shadows");
+        cold_n=1; repeat(4) tick();
+        if (lc !== 2 || minimum !== 6) $fatal(1,"FAIL: protected restore");
         if ($value$plusargs("trace=%s",trace_path)) begin
             trace_file=$fopen(trace_path,"w");
             if (!trace_file) $fatal(1,"FAIL: unable to open trace");
@@ -223,6 +230,29 @@ module tb_quarc_rot;
         version=7; launch(2); respond(); expect_fail(6);
         bank0={~34'h3_0000_0008,34'h3_0000_0008}; reset_run(); expect_fail(2);
         if (!wipe || debug_en) $fatal(1,"FAIL: RMA");
+`ifdef ROT_MAPPED
+        // Exercise every physical Q output while the application is authorized.
+`define CHECK_STATE_BIT(N, WRONG) \
+        cold_n=0; tick(); cold_n=1; repeat(4) tick(); \
+        launch(0); respond(); \
+        if (app !== 1 || lc !== 2) $fatal(1,"FAIL: mapped trial"); \
+        force dut.\u_lifecycle.code[N] = WRONG; \
+        #1; \
+        if ({app,rom,wipe} !== 3'b001) $fatal(1,"FAIL: lifecycle bit %d",N); \
+        tick(); release dut.\u_lifecycle.code[N] ; \
+        tick(); if (app || rom || !wipe) $fatal(1,"FAIL: lost fault");
+        bank0={~Initial,Initial}; selector=2'b10; version=5;
+        `CHECK_STATE_BIT(0,0)
+        `CHECK_STATE_BIT(1,1)
+        `CHECK_STATE_BIT(2,0)
+        `CHECK_STATE_BIT(3,1)
+        `CHECK_STATE_BIT(4,0)
+        `CHECK_STATE_BIT(5,1)
+        `CHECK_STATE_BIT(6,0)
+        `CHECK_STATE_BIT(7,1)
+`undef CHECK_STATE_BIT
+        $display("PASS: eight mapped lifecycle fault checks");
+`endif
         $display("PASS: RoT isolation, retries, rejection, health, storage delays and reset");
         $finish;
     end
