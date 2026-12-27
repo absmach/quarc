@@ -28,6 +28,10 @@ CPU submodule or network access is required.
 | A/B storage | Add `-f rtl/rot/quarc_rot_slots.f` alongside volatile staging | `docs/rot-slots.md` |
 | Volatile staging | Add `-f rtl/rot/quarc_rot_image.f` and connect `quarc_rot_image` | `tb/tb_rot_image.sv` |
 | Factory policy initialization | Use `-f rtl/rot/quarc_policy_init.f` with exclusive memory ownership | `tb/tb_policy_init.sv` |
+| Combined boot | Compile `-f rtl/rot/quarc_rot_boot.f` for managed policy, NOR, slots and staging | `docs/rot-combined.md` |
+| SPI NOR | Compile `-f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_nor.f` for `quarc_rot_nor_storage` | `docs/rot-nor.md` |
+| Platform | Add `-f rtl/rot/quarc_rot_flash.f` to slots and `-f rtl/rot/quarc_rot_supervisor.f` to the watchdog | `docs/rot-platform.md` |
+| Recovery repair | Add `-f rtl/rot/quarc_rot_repair.f` to authorize a fresh A/B installation from recovery | `docs/rot-repair.md` |
 | Cold-boot fallback | Add `-f rtl/rot/quarc_rot_fallback.f` to sequence preferred and recovery boots | `docs/rot-fallback.md` |
 | Trial watchdog | Add `-f rtl/rot/quarc_rot_health.f` to qualify independent health replies | `docs/rot-health.md` |
 | Recovery verification | Add `-f rtl/rot/quarc_rot_recovery.f` to qualify commit evidence | `docs/rot-recovery.md` |

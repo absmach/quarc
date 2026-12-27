@@ -11,7 +11,10 @@ processor-independent RTL package and the standalone board image.
 Install the [live ROM prerequisites](rot-rom.md#run-the-example) and run
 `make -j1 test-rot-boot` from the repository root. For installation and confirmation,
 run `make -j1 test-rot-confirm`. For cold boot and fallback, run
-`make -j1 test-rot-restore`. These targets build the
+`make -j1 test-rot-restore`. For repair from recovery, run
+`make -j1 test-rot-repair-boot`. To run the recovery path over SPI, use
+`make -j1 test-rot-nor-boot`. To test the combined ASIC top with the
+same SPI scenario, run `make -j1 test-rot-combined-boot`. These targets build the
 Rust verifier, generate the signed test inputs and compile the Ibex
 simulation with Verilator. They need no signing secrets. The public keys
 and signatures in the [vector generator](../tb/test_rot_rom.py) are for
@@ -139,12 +142,59 @@ The separate [reset sweep](rot-fallback.md#reset-sweep) exercises
 every acknowledged write boundary in both directions with modeled
 verification. The live Ibex run uses the selected cases above.
 
+## Return to normal boot
+
+The `+repair` test starts with a corrupt selector, version 3 in A, an
+empty B and a rollback floor of 5. Ibex executes authenticated recovery
+(marker `0x52`). The fixture supplies a health verdict and a privileged
+[repair request](rot-repair.md) bound to attempt 2. The controller
+isolates the host and clears prior authorization before attempt 3.
+
+The installer preserves A and stages version 5 in B. The verifier checks
+the release and recovery images again. After a separate health check,
+confirmation must leave the floor at 5 with zero policy writes. The
+test requires successful selector readback, cold reset and a fresh
+authenticated boot of B (marker `0x51`).
+
+## Firmware storage over SPI
+
+The `+repair-nor` variant connects the [NOR storage top](rot-nor.md)
+to the slot port. The [device model](../tb/rot_nor_device.sv) decodes
+the serial pins. The fixture uses 64-word slots in separate 4 KiB
+sectors, followed by two journal sectors. Policy still uses its own
+retained word array.
+
+The initial journal contains generation zero for A and a partially
+programmed generation one for B. A is intact but below the floor.
+The test requires the old firmware to be rejected before authenticated
+recovery runs. Repair must leave A intact, program B, publish generation
+one and preserve the floor. Before cold boot the fixture clears the
+payloads in the direct word model. The same simulated NOR device retains
+both sectors and the journal. Only reads through the serial port can
+supply B for fresh verification and execution.
+
+## Combined controller on Ibex
+
+`test-rot-combined-boot` substitutes [quarc_rot_boot](rot-combined.md)
+for the discrete policy, slot, staging and SPI modules in the preceding
+scenario. The fallback supervisor queues recovery loading until protected
+policy has been sensed. The fixture observes the internal logical flash
+port to check publication order and advance the external repair monitor.
+These hierarchical observations are simulation instrumentation. The
+NOR journal performs its own selector checks. No simulated word-array
+response feeds its read path.
+
+The test checks that confirmation stays visible while the selector is
+written and verified. An earlier wrapper gated confirmation with the
+slot sequencer's staging indication, which drops at the start of
+publication. The combined controller keeps the confirmed image visible
+through readback while its lock and authorization remain valid.
+
 ## Limits
 
 The monitor store demonstrates execution only. The test supplies trusted
 metadata, expected digests, roles, lifecycle record, an immutable recovery
-array and retained word models. It does not repair the preferred selector
-or install a replacement release from recovery. Physical power loss and
+array and retained word models. Physical power loss and
 a real platform health assessment remain open. The simulated host pause
 is a fixture convention. The direct CSR taps, fault injection and monitor
 are simulation instrumentation. A product must provide a trusted protection

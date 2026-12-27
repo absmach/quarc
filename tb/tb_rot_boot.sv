@@ -4,23 +4,36 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_rot_boot;
+`ifdef QUARC_ROT_STAGING_MACRO
+    localparam integer AddrBits = 9;
+`else
+    localparam integer AddrBits = 6;
+`endif
+    // Each slot has a length header and reserves the full window capacity.
+    localparam integer SlotB = (1 << AddrBits) + 2;
+    localparam integer LastWord = SlotB + (1 << AddrBits);
     logic clk=0, cold=0, select_slot=0, start=0, corrupt=0, revoke=0;
-    logic [31:0] attempt=0, policy[0:6], media[0:130], payload[0:63];
+    logic [31:0] attempt=0, policy[0:6], media[0:LastWord], payload[0:63];
     logic [255:0] measurement[0:0];
     bit restore_test = $test$plusargs("restore");
-    bit update = $test$plusargs("confirm") || $test$plusargs("restore");
-    logic restoring=0;
-    logic [31:0] old_payload[0:63], saved_policy[0:6], saved_media[0:130];
+    bit nor_test = $test$plusargs("repair-nor");
+    bit repair_test = $test$plusargs("repair");
+    bit update = $test$plusargs("confirm") || $test$plusargs("restore") || $test$plusargs("repair");
+    logic restore_mode=0, repair_request=0;
+    wire repair_session, repair_flush, repair_install, repair_done, repair_fault;
+    wire [31:0] repair_attempt, slot_read;
+    wire restoring = restore_mode && !repair_session;
+    logic [31:0] old_payload[0:63], saved_policy[0:6], saved_media[0:LastWord];
     logic [255:0] old_digest[0:0];
     wire retry_flush, retry_halt, primary_start, rescue_start, rescue, retry_start;
     wire [31:0] retry_attempt;
     logic [6:0] sent_rescue;
     logic rejected_old, rejected_rescue;
-    wire flush = restoring && retry_flush;
+    wire flush = repair_flush || (restoring && retry_flush);
     wire backup_boot = restoring && rescue;
-    wire installing = update && !restoring;
+    wire installing = repair_test ? repair_install : update && !restoring;
     wire launch = restoring ? retry_start : start;
-    wire [31:0] tag = restoring ? retry_attempt : attempt;
+    wire [31:0] tag = restoring ? retry_attempt : repair_session ? repair_attempt : attempt;
     logic damage_backup=0, check_valid=0, check_ok=0, commit_req=0;
     logic pause=0, publish=0;
     logic [255:0] rescue_digest[0:0];
@@ -54,7 +67,11 @@ module tb_rot_boot;
     wire rescue_push = backup_boot && accept && sent_rescue < 64;
     wire [31:0] rescue_word = cpu.backup[sent_rescue[5:0]] ^
                               {31'b0,damage_backup && sent_rescue == 33};
+`ifdef QUARC_ROT_STAGING_MACRO
+    always #20 clk=!clk;
+`else
     always #5 clk=!clk;
+`endif
     initial begin
         if (update) begin
             $readmemh("build/rot-rom.old",old_payload);
@@ -68,6 +85,33 @@ module tb_rot_boot;
         end
     end
 
+    wire spi_idle, spi_done, spi_fault, cs, sck, mosi, miso;
+    wire [31:0] spi_read;
+    wire slot_done = nor_test ? spi_done : slot_req;
+    wire [31:0] retained = nor_test ? spi_read : media[slot_addr];
+`ifndef QUARC_COMBINED
+    quarc_rot_nor_storage #(.AddrBits(AddrBits)) storage (
+        .clk_i(clk), .cold_ni(cold && nor_test), .rst_ni(1'b1), .abort_i(flush || backup_boot),
+        .grant_i(installing), .repair_i(repair_install), .req_i(slot_req), .write_i(slot_write),
+        .addr_i(slot_addr), .wdata_i(slot_data), .idle_o(spi_idle), .done_o(spi_done),
+        .error_o(spi_fault), .rdata_o(spi_read), .cs_no(cs), .sck_o(sck),
+        .mosi_o(mosi), .miso_i(miso)
+    );
+`endif
+    rot_nor_device #(.A(2048)) device (
+        .cold(cold && nor_test), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
+    );
+
+    quarc_rot_repair repair (
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
+        .request_i(repair_request), .grant_i(repair_test), .protected_i(update && !damage_backup),
+        .healthy_i(healthy), .source_i(source), .attempt_i(tag), .request_attempt_i(32'd2),
+        .slot_req_i(slot_req), .slot_write_i(slot_write), .slot_done_i(slot_done),
+        .published_i(published), .slot_addr_i(slot_addr), .slot_rdata_i(retained),
+        .slot_rdata_o(slot_read), .next_attempt_o(repair_attempt),
+        .session_o(repair_session), .flush_o(repair_flush), .install_o(repair_install),
+        .done_o(repair_done), .fault_o(repair_fault)
+    );
     quarc_rot_fallback fallback (
         .clk_i(clk), .cold_ni(cold && restoring), .rst_ni(1'b1), .abort_i(1'b0),
         .slot_ready_i(slot_ready), .slot_fault_i(slot_fault), .image_fault_i(image_fault),
@@ -87,7 +131,43 @@ module tb_rot_boot;
             rejected_old <= 1;
     end
 
-    quarc_rot_slots #(.AddrBits(6)) slots (
+`ifdef QUARC_COMBINED
+    // Recovery may be selected before the protected policy finishes sensing.
+    logic rescue_pending, rescue_issue, reported_fault;
+    always_ff @(posedge clk) begin
+        rescue_issue <= cold && !flush && rescue_pending && slot_ready;
+        reported_fault <= cold && !flush && combined_fault && failure==0;
+        if (!cold || flush) rescue_pending <= 0;
+        else if (rescue_start) rescue_pending <= 1;
+        else if (slot_ready) rescue_pending <= 0;
+    end
+    wire combined_fault, stream_ready;
+    assign accept = backup_boot && stream_ready;
+    assign take = !backup_boot && stream_ready;
+    assign locked = staged;
+    assign policy_fault = reported_fault;
+    assign image_fault = 0;
+    assign slot_fault = 0;
+    // Observation only. The NOR top owns selector decoding and the bus.
+    assign slot_req = combined.flash_req;
+    assign slot_write = combined.flash_write;
+    assign slot_addr = combined.address;
+    assign slot_data = combined.payload;
+    assign spi_done = combined.flash_done;
+    assign spi_read = combined.response;
+    quarc_rot_boot #(.AddrBits(AddrBits)) combined (
+        .grant_i(1'b1), .recovery_i(backup_boot), .install_i(installing),
+        .load_i(backup_boot ? rescue_issue : restoring ? primary_start : select_slot),
+        .words_i(64), .valid_i(backup_boot ? sent_rescue<64 : sent<64),
+        .last_i(backup_boot ? sent_rescue==63 : sent==63),
+        .data_i(backup_boot ? rescue_word : payload[sent[5:0]]),
+        .publish_i(publish), .published_o(published), .preferred_o(preferred),
+        .load_ready_o(slot_ready), .data_ready_o(stream_ready), .staged_o(staged),
+        .source_o(source), .length_o(length), .cs_no(cs), .sck_o(sck), .mosi_o(mosi), .miso_i(miso),
+        .read_i(read_en || fetch), .fetch_i(fetch), .offset_i(fetch ? offset : {20'b0,addr[13:2]}),
+        .valid_o(valid), .denied_o(denied), .data_o(word_out), .fault_o(combined_fault),
+`else
+    quarc_rot_slots #(.AddrBits(AddrBits)) slots (
         .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush || backup_boot),
         .preferred_o(preferred), .ready_o(slot_ready), .fault_o(slot_fault), .start_i(restoring ? primary_start : select_slot),
         .install_i(installing), .grant_i(1'b1), .words_i(64), .valid_i(sent < 64),
@@ -97,9 +177,9 @@ module tb_rot_boot;
         .locked_i(locked), .image_fault_i(image_fault), .staged_o(staged),
         .publish_i(publish), .confirmed_i(confirmed), .confirmed_source_i(source),
         .req_o(slot_req), .write_o(slot_write), .addr_o(slot_addr),
-        .idle_i(1'b1), .done_i(slot_req), .error_i(1'b0), .rdata_i(media[slot_addr])
+        .idle_i(!nor_test || spi_idle), .done_i(slot_done), .error_i(nor_test && spi_fault), .rdata_i(slot_read)
     );
-    quarc_rot_image #(.AddrBits(6)) window (
+    quarc_rot_image #(.AddrBits(AddrBits)) window (
         .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
         .start_i(backup_boot ? rescue_start : load), .load_grant_i(1'b1), .words_i(backup_boot ? 64 : size), .source_i(backup_boot ? 2'd2 : slot),
         .valid_i(backup_boot ? rescue_push : push), .last_i(backup_boot ? sent_rescue == 63 : last),
@@ -110,16 +190,18 @@ module tb_rot_boot;
         .valid_o(valid), .error_o(denied), .data_o(word_out)
     );
     quarc_rot_managed policy_core (
+        .fault_o(policy_fault), .ram_locked_i(locked), .source_i(source),
+`endif
         .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(flush),
         .factory_i(1'b0), .factory_grant_i(1'b0), .eligible_i(1'b0),
         .isolated_i(1'b0), .init_start_i(1'b0), .init_floor_i(0),
         .req_o(policy_req), .write_o(policy_write), .addr_o(policy_addr), .wdata_o(policy_data),
         .idle_i(1'b1), .done_i(policy_done), .error_i(1'b0), .rdata_i(policy[policy_addr]),
-        .fault_o(policy_fault), .trust_valid_i(!recovery_fault), .pmp_locked_i(pmp),
-        .ram_locked_i(locked), .wipe_done_i(1'b0), .debug_enable_o(debug_en),
+        .trust_valid_i(!recovery_fault), .pmp_locked_i(pmp),
+        .wipe_done_i(1'b0), .debug_enable_o(debug_en),
         .rom_enable_o(rom), .app_enable_o(app), .verify_ready_o(verifying),
         .start_ready_o(ready), .trial_o(trial), .floor_o(minimum), .failure_o(failure),
-        .start_i(launch), .attempt_i(tag), .source_i(source), .image_i(expected_digest),
+        .start_i(launch), .attempt_i(tag), .image_i(expected_digest),
         .verdict_valid_i(verdict), .signature_ok_i(signed_ok), .key_allowed_i(key_ok),
         .verdict_attempt_i(id), .version_i(version), .verdict_source_i(verdict_source),
         .verdict_image_i(digest), .health_valid_i(health_valid), .health_ok_i(health_ok),
@@ -181,6 +263,7 @@ module tb_rot_boot;
     integer wipe_count;
 
     always_ff @(posedge clk) begin
+        if (cold && repair_test && (policy_write || repair_fault)) $fatal(1,"unsafe repair");
         if (restoring && (policy_write || slot_write)) $fatal(1,"boot attempted a write");
         if (!cold || flush) begin
             approved <= 0;
@@ -200,11 +283,11 @@ module tb_rot_boot;
             end
             if (take) sent <= sent+1;
             if (slot_write) begin
-                if (!installing || slot_addr>130 || (slot_addr!=0 && slot_addr<66))
+                if (!installing || slot_addr>LastWord || (slot_addr!=0 && slot_addr<SlotB))
                     $fatal(1,"preferred slot write");
                 if (slot_addr==0 && (!confirmed || minimum!=5 || slot_data!=2))
                     $fatal(1,"premature slot publication");
-                media[slot_addr] <= slot_data;
+                if (slot_done) media[slot_addr] <= slot_data;
             end
             if (policy_write && policy_done) begin
                 if (!pause || !installing || !check_ok || !recovery_ok || app || rom ||
@@ -238,8 +321,8 @@ module tb_rot_boot;
         {policy[2],policy[1],policy[0]}={28'd0,~record,record};
         policy[6]=2;
         media[0]=bank ? 2 : 1;
-        media[1]=0; media[66]=0;
-        base=bank ? 66 : 1;
+        media[1]=0; media[SlotB]=0;
+        base=bank ? SlotB : 1;
         media[base]=64;
         for (int i=0;i<64;i++)
             media[base+1+i]=payload[i] ^ (changed && i==33 ? 32'h0010_0000 : 0);
@@ -357,7 +440,7 @@ module tb_rot_boot;
     endtask
     // Replay cold boots from the successful and interrupted storage states.
     task automatic restore(input bit cut, bad_selector, damage, input integer expected);
-        cold=0; restoring=1; check_ok=0; damage_backup=damage; tick();
+        cold=0; restore_mode=1; check_ok=0; damage_backup=damage; tick();
         if (cut) begin
             policy=saved_policy;
             media=saved_media;
@@ -379,8 +462,72 @@ module tb_rot_boot;
                  cut,bad_selector,damage,source,retry_halt);
         $fflush();
     endtask
+    task automatic repair_boot;
+        logic [33:0] record;
+        // A corrupt preference and no eligible release. Only the protected
+        // recovery image can run. Seed the same policy bank used after update.
+        record={2'd2,32'd5};
+        {saved_policy[5],saved_policy[4],saved_policy[3]}={28'd0,~record,record};
+        saved_policy[6]=1;
+        saved_media[0]=nor_test ? 1 : 3; saved_media[1]=64; saved_media[SlotB]=0;
+        for (int i=0;i<64;i++) saved_media[2+i]=old_payload[i];
+        if (nor_test) begin
+            // A is below the retained floor. B's selector program was interrupted.
+            device.mem[2048]=32'h0000ffff;
+            device.mem[3072]=32'haaaafffe;
+            for (int i=0;i<65;i++) device.mem[i]=saved_media[i+1];
+        end
+        restore(1,!nor_test,0,2);
+        tick();
+        if (!check_ready || tag!=2 || !trial) $fatal(1,"missing rescue progress");
+        check_ok=1; check_valid=1; tick(); check_valid=0;
+        if (!healthy || repair_session) $fatal(1,"missing healthy recovery");
+        repair_request=1; tick(); repair_request=0; #1;
+        if (!repair_flush || app || run || slot_write) $fatal(1,"missing repair isolation");
+        tick(); check_ok=0;
+        while (!slot_ready) tick();
+        if (!repair_install || tag!=3 || app || locked || recovery_ok)
+            $fatal(1,"stale recovery authorization");
+        select_slot=1; tick(); select_slot=0;
+        while (!ready) tick();
+        if (!staged || source!=1 || length!=64 || sent!=64 || minimum!=5 || media[0]!=saved_media[0])
+            $fatal(1,"incorrect repair staging");
+        start=1; tick(); start=0;
+        while (!check_ready && failure==0) tick();
+        if (!trial || !check_ready || !fetched || !recovery_ok || recovery_version!=5 ||
+            media[0]!=saved_media[0] || tag!=3) $fatal(1,"repair verification failed");
+        check_ok=1; check_valid=1; tick(); check_valid=0;
+        if (!healthy) $fatal(1,"unhealthy replacement");
+        pause=1; commit_req=1; tick(); commit_req=0;
+        repeat (12) tick();
+        if (!confirmed || writes!=0 || minimum!=5 || media[0]!=saved_media[0])
+            $fatal(1,"unexpected floor change");
+        publish=1; tick(); publish=0;
+        while (!repair_done && !repair_fault) tick();
+        if (nor_test) begin
+            if (device.mem[2048]!==32'h0000ffff || device.mem[3072]!==32'h0001fffe ||
+                device.mem[1024]!==64) $fatal(1,"wrong persistent journal or length");
+            for (int i=0;i<64;i++)
+                if (device.mem[1025+i]!==payload[i] || device.mem[1+i]!==old_payload[i])
+                    $fatal(1,"wrong physical payload");
+        end
+        if (!repair_done || !published || media[0]!=2) $fatal(1,"unpublished replacement");
+        for (int i=1;i<=65;i++)
+            if (media[i]!==saved_media[i]) $fatal(1,"slot A lost");
+        pause=0;
+        if (nor_test) begin
+            // Poison the word model so only the retained SPI device can boot.
+            for (int i=1;i<=LastWord;i++) media[i]=0;
+        end
+        restore(0,0,0,1);
+        if (nor_test) $display("PASS: SPI NOR rollback rejection, authenticated repair and retained cold boot");
+        $display("PASS: authorized recovery, signed replacement, unchanged floor and normal cold boot");
+    endtask
     initial begin
-        if (restore_test) begin
+        if (repair_test) begin
+            repair_boot();
+            $finish;
+        end else if (restore_test) begin
             install(0,1);
             restore(0,0,0,1);
             restore(1,1,1,0);
@@ -402,6 +549,6 @@ module tb_rot_boot;
             $finish;
         end
     end
-    initial #2000000000 $fatal(1,"boot timeout");
+    initial begin repeat (200000000) @(posedge clk); $fatal(1,"boot timeout"); end
 endmodule
 `default_nettype wire

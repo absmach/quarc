@@ -7,6 +7,11 @@ from package_ip import finish, git, package, read_sources
 VERSION = "0.1.0-draft.1"
 NAME = f"quarc-rot-{VERSION}"
 LISTS = {
+    "quarc_rot_boot": "rtl/rot/quarc_rot_boot.f",
+    "quarc_rot_nor": "rtl/rot/quarc_rot_nor.f",
+    "quarc_rot_flash": "rtl/rot/quarc_rot_flash.f",
+    "quarc_rot_supervisor": "rtl/rot/quarc_rot_supervisor.f",
+    "quarc_rot_repair": "rtl/rot/quarc_rot_repair.f",
     "quarc_rot_fallback": "rtl/rot/quarc_rot_fallback.f",
     "quarc_rot_health": "rtl/rot/quarc_rot_health.f",
     "quarc_rot_managed": "rtl/rot/quarc_rot_managed.f",
@@ -21,6 +26,12 @@ LISTS = {
 # No directory scans. New design files and fixtures require explicit review.
 FILES = """
 LICENSE LICENSE-HARDWARE
+rtl/rot/quarc_rot_boot.sv tb/tb_rot_combined.sv docs/rot-combined.md
+rtl/rot/quarc_rot_nor.sv rtl/rot/quarc_rot_spi_nor.sv rtl/rot/quarc_rot_nor_storage.sv
+formal/rot_nor.sby tb/rot_nor_device.sv tb/tb_rot_nor.sv docs/rot-nor.md
+rtl/rot/quarc_rot_flash.sv formal/rot_flash.sby tb/tb_rot_platform.sv docs/rot-platform.md
+rtl/rot/quarc_rot_supervisor.sv formal/rot_supervisor.sby
+rtl/rot/quarc_rot_repair.sv formal/rot_repair.sby tb/tb_rot_repair.sv docs/rot-repair.md
 rtl/rot/quarc_rot_fallback.sv formal/rot_fallback.sby tb/tb_rot_fallback.sv tb/tb_rot_powercut.sv docs/rot-fallback.md
 rtl/rot/quarc_rot_health.sv formal/rot_health.sby tb/tb_rot_health.sv docs/rot-health.md
 rtl/rot/quarc_rot_managed.sv formal/rot_managed.sby tb/tb_rot_managed.sv docs/rot-managed.md
@@ -56,7 +67,13 @@ def collect():
                 + lists["quarc_policy_nvm"] + ["rtl/rot/quarc_rot_managed.sv"])
     if managed != expected:
         raise ValueError("Managed configuration has inconsistent dependencies")
-    rtl = [f for files in lists.values() for f in files] + [managed[-1]]
+    boot = lists.pop("quarc_rot_boot")
+    expected_boot = (managed + lists["quarc_rot_flash"] + lists["quarc_rot_nor"]
+                     + lists["quarc_rot_slots"] + lists["quarc_rot_image"]
+                     + ["rtl/rot/quarc_rot_boot.sv"])
+    if boot != expected_boot:
+        raise ValueError("Combined boot configuration has inconsistent dependencies")
+    rtl = [f for files in lists.values() for f in files] + [managed[-1], boot[-1]]
     if sorted(rtl) != sorted(f for f in FILES if f.startswith("rtl/")):
         raise ValueError("RTL manifests and package allowlist disagree")
     manifest = {

@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
+prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -144,6 +144,37 @@ test-rot-fallback: | build
 .PHONY: test-rot-powercut
 test-rot-powercut: | build
 	iverilog -g2012 -s tb_rot_powercut -o build/rot-powercut.vvp \
-		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_fallback.f \
+		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_fallback.f -f rtl/rot/quarc_rot_repair.f \
+		-f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_health.f -f rtl/rot/quarc_rot_supervisor.f \
 		-f rtl/rot/quarc_rot_slots.f -f rtl/rot/quarc_rot_image.f tb/tb_rot_powercut.sv
 	vvp build/rot-powercut.vvp
+
+.PHONY: test-rot-repair
+test-rot-repair: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_repair.f
+	iverilog -g2012 -s tb_rot_repair -o build/rot-repair.vvp -f rtl/rot/quarc_rot_repair.f tb/tb_rot_repair.sv
+	vvp build/rot-repair.vvp
+
+.PHONY: test-rot-platform
+test-rot-platform: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_flash.f
+	verilator --lint-only -Wall -f rtl/rot/quarc_rot_health.f -f rtl/rot/quarc_rot_supervisor.f
+	iverilog -g2012 -s tb_rot_platform -o build/rot-platform.vvp \
+		-f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_health.f \
+		-f rtl/rot/quarc_rot_supervisor.f tb/tb_rot_platform.sv
+	vvp build/rot-platform.vvp
+
+.PHONY: test-rot-nor
+test-rot-nor: | build
+	verilator --lint-only -Wall --top-module quarc_rot_nor -f rtl/rot/quarc_rot_nor.f
+	verilator --lint-only -Wall --top-module quarc_rot_nor_storage -f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_nor.f
+	iverilog -g2012 -s tb_rot_nor -o build/rot-nor.vvp -f rtl/rot/quarc_rot_flash.f \
+		-f rtl/rot/quarc_rot_nor.f tb/rot_nor_device.sv tb/tb_rot_nor.sv
+	vvp build/rot-nor.vvp
+
+.PHONY: test-rot-combined
+test-rot-combined: | build
+	verilator --lint-only --top-module quarc_rot_boot -f rtl/rot/quarc_rot_boot.f
+	iverilog -g2012 -s tb_rot_combined -o build/rot-combined.vvp -f rtl/rot/quarc_rot_boot.f \
+		tb/rot_nor_device.sv tb/tb_rot_combined.sv
+	vvp build/rot-combined.vvp

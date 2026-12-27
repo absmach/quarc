@@ -16,8 +16,29 @@ The SE uses the same policy primitives with its own boot sequence.
 - [x] Route the [managed policy block](rot-managed-asic.md) with factory
   initialization and a shared protected storage port. Verify five cell
   corners at 25 MHz, logic equivalence, DRC and LVS.
-- [ ] Integrate protected memory macros, signing key authorization, the
-  verifier and A/B image storage into the physical build.
+- [x] Route the [SPI NOR controller](rot-nor-asic.md) at 25 MHz across
+  five cell corners. Check mapped reset and pin behavior, logic equivalence,
+  DRC and LVS.
+- [x] Connect managed policy, NOR, slots and a 64-word staging window
+  in one [CPU-independent top](rot-combined.md). Check signed recovery
+  and a fresh SPI boot with the [reference host](rot-boot.md#combined-controller-on-ibex).
+- [x] Route the [combined boot controller](rot-combined-asic.md) on
+  SKY130 HD. Verify 25 MHz across five cell corners, reset isolation,
+  logic equivalence, DRC and LVS.
+- [x] Prototype [2 KiB SRAM staging](rot-sram.md) and replay the mapped
+  controller against the OpenRAM model.
+- [x] Replace the overlapping SRAM supply pads with a native 512×32
+  macro. Check physical supply connectivity and typical-corner timing
+  after clock-tree synthesis and global routing at 25 MHz.
+- [x] Complete detailed routing, antenna repair, logic equivalence and
+  extracted timing at 25 MHz with the typical SRAM library.
+- [x] Run full Magic DRC and Netgen device comparison on the standalone
+  SRAM. The flattened topology matches, but PFET dimensions differ.
+- [ ] Resolve the SRAM design-rule and PFET discrepancies with the
+  provider and repeat macro and merged-block qualification.
+  Check additional timing corners and size it for production firmware.
+- [ ] Integrate protected policy memory, signing key authorization and
+  the verifier into the physical build.
 - [ ] Qualify interconnect corners and integration budgets. Measure
   Crypto and SE separately.
 
@@ -71,9 +92,20 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   [on Ibex](rot-boot.md#cold-boot-and-interrupted-publication) after a
   simulated interruption between floor and slot publication. Sweep all
   [144 modeled reset cases](rot-fallback.md#reset-sweep).
-- [ ] Restore a normal boot path from authenticated recovery. Preserve
-  the only eligible copy across interrupted repair and verify a fresh
-  boot from the repaired slot without lowering the floor.
+- [x] Simulate [authorized repair](rot-repair.md) from authenticated
+  recovery. Exercise interrupted writes and verify a fresh Ibex boot
+  from the repaired slot without lowering the floor.
+- [x] Integrate the [flash adapter and diagnostic supervisor](rot-platform.md)
+  in the reset fixture. Exercise 201 interrupted repair commands before
+  durable acknowledgement and verify the original slot survives.
+- [x] Simulate the [SPI NOR backend](rot-nor.md) at the pins and check
+  interrupted selector publication in both directions. Prove sector bounds
+  and record encoding under monotonic partial bit changes.
+- [x] Run [authenticated repair over SPI](rot-boot.md#firmware-storage-over-spi)
+  with the Ibex verifier. Reject the obsolete image, replace the interrupted
+  journal entry and cold boot the signed release from the pin-level model.
+- [ ] Qualify repair with a trusted platform supervisor and persistent
+  storage, including physical power loss during programming and erase.
 - [ ] Integrate durable slots and an independent platform health supervisor.
   Verify interrupted installation across physical power loss.
 - [ ] Connect a trusted provisioning path, device root and physical protected storage.

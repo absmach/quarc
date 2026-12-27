@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Render the two SKY130 HD OpenROAD layouts with KLayout's headless viewer."""
+"""Render the SKY130 HD OpenROAD layouts with KLayout's headless viewer."""
 from pathlib import Path
+import sys
 
 import klayout.lay as lay
 
@@ -9,7 +10,7 @@ COLORS = {67: 0x102443, 68: 0x1C4071, 69: 0x407DD6, 70: 0x35F4D6,
           71: 0xECAB58, 72: 0xCC8455}
 
 
-def render(profile, top):
+def render(profile, top, suffix=""):
     gds = Path(f"build/asic-rot-{profile}/results/sky130hd/{top}/base/6_final.gds")
     view = lay.LayoutView()
     view.load_layout(str(gds))
@@ -28,9 +29,14 @@ def render(profile, top):
             layer.dither_pattern = 0
     box = cell.dbbox()
     print(top, box)
-    view.save_image_with_options(f"docs/assets/{top}.png", 1440, 1440, 1, 2, 1,
+    view.save_image_with_options(f"docs/assets/{top}{suffix}.png", 1440, round(1440 * box.height() / box.width()), 1, 2, 1,
                                  box.enlarged(box.width() * 0.02), False)
 
 
-render("mc", "quarc_rot_v1")
-render("managed", "quarc_rot_managed")
+if sys.argv[1:] == ["--sram"]:
+    render("sram32", "quarc_rot_boot", "_sram")
+else:
+    render("mc", "quarc_rot_v1")
+    render("managed", "quarc_rot_managed")
+    render("nor", "quarc_rot_nor_storage")
+    render("boot", "quarc_rot_boot")

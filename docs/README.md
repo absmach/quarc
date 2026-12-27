@@ -18,10 +18,17 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [rot-storage.md](rot-storage.md) | Shared signing-anchor adapter, exclusive ownership and recovery |
 | [rot-managed.md](rot-managed.md) | Factory and runtime ownership of one protected policy port |
 | [policy-nvm.md](policy-nvm.md) | Private protected memory port, publication and reset recovery |
+| [rot-combined.md](rot-combined.md) | Combined managed policy, SPI NOR and locked firmware staging |
+| [rot-nor.md](rot-nor.md) | SPI NOR bank storage and selector journal |
+| [rot-platform.md](rot-platform.md) | Flash bank isolation and independent trial diagnostics |
+| [rot-repair.md](rot-repair.md) | Privileged repair, selector recovery and return to normal boot |
 | [rot-fallback.md](rot-fallback.md) | Cold-boot fallback and recovery attempt limits |
 | [rot-health.md](rot-health.md) | Trial watchdog and independent supervisor decisions |
 | [rot-recovery.md](rot-recovery.md) | Binding a verified recovery image to the current update |
 | [rot-asic.md](rot-asic.md) | OpenROAD flow, timing assumptions and physical design scope |
+| [rot-nor-asic.md](rot-nor-asic.md) | SPI NOR controller layout, reset proof and gate simulation |
+| [rot-combined-asic.md](rot-combined-asic.md) | Combined boot implementation and staging memory cost |
+| [rot-sram.md](rot-sram.md) | 2 KiB OpenRAM staging, routed timing and SRAM verification limits |
 | [rot-managed-asic.md](rot-managed-asic.md) | Five-corner managed policy implementation and gate checks |
 | [rot-corners.md](rot-corners.md) | Five-corner placement, routing and independent timing replay |
 | [rot-slots.md](rot-slots.md) | A/B installation, preferred slot and interruption tests |

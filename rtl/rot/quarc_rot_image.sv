@@ -25,7 +25,9 @@ module quarc_rot_image #(
     localparam integer Depth = 1 << AddrBits;
     typedef enum logic [1:0] {Empty, Load, Locked, Fault} phase_t;
     phase_t phase;
+`ifndef QUARC_ROT_STAGING_MACRO
     logic [31:0] memory [0:Depth-1];
+`endif
     logic [AddrBits:0] count, length;
     logic [1:0] source;
     logic pending, was_fetch;
@@ -50,11 +52,20 @@ module quarc_rot_image #(
     assign valid_o = locked_o && pending && (was_fetch ? execution : verifier);
     assign data_o = valid_o ? result : 0;
 
+`ifdef QUARC_ROT_STAGING_MACRO
+    quarc_rot_staging_macro #(.AddrBits(AddrBits)) u_storage (
+        .clk_i(clk_i), .write_i(write_word), .read_i(accept),
+        .addr_i(write_word ? count[AddrBits-1:0] : offset_i[AddrBits-1:0]),
+        .data_i(data_i), .data_o(result)
+    );
+`endif
     always_ff @(posedge clk_i) begin
+`ifndef QUARC_ROT_STAGING_MACRO
         if (write_word) memory[count[AddrBits-1:0]] <= data_i;
         if (accept) result <= memory[offset_i[AddrBits-1:0]];
+`endif
         pending <= accept;
-        was_fetch <= fetch_i;
+        was_fetch <= accept && fetch_i;
         if (!live) begin
             phase <= Empty;
             count <= 0;
@@ -104,7 +115,9 @@ module quarc_rot_image #(
             if (phase == Load || phase == Locked) begin
                 assert(length != 0 && length <= Depth && source != 3);
                 assert(written == ({1'b0,slot} < count));
+`ifndef QUARC_ROT_STAGING_MACRO
                 if (written) assert(memory[slot] == accepted_word);
+`endif
             end
             if (phase == Load) assert(count < length);
             if (locked_o) assert(count == length && !write_word && !ready_o);

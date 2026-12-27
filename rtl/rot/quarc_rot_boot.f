@@ -1,0 +1,14 @@
+rtl/policy_store.sv
+rtl/lifecycle.sv
+rtl/rollback.sv
+rtl/rot/quarc_rot_v1.sv
+rtl/rot/quarc_policy_init.sv
+rtl/rot/quarc_policy_nvm.sv
+rtl/rot/quarc_rot_managed.sv
+rtl/rot/quarc_rot_flash.sv
+rtl/rot/quarc_rot_nor.sv
+rtl/rot/quarc_rot_spi_nor.sv
+rtl/rot/quarc_rot_nor_storage.sv
+rtl/rot/quarc_rot_slots.sv
+rtl/rot/quarc_rot_image.sv
+rtl/rot/quarc_rot_boot.sv

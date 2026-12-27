@@ -19,7 +19,8 @@ requests can transfer on consecutive edges. Complete writes only after
 durability. Isolate both regions against other writers and replay. The
 backend must preserve the preferred slot on interrupted writes, including
 erase operations, and recover the old or new selector after a torn switch.
-Raw flash requires an adapter for erase, wear and atomic metadata.
+The optional [flash adapter](rot-platform.md) sequences bank erase and
+programming. The backend still supplies wear management and atomic metadata.
 The supervisor supplies deadlines, drains on abort and stops execution
 on any fault. Dropping a request cannot cancel an accepted physical write.
 

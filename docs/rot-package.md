@@ -1,8 +1,11 @@
 # Quarc RoT evaluation package
 
 The first draft, `0.1.0-draft.1`, packages the CPU-independent policy core
-and optional signing-anchor, policy NVM, factory, A/B storage, staging, health, recovery and cold-boot fallback modules.
-The [managed profile](rot-managed.md) has a standalone compile list.
+and optional signing-anchor, policy NVM, factory, A/B storage, staging, health, recovery, fallback and repair modules.
+[Flash and diagnostic interfaces](rot-platform.md) and the
+[SPI NOR backend](rot-nor.md) are optional.
+The [managed profile](rot-managed.md) and [combined boot controller](rot-combined.md)
+have standalone compile lists.
 The package includes the shared identity
 snapshot and the first-boot recovery correction described in the
 [design record](rot-design-record.md). This is an unsigned evaluation build.

@@ -9,8 +9,14 @@ module tb_rot_image;
     wire ready, locked, fault, response, error;
     wire [31:0] length, result;
     wire [1:0] loaded_source;
-    always #5 clk=!clk;
-    quarc_rot_image window (
+`ifdef QUARC_ROT_STAGING_MACRO
+    localparam integer AddrBits=9;
+`else
+    localparam integer AddrBits=12;
+`endif
+    localparam integer Words=1<<AddrBits;
+    always #20 clk=!clk;
+    quarc_rot_image #(.AddrBits(AddrBits)) window (
         .clk_i(clk), .cold_ni(cold_n), .rst_ni(rst_n), .abort_i(abort_req),
         .start_i(start), .load_grant_i(grant), .words_i(words), .source_i(source),
         .valid_i(valid), .last_i(last), .data_i(data), .ready_o(ready),
@@ -19,7 +25,7 @@ module tb_rot_image;
         .offset_i(offset), .valid_o(response), .error_o(error), .data_o(result)
     );
     task automatic tick;
-        @(negedge clk);
+        @(negedge clk); #5;
     endtask
     task automatic begin_load(input integer size, input logic [1:0] src);
         rst_n=0; rom=0; app=0; read_req=0; tick();
@@ -45,7 +51,7 @@ module tb_rot_image;
     initial begin
         tick(); cold_n=1;
         begin_load(0,0); rejected();
-        begin_load(4097,0); rejected();
+        begin_load(Words+1,0); rejected();
         begin_load(1,3); rejected();
         begin_load(2,1); push(7,1); rejected();
         begin_load(1,1); push(7,0); rejected();
@@ -54,16 +60,23 @@ module tb_rot_image;
         begin_load(2,1); push(7,0); abort_req=1; tick(); abort_req=0; tick();
         if (locked || ready || fault) $fatal(1,"partial load survived abort");
 
-        begin_load(4096,2);
+        begin_load(Words,2);
         words=1; source=3; rom=1;
         check_read(0,0,0,0);
-        for (integer i=0;i<4096;i++) push(i+11,i==4095);
-        if (!locked || length!=4096 || loaded_source!=2) $fatal(1,"metadata");
+        for (integer i=0;i<Words;i++) push(i+11,i==Words-1);
+        if (!locked || length!=Words || loaded_source!=2) $fatal(1,"metadata");
         valid=1; data='1; start=1; tick(); start=0; valid=0;
         if (!locked || ready) $fatal(1,"reopened loader");
+        // Change address on every beat to check the delayed lane selection.
+        read_req=1; fetch=0;
+        for (integer j=0;j<Words;j++) begin
+            offset=j; tick();
+            if (response!==1 || result!==j+11) $fatal(1,"stream mismatch at %0d",j);
+        end
+        read_req=0; tick();
         check_read(0,0,1,11);
-        check_read(0,4095,1,4106);
-        check_read(0,4096,0,0);
+        check_read(0,Words-1,1,Words+10);
+        check_read(0,Words,0,0);
         check_read(0,32'h80000000,0,0);
         check_read(1,0,0,0);
         fetch=0; read_req=1; tick(); rom=0; app=1; read_req=0; #1;
@@ -77,12 +90,12 @@ module tb_rot_image;
         begin_load(1,0); push(99,1); app=1;
         check_read(1,0,1,99);
         check_read(1,1,0,0);
-        check_read(1,4095,0,0);
+        check_read(1,Words-1,0,0);
         read_req=1; offset=0; tick(); abort_req=1; #1;
         if (locked || response || result!==0) $fatal(1,"abort leak");
         $display("PASS: bounded image load, immutable verifier/fetch window, reset and stale-tail isolation");
         $finish;
     end
-    initial #100000 $fatal(1,"timeout");
+    initial #500000 $fatal(1,"timeout");
 endmodule
 `default_nettype wire

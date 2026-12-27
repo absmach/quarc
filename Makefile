@@ -364,18 +364,77 @@ check-asic-rot-managed:
 sta-asic-rot-managed:
 	scripts/asic_rot.sh sta-managed
 
+.PHONY: test-rot-sram synth-asic-rot-sram audit-asic-rot-sram place-asic-rot-sram cts-asic-rot-sram grt-asic-rot-sram check-asic-rot-sram
+test-rot-sram:
+	scripts/asic_rot.sh test-sram
+
+synth-asic-rot-sram:
+	scripts/asic_rot.sh synth-sram
+
+audit-asic-rot-sram:
+	scripts/asic_rot.sh audit-sram
+
+.PHONY: macro-drc-asic-rot-sram macro-lvs-asic-rot-sram
+macro-drc-asic-rot-sram macro-lvs-asic-rot-sram:
+	scripts/asic_rot.sh $(subst -asic-rot,,$@)
+
+.PHONY: render-asic-rot-sram metal-asic-rot-sram drc-asic-rot-sram lvs-asic-rot-sram
+render-asic-rot-sram metal-asic-rot-sram drc-asic-rot-sram lvs-asic-rot-sram:
+	scripts/asic_rot.sh $(subst -asic-rot,,$@)
+
+check-asic-rot-sram:
+	scripts/asic_rot.sh check-sram
+
+grt-asic-rot-sram:
+	scripts/asic_rot.sh grt-sram
+
+cts-asic-rot-sram:
+	scripts/asic_rot.sh cts-sram
+
+place-asic-rot-sram:
+	scripts/asic_rot.sh place-sram
+
+.PHONY: synth-asic-rot-boot check-asic-rot-boot sta-asic-rot-boot
+synth-asic-rot-boot:
+	scripts/asic_rot.sh synth-boot
+
+check-asic-rot-boot:
+	scripts/asic_rot.sh boot
+
+sta-asic-rot-boot:
+	scripts/asic_rot.sh sta-boot
+
+.PHONY: synth-asic-rot-nor check-asic-rot-nor sta-asic-rot-nor
+synth-asic-rot-nor:
+	scripts/asic_rot.sh synth-nor
+
+check-asic-rot-nor:
+	scripts/asic_rot.sh nor
+
+sta-asic-rot-nor:
+	scripts/asic_rot.sh sta-nor
+
 # Integrated boot reference fixture, outside the CPU-independent RoT package.
-.PHONY: test-rot-boot test-rot-confirm test-rot-restore
-test-rot-boot test-rot-confirm test-rot-restore: rot-boot-rom $(IBEX_V)
+test-rot-confirm: ROT_BOOT_ARGS = +confirm
+test-rot-restore: ROT_BOOT_ARGS = +restore
+test-rot-sram-boot: test-rot-sram
+test-rot-sram-boot: ROT_BOOT_FLAGS = -DQUARC_COMBINED -DQUARC_ROT_STAGING_MACRO asic/rot/sky130_staging.sv build/asic-rot-sram32/model.v
+test-rot-sram-boot test-rot-combined-boot: ROT_BOOT_ARGS = +repair-nor
+test-rot-combined-boot: ROT_BOOT_FLAGS = -DQUARC_COMBINED
+test-rot-nor-boot: ROT_BOOT_ARGS = +repair-nor
+test-rot-repair-boot: ROT_BOOT_ARGS = +repair
+.PHONY: test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot
+test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot: rot-boot-rom $(IBEX_V)
 	@mkdir -p build/vl/rot-boot
 	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
 		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM \
-		--top-module tb_rot_boot -Mdir build/vl/rot-boot \
+		$(ROT_BOOT_FLAGS) --top-module tb_rot_boot -Mdir build/vl/rot-boot \
 		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_slots.f \
 		-f rtl/rot/quarc_rot_image.f rtl/rot/quarc_rom_response.sv \
-		rtl/rot/quarc_rot_recovery.sv rtl/rot/quarc_rot_health.sv rtl/rot/quarc_rot_fallback.sv \
+		rtl/rot/quarc_rot_recovery.sv rtl/rot/quarc_rot_health.sv rtl/rot/quarc_rot_fallback.sv rtl/rot/quarc_rot_repair.sv \
+		-f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_nor.f rtl/rot/quarc_rot_boot.sv tb/rot_nor_device.sv \
 		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_boot.sv
-	build/vl/rot-boot/Vtb_rot_boot $(if $(filter test-rot-confirm,$@),+confirm,$(if $(filter test-rot-restore,$@),+restore))
+	build/vl/rot-boot/Vtb_rot_boot $(ROT_BOOT_ARGS)
 
 .PHONY: rot-boot-rom
 rot-boot-rom: | build

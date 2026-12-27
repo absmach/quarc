@@ -5,15 +5,30 @@ import re
 import sys
 
 rtl = Path(sys.argv[1]).read_text()
-top = re.search(r"^module (quarc_rot_v1|quarc_rot_managed)\(", rtl, re.M)[1]
+top = re.search(r"^module (quarc_rot_v1|quarc_rot_managed|quarc_rot_nor_storage|quarc_rot_boot)\(", rtl, re.M)[1]
 ports = re.findall(r"^  input (\[\d+:0\] )?(\w+);", rtl, re.M)
 cells = re.findall(r"^  (sky130_fd_sc_hd__\w+) [^;]+?\((.*?)\);", rtl, re.M | re.S)
 state = []
+# The staging array and synchronous read register intentionally hold data
+# through reset. Check their exact mapped extent and prove the gated output
+# converges even when the retained contents differ between copies.
+retained = set()
+if top == "quarc_rot_boot":
+    retained = {fr"\u_image.memory[{word}][{bit}]" for word in range(64) for bit in range(32)}
+    retained.update(fr"\u_image.result[{bit}]" for bit in range(32))
 for cell, pins in cells:
     if ".Q(" in pins:
+        signal = re.search(r"\.Q\(([^)]+)\)", pins)[1].strip()
+        if signal in retained and cell == "sky130_fd_sc_hd__edfxtp_1" and ".CLK(clk_i)" in pins:
+            retained.remove(signal)
+            continue
         if cell != "sky130_fd_sc_hd__dfxtp_1" or ".CLK(clk_i)" not in pins:
             sys.exit(f"Review sequential cell {cell}")
-        state.append(re.search(r"\.Q\(([^)]+)\)", pins)[1].strip() + " ")
+        state.append(signal + " ")
+if retained:
+    sys.exit("Review missing staging registers")
+if top == "quarc_rot_boot":
+    state += ["valid_o"] + [f"data_o[{i}]" for i in range(32)]
 if not state or not any(name == "cold_ni" for _, name in ports):
     sys.exit("Missing state or reset")
 width = f"[{len(state)-1}:0]"

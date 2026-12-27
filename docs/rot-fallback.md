@@ -83,7 +83,7 @@ the active policy bank too. All 144 cases reached the expected trial.
 | 71 (firmware selector) | 5 | Newly preferred slot |
 
 The test reads and checks every staged word, models the verifier's
-decision and health inputs, and checks that restart writes neither array.
+decision and [platform diagnostics](rot-platform.md), and checks that restart writes neither array.
 The protected backend must provide atomic selector replacement and
 durable completion. These tests do not model torn physical cells,
 erase-block sharing, retention loss or actual supply interruption.

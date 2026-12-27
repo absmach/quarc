@@ -1,0 +1,22 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 5
+cover: mode cover
+cover: depth 16
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_rot_health.sv quarc_rot_supervisor.sv
+cover: chparam -set TimeoutBits 3 quarc_rot_supervisor
+prep -top quarc_rot_supervisor
+select -assert-any t:$check
+
+[files]
+rtl/rot/quarc_rot_supervisor.sv
+rtl/rot/quarc_rot_health.sv

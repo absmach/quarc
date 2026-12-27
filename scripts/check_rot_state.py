@@ -9,7 +9,7 @@ for path in sys.argv[1:]:
     flops = re.findall(r"sky130_fd_sc_hd__df\w+\s+[^;]+?\((.*?)\);", netlist, re.S)
     bits = []
     for pins in flops:
-        match = re.search(r"\.Q\(\s*\\(?:u_policy\.)?u_lifecycle\.code\[(\d+)\]\s*\)", pins)
+        match = re.search(r"\.Q\(\s*\\(?:u_managed\.)?(?:u_policy\.)?u_lifecycle\.code\[(\d+)\]\s*\)", pins)
         if match:
             bits.append(int(match[1]))
     if sorted(bits) != list(range(8)):

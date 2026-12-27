@@ -7,25 +7,66 @@ work=build/asic-rot
 config=config.mk
 top=quarc_rot_v1
 bench=tb_quarc_rot
+extra_tb=()
 case ${1:-} in
+    audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram|synth-sram|test-sram)
+        work=build/asic-rot-sram32
+        config=sram.mk
+        bench=tb_rot_combined
+        extra_tb=(tb/rot_nor_device.sv "$work/model.v")
+        top=quarc_rot_boot ;;
+    boot|synth-boot|sta-boot)
+        work=build/asic-rot-boot
+        config=boot.mk
+        top=quarc_rot_boot
+        bench=tb_rot_combined
+        extra_tb=(tb/rot_nor_device.sv) ;;
+    nor|synth-nor|sta-nor)
+        work=build/asic-rot-nor
+        config=nor.mk
+        top=quarc_rot_nor_storage
+        bench=tb_rot_nor
+        extra_tb=(tb/rot_nor_device.sv) ;;
     managed|synth-managed|sta-managed)
         work=build/asic-rot-managed
         config=managed.mk
         top=quarc_rot_managed
         bench=tb_rot_managed ;;
     mc|sta-mc) work=build/asic-rot-mc; config=multicorner.mk ;;
+    render-sram)
+        docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/build/asic-rot-sram32/results:/src/build/asic-rot-sram32/results:ro" \
+            -v "$PWD/scripts/render_rot.py:/src/render_rot.py:ro" \
+            -v "$PWD/docs/assets:/src/docs/assets" -w /src "$image" \
+            /opt/orfs-python/bin/python3 render_rot.py --sram
+        exit 0 ;;
     render)
         docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "$PWD/build/asic-rot-mc/results:/src/build/asic-rot-mc/results:ro" \
             -v "$PWD/build/asic-rot-managed/results:/src/build/asic-rot-managed/results:ro" \
+            -v "$PWD/build/asic-rot-nor/results:/src/build/asic-rot-nor/results:ro" \
+            -v "$PWD/build/asic-rot-boot/results:/src/build/asic-rot-boot/results:ro" \
             -v "$PWD/scripts/render_rot.py:/src/render_rot.py:ro" \
             -v "$PWD/docs/assets:/src/docs/assets" -w /src "$image" \
             /opt/orfs-python/bin/python3 render_rot.py
         exit 0 ;;
     check|synth|sta|"") ;;
-    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed|render]" >&2; exit 2 ;;
+    *) echo "usage: $0 [synth|check|mc|sta|sta-mc|managed|synth-managed|sta-managed|nor|synth-nor|sta-nor|boot|synth-boot|sta-boot|audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram|synth-sram|test-sram|render-sram|render]" >&2; exit 2 ;;
 esac
 mkdir -p "$work"
+if [[ $config == sram.mk ]]; then
+    name=sky130_sram_2kbyte_1rw1r_32x512_8
+    rev=965df150c754fe2b3f93a0bd1f9883eb114279b2
+    mkdir -p "$work/views"
+    while read -r hash file; do
+        dest=$work/views/$file
+        if ! echo "$hash  $dest" | sha256sum --status -c - 2>/dev/null; then
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/VLSIDA/sky130_sram_macros/$rev/$name/$file" -o "$dest.tmp"
+            echo "$hash  $dest.tmp" | sha256sum -c -
+            mv "$dest.tmp" "$dest"
+        fi
+    done < asic/rot/sram.sha256
+fi
 run_orfs() {
     docker run --rm --cpus=1 --network none --user "$(id -u):$(id -g)" \
         -e CONFIG="$config" -e ROT_TOP="$top" -e OMP_NUM_THREADS=1 -e OMP_WAIT_POLICY=PASSIVE -e HOME=/tmp \
@@ -66,32 +107,108 @@ replay_corners() {
     python3 scripts/check_rot_corners.py "$work/corners"
 }
 case ${1:-} in
-    mc|managed|synth-managed) prepare_corners ;;
-    sta|sta-mc|sta-managed) prepare_corners; replay_corners; exit 0 ;;
+    audit-sram|macro-drc-sram|macro-lvs-sram|check-sram|metal-sram|drc-sram|lvs-sram|grt-sram|cts-sram|place-sram)
+        run_orfs "python3 /src/asic/rot/check_sram.py /work/views/$name"
+        if [[ $1 == macro-drc-sram || $1 == macro-lvs-sram ]]; then
+            action=${1#macro-}
+            scripts/rot_sram_verify.sh "${action%-sram}"
+        elif [[ $1 == metal-sram ]]; then
+            run_orfs 'source env.sh; openroad -no_init -threads 1 -exit /src/asic/rot/metal_pins.tcl </dev/null
+                python3 /src/asic/rot/check_metal.py /work --sram'
+        elif [[ $1 == drc-sram ]]; then
+            run_flow finish
+            run_orfs 'source env.sh; cd flow
+                python3 util/klayout_drc.py --deck=platforms/sky130hd/drc/sky130hd_drc.py \
+                    --in-gds=/work/views/$1.gds --report-file=/work/macro.lyrdb
+                python3 util/klayout_drc.py --deck=platforms/sky130hd/drc/sky130hd_drc.py \
+                    --in-gds=/work/results/$2/6_final.gds --report-file=/work/merged.lyrdb' bash "$name" "$base"
+            python3 scripts/compare_rot_drc.py "$work/macro.lyrdb" "$work/merged.lyrdb"
+        elif [[ $1 == lvs-sram ]]; then
+            run_orfs "python3 /src/asic/rot/check_sram_lvs.py /work/views/$name.lvs.sp"
+            run_flow lvs
+            grep -F "Netlists match." "$work/logs/$base/6_lvs.log"
+        elif [[ $1 == check-sram ]]; then
+            run_flow finish
+            python3 scripts/check_rot_state.py "$netlists/6_final.v"
+            test "$(grep -c "^[[:space:]]*$name " "$netlists/6_final.v")" = 1
+            run_orfs 'source env.sh; export STAGE=finish; openroad -no_init -threads 1 -exit /src/asic/rot/sram_check.tcl </dev/null'
+            status=0
+            grep -F "No difference was found." "$work/logs/$base/6_final_lec.log" || status=1
+            python3 scripts/check_rot_route.py "$work/logs/$base" --sram || status=1
+            for check in metal-sram drc-sram lvs-sram; do
+                "$0" "$check" || status=1
+            done
+            exit "$status"
+        elif [[ $1 != audit-sram ]]; then
+            run_flow "${1%-sram}"
+            if [[ $1 == cts-sram ]]; then
+                python3 scripts/check_rot_stage.py "$work/logs/$base/4_1_cts.json"
+            elif [[ $1 == grt-sram ]]; then
+                python3 scripts/check_rot_stage.py "$work/logs/$base/5_1_grt.json"
+            fi
+            run_orfs 'source env.sh; export STAGE=$1; openroad -no_init -threads 1 -exit /src/asic/rot/sram_check.tcl </dev/null' bash "${1%-sram}"
+        fi
+        exit 0 ;;
+    test-sram|synth-sram)
+        cp "$work/views/$name.v" "$work/model.v"
+        # Icarus requires the memory declaration before OpenRAM's diagnostic reads.
+        python3 - "$work/model.v" <<'PYTHON'
+from pathlib import Path
+import sys
+model = Path(sys.argv[1])
+lines = model.read_text().splitlines()
+decl, = [line for line in lines if "mem [0:RAM_DEPTH-1]" in line]
+lines.remove(decl)
+lines.insert(lines.index("  // All inputs are registers"), decl)
+model.write_text("\n".join(lines) + "\n")
+PYTHON
+        ;;
+esac
+case ${1:-} in
+    test-sram)
+        for bench in tb_rot_image tb_rot_combined; do
+            iverilog -g2012 -DQUARC_ROT_STAGING_MACRO -s "$bench" -o "$work/$bench.vvp" \
+                -f rtl/rot/quarc_rot_boot.f asic/rot/sky130_staging.sv "$work/model.v" \
+                tb/rot_nor_device.sv "tb/$bench.sv"
+            vvp "$work/$bench.vvp" > "$work/$bench.log" ||
+                { tail -8 "$work/$bench.log"; exit 1; }
+            grep '^PASS:' "$work/$bench.log"
+        done
+        exit 0 ;;
+    mc|managed|synth-managed|nor|synth-nor|boot|synth-boot) prepare_corners ;;
+    sta|sta-mc|sta-managed|sta-nor|sta-boot) prepare_corners; replay_corners; exit 0 ;;
 esac
 run_flow synth
-python3 scripts/check_rot_state.py "$netlists/1_2_yosys.v"
+if [[ $top != quarc_rot_nor_storage ]]; then
+    python3 scripts/check_rot_state.py "$netlists/1_2_yosys.v"
+fi
 run_orfs 'source env.sh; yosys -q -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_latch flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib; write_verilog -noattr /work/cells.v"'
-python3 scripts/rot_reset_miter.py "$netlists/1_2_yosys.v" > "$work/reset.v"
-run_orfs 'source env.sh; cd /work; yosys -ql reset.log -p "read_verilog cells.v reset.v; hierarchy -check -top reset_miter; proc; flatten; opt_clean; sat -seq 2 -prove-skip 1 -prove same 1 -verify"'
-grep 'SAT proof finished' "$work/reset.log"
+if [[ $config == sram.mk ]]; then
+    test "$(grep -c "^[[:space:]]*$name " "$netlists/1_2_yosys.v")" = 1
+else
+    python3 scripts/rot_reset_miter.py "$netlists/1_2_yosys.v" > "$work/reset.v"
+    run_orfs 'source env.sh; cd /work; yosys -ql reset.log -p "read_verilog cells.v reset.v; hierarchy -check -top reset_miter; proc; flatten; opt_clean; sat -seq 2 -prove-skip 1 -prove same 1 -verify"'
+    grep 'SAT proof finished' "$work/reset.log"
+fi
 # Use concrete opposing power-up patterns for zero-delay gate replay.
 for init in 0 1; do
     sed "s/^  reg IQ;$/  reg IQ = $init;/" "$work/cells.v" > "$work/replay.v"
     grep -q "reg IQ = $init;" "$work/replay.v"
     iverilog -g2012 -DROT_MAPPED -s "$bench" -o "$work/mapped.vvp" \
-        "$work/replay.v" "$netlists/1_2_yosys.v" "tb/$bench.sv"
+        "$work/replay.v" "$netlists/1_2_yosys.v" "${extra_tb[@]}" "tb/$bench.sv"
     vvp "$work/mapped.vvp" +trace="$work/mapped.csv"
     if [[ $top == quarc_rot_v1 ]]; then
         diff -u tb/vectors/rot-handoff.csv "$work/mapped.csv"
     fi
 done
-if [[ ${1:-} == synth || ${1:-} == synth-managed ]]; then exit 0; fi
+if [[ ${1:-} == synth || ${1:-} == synth-managed || ${1:-} == synth-nor || ${1:-} == synth-boot || ${1:-} == synth-sram ]]; then exit 0; fi
 run_flow finish
-python3 scripts/check_rot_state.py "$netlists/6_final.v"
+if [[ $top != quarc_rot_nor_storage ]]; then
+    python3 scripts/check_rot_state.py "$netlists/6_final.v"
+fi
 python3 scripts/check_rot_route.py "$work/logs/$base"
-if [[ ${1:-} == mc || ${1:-} == managed ]]; then replay_corners; fi
-if [[ ${1:-} == check || ${1:-} == mc || ${1:-} == managed ]]; then
+if [[ ${1:-} == mc || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then replay_corners; fi
+if [[ ${1:-} == check || ${1:-} == mc || ${1:-} == managed || ${1:-} == nor || ${1:-} == boot ]]; then
     run_flow drc lvs
     test "$(cat "$work/reports/$base/6_drc_count.rpt")" = 0
     grep -F "Netlists match." "$work/logs/$base/6_lvs.log"

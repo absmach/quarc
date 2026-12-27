@@ -18,27 +18,29 @@ Quarc gives chip designers hardware control over **which firmware can run** and 
 
 ## Physical design
 
-Two Quarc root-of-trust configurations meet **25 MHz across five SKY130 HD cell timing corners**. The managed version adds factory initialization and runtime access to protected storage through a shared 32-bit port.
+Four Quarc RoT layouts meet **25 MHz across five SKY130 HD cell timing corners**. The combined boot controller brings together managed policy, SPI NOR storage and a locked 256-byte image window. The [Ibex simulation](docs/rot-boot.md#combined-controller-on-ibex) checks signed recovery, replacement and cold boot over SPI.
 
-| [RoT policy core](docs/rot-corners.md) | [Managed RoT](docs/rot-managed-asic.md) |
-| :---: | :---: |
-| [![OpenROAD routing for the Quarc policy core](docs/assets/quarc_rot_v1.png)](docs/assets/quarc_rot_v1.png) | [![OpenROAD routing for the managed Quarc root of trust](docs/assets/quarc_rot_managed.png)](docs/assets/quarc_rot_managed.png) |
-| 331.645 × 331.645 µm | 413.055 × 413.055 µm |
+| [RoT policy core](docs/rot-corners.md) | [Managed RoT](docs/rot-managed-asic.md) | [SPI NOR controller](docs/rot-nor-asic.md) | [Combined boot](docs/rot-combined-asic.md) |
+| :---: | :---: | :---: | :---: |
+| [![OpenROAD routing for the Quarc policy core](docs/assets/quarc_rot_v1.png)](docs/assets/quarc_rot_v1.png) | [![OpenROAD routing for the managed Quarc root of trust](docs/assets/quarc_rot_managed.png)](docs/assets/quarc_rot_managed.png) | [![OpenROAD routing for the SPI NOR controller](docs/assets/quarc_rot_nor_storage.png)](docs/assets/quarc_rot_nor_storage.png) | [![OpenROAD routing for the combined boot controller](docs/assets/quarc_rot_boot.png)](docs/assets/quarc_rot_boot.png) |
+| 331.645 × 331.645 µm | 413.055 × 413.055 µm | 295.165 × 295.165 µm | 843.650 × 843.650 µm |
 
-KLayout rendered these views from the final OpenROAD GDSII files. Each block fills its frame at a different scale. Select either image to inspect the wiring at full resolution.
+KLayout rendered these views from the final OpenROAD GDSII files. Each block fills its frame at a different scale. Select any image to inspect the wiring at full resolution.
 
-| Post-route result | Policy core | Managed RoT |
-| --- | ---: | ---: |
-| Block footprint | 0.110 mm² | 0.171 mm² |
-| Mapped flip-flops | 520 | 882 |
-| Worst setup slack at 25 MHz | +11.238 ns | +10.881 ns |
-| Worst hold slack at 25 MHz | +0.101 ns | +0.064 ns |
-| Routing / antenna violations | 0 / 0 | 0 / 0 |
-| KLayout design-rule violations | 0 | 0 |
-| Layout vs. schematic | Match | Match |
-| Logic equivalence | Pass | Pass |
+| Post-route result | Policy core | Managed RoT | SPI NOR controller | Combined boot |
+| --- | ---: | ---: | ---: | ---: |
+| Block footprint | 0.110 mm² | 0.171 mm² | 0.087 mm² | 0.712 mm² |
+| Mapped flip-flops | 520 | 882 | 487 | 3,574 |
+| Worst setup slack at 25 MHz | +11.238 ns | +10.881 ns | +5.522 ns | +1.786 ns |
+| Worst hold slack at 25 MHz | +0.101 ns | +0.064 ns | +0.095 ns | +0.061 ns |
+| Routing / antenna violations | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| KLayout design-rule violations | 0 | 0 | 0 | 0 |
+| Layout vs. schematic | Match | Match | Match | Match |
+| Logic equivalence | Pass | Pass | Pass | Pass |
 
-These are **pre-silicon block results**. The table uses OpenROAD finish margins. Each layout also passed independent timing checks with five cell libraries and one extracted wiring model. The layouts exclude the memory macro, signature verifier and processor. Full-chip integration and foundry signoff remain open.
+These are **pre-silicon block results**. The table uses OpenROAD finish margins. Each layout also passed independent timing checks with five cell libraries and one extracted wiring model. The combined layout uses flip-flops for staging. The protected policy memory, external flash, signature verifier, processor and pads remain outside the layout. Full-chip integration and foundry signoff remain open.
+
+A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window eightfold. Its routed layout meets 25 MHz at the typical corner with +9.286 ns setup and +0.079 ns hold slack. SRAM design-rule and transistor-level verification remain open.
 
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>
@@ -48,10 +50,12 @@ Follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the 
 ```sh
 make -j1 check-asic-rot-mc
 make -j1 check-asic-rot-managed
+make -j1 check-asic-rot-nor
+make -j1 check-asic-rot-boot
 scripts/asic_rot.sh render
 ```
 
-The [renderer](scripts/render_rot.py) reads both final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
+The [renderer](scripts/render_rot.py) reads all four final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
 
 </details>
 
