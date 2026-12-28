@@ -27,8 +27,8 @@ dependencies in Crypto before committing its ASIC interface.
 | TRNG and conditioning | Raw noise collection, health tests and KEM-specific SHAKE256 conditioning exist. Measure the source and review the conditioner. |
 | DRBG | The [private HMAC_DRBG evaluation path](crypto-random.md) is integrated behind a build option. Qualify the source, seed budget and hardware implementation before enabling it by default. |
 | Persistent protected keys | [Encrypted records](key-record.md) use an SPI F-RAM backend in the lab profile. A separate OTP integration models cold recovery. Bind and qualify the physical OTP macro. |
-| ML-DSA-65 verification | Legacy stub only. Verify valid signatures and reject altered or malformed inputs. |
-| ML-DSA-65 signing and key generation | Add private signing slots, entropy checks, known answers and erasure tests. |
+| ML-DSA-65 verification | [Standalone RTL](mldsa-verify.md) passes the pure external ACVP group. The [QMB1 boot profile](mldsa-boot.md) checks signatures over measured firmware before trial execution. Dual-window RTL authenticates recovery before the candidate. Physical storage and board validation remain open. |
+| ML-DSA-65 signing and key generation | The [standalone signer](mldsa-sign.md) encloses [key generation](mldsa-keygen.md) and a volatile slot. The [managed service](managed-sign.md) adds private randomness, owner checks and verification before release. Sharing SHAKE reduces ECP5 packed logic by 32.5% in isolation. Routed timing remains open. |
 | AES-256-GCM | The key record uses a fixed-size GCM profile. General session encryption, independent session keys and packet handling remain open. |
 | X25519 | Add private key agreement and interoperability tests, including invalid peer handling. |
 | Secure session services | ML-KEM shares remain private. Add revocable handles, key derivation, a reviewed hybrid handshake with peer authentication, replay rejection and teardown. Exercise both endpoints with a reference peer. |
@@ -138,9 +138,12 @@ connects the same controller to the service and a concrete SPI backend.
 The [private OTP profile](key-record.md#cold-recovery-with-a-private-otp-partition)
 recovers the device key and published epoch from a modeled write-once
 partition after a cold reset. A dedicated OTP word allows permanent
-revocation even after the log fills. Physical root provisioning, macro
-binding, durable lifecycle authorization and storage qualification
-remain open.
+revocation even after the log fills. The [managed profile](key-record.md#managed-lifecycle-and-durable-revocation-intent)
+retries revocation after cold reset using the published RMA state in
+simulation. A [separate FPGA self-test](guides/ulx3s-crypto.md#managed-ml-kem-lifecycle-self-test)
+exercises the managed wipe handshake with emulated OTP. Physical
+provisioning, protected lifecycle storage, macro
+binding and storage qualification remain open.
 
 ### C1 — entropy and generator status
 
@@ -173,10 +176,14 @@ production key generation. The default KEM path retains its existing
 [conditioning and masking flow](key-slots.md). The optional
 [private HMAC_DRBG path](crypto-random.md) adds SHA-256 conditioning,
 startup seeding, automatic reseeding and alarm-driven invalidation.
-The FPGA noise source and entropy budget remain unqualified.
+The full-interval regression checks all 32,800 accepted output words
+across a default reseed and tests a stuck source during output stalls.
+The [isolated ULX3S recorder](guides/ulx3s-entropy.md) is ready for
+physical measurements. The FPGA source and entropy budget remain
+unqualified.
 
 ```sh
-make -j1 test-trng test-kem-entropy test-drbg
+make -j1 test-trng test-kem-entropy test-drbg test-crypto-random
 make -j1 formal-kem_entropy
 make -j1 test-crypto-soc test-crypto-driver-soc
 ```

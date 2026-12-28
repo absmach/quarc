@@ -50,6 +50,8 @@ PERSISTENT_KEM_SV := $(filter-out rtl/kem_private.sv,$(KEM_SV)) $(KEY_RECORD_SV)
 SRC_persistent-kem := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(PERSISTENT_KEM_SV) tb/tb_persistent_kem.sv
 OTP_KEM_SV := $(PERSISTENT_KEM_SV) rtl/crypto/quarc_key_anchor.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_otp_kem.sv
 SRC_otp-kem := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(OTP_KEM_SV) tb/tb_otp_kem.sv
+MANAGED_KEM_SV := $(OTP_KEM_SV) rtl/crypto/quarc_managed_kem.sv
+SRC_managed-kem := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(MANAGED_KEM_SV) rtl/lifecycle.sv rtl/policy_store.sv tb/tb_managed_kem.sv
 SRC_key-anchor := rtl/crypto/quarc_key_anchor.sv tb/tb_key_anchor.sv
 SRC_retained-slot := rtl/keystore.sv rtl/crypto/quarc_retained_slot.sv tb/tb_retained_slot.sv
 SRC_retained-kue  := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) rtl/crypto/quarc_retained_slot.sv rtl/crypto/quarc_retained_kue.sv tb/tb_retained_kue.sv
@@ -71,11 +73,39 @@ SRC_ntt-rand      := $(if $(filter icarus,$(SIM)),build/v/tb_ntt_rand.v,$(NTT_SV
 SRC_sampling      := rtl/sampling.v tb/tb_sampling.sv
 SRC_shake-sampler := $(KECCAK) rtl/sha3.v rtl/sampling.v rtl/shake_sampler.v tb/tb_shake_sampler.sv
 SRC_mlkem-codec   := rtl/mlkem_codec.v tb/tb_mlkem_codec.sv
+MLDSA_COMMON := rtl/crypto/quarc_mldsa_xof.sv rtl/crypto/quarc_mldsa_poly.sv
+MLDSA_SV := $(MLDSA_COMMON) rtl/crypto/quarc_mldsa_verify.sv
+SRC_mldsa-keygen := rtl/crypto/quarc_sha256_block.sv rtl/crypto/quarc_hmac_drbg.sv rtl/crypto/quarc_random.sv rtl/keccak.v $(MLDSA_COMMON) rtl/crypto/quarc_mldsa_keygen.sv tb/tb_mldsa_keygen.sv
+test-mldsa-keygen sim-mldsa-keygen: tb/vectors/mldsa-keygen.bin rtl/crypto/mldsa_zetas.mem
+MANAGED_SIGN := $(shell cat rtl/crypto/quarc_managed_sign.f)
+SRC_managed-sign := $(MANAGED_SIGN) tb/tb_managed_sign.sv
+SRC_managed-sign-shared := $(SRC_managed-sign) tb/tb_managed_sign_shared.sv
+test-managed-sign-shared sim-managed-sign-shared test-managed-sign sim-managed-sign: rtl/crypto/mldsa_zetas.mem
+.PHONY: test-managed-sign-openssl test-managed-sign-shared-openssl test-managed-sign-equivalence
+test-managed-sign-openssl test-managed-sign-shared-openssl: test-%-openssl: test-%
+	python3 scripts/managed_sign.py build/$*.bin
+
+test-managed-sign-equivalence: test-managed-sign-openssl test-managed-sign-shared-openssl
+	cmp build/managed-sign.bin build/managed-sign-shared.bin
+
+MLDSA_SIGN := $(shell cat rtl/crypto/quarc_mldsa_sign.f)
+SRC_mldsa-sign := $(MLDSA_SIGN) rtl/crypto/quarc_mldsa_verify.sv tb/tb_mldsa_sign.sv
+test-mldsa-sign sim-mldsa-sign: tb/vectors/mldsa-sign.bin rtl/crypto/mldsa_zetas.mem
+.PHONY: test-mldsa-sign-openssl
+test-mldsa-sign-openssl: test-mldsa-sign
+	python3 scripts/mldsa_sign.py --check build/mldsa-signatures.bin
+
+MLDSA_BOOT := $(shell cat rtl/crypto/quarc_mldsa_boot.f)
+SRC_mldsa-boot := $(MLDSA_BOOT) tb/tb_mldsa_boot.sv
+SRC_mldsa-recovery := $(MLDSA_BOOT) tb/tb_mldsa_recovery.sv
+test-mldsa-boot sim-mldsa-boot test-mldsa-recovery sim-mldsa-recovery: tb/mldsa_boot_fixture.svh tb/vectors/mldsa-boot.bin rtl/crypto/mldsa_zetas.mem
+SRC_mldsa-verify := rtl/keccak.v $(MLDSA_SV) tb/tb_mldsa_verify.sv
+test-mldsa-verify sim-mldsa-verify: tb/vectors/mldsa65.bin rtl/crypto/mldsa_zetas.mem
 SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := key-anchor otp-kem key-fram persistent-kem key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -245,6 +275,13 @@ LINT_WAIVE := -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-UNUS
 LINT_TOPS  := cbd_masked range_masked sha3_masked ntt quarc_bus mlkem drbg trng mlkem_codec mlkem_compress mldsa kue keystore \
               policy_store lifecycle rollback boot_guard spi_slave
 lint:
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_managed_sign -f rtl/crypto/quarc_managed_sign.f
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_managed_sign "-GSharedXof=1'b1" -f rtl/crypto/quarc_managed_sign.f
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_mldsa_sign -f rtl/crypto/quarc_mldsa_sign.f
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_mldsa_keygen rtl/keccak.v $(MLDSA_COMMON) rtl/crypto/quarc_mldsa_keygen.sv
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_mldsa_boot -f rtl/crypto/quarc_mldsa_boot.f
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_mldsa_boot "-GVerifyRecovery=1'b1" -f rtl/crypto/quarc_mldsa_boot.f
+	verilator --lint-only -Wall $(LINT_WAIVE) --top-module quarc_mldsa_verify rtl/keccak.v $(MLDSA_SV)
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
 		verilator --lint-only -Wall $(LINT_WAIVE) -DQUARC_SIM -Irtl scripts/lint.vlt \
 			$(NTT_SV) $(KMASK_SV) rtl/kem_ntt.sv $(filter-out rtl/top.sv,$(SYS_SV)) rtl/drbg.sv $(wildcard rtl/*.v) --top-module $$t || exit 1; done
@@ -297,7 +334,57 @@ package-crypto:
 test-crypto-package:
 	python3 scripts/package_crypto.py --test
 
-.PHONY: timing-key-record timing-persistent-kem timing-otp-kem
+.PHONY: timing-mldsa-boot timing-mldsa-recovery
+timing-mldsa-boot timing-mldsa-recovery: timing-%: build/%-route.json
+	python3 scripts/rot_ecp5.py --clock clk_i $<
+
+build/mldsa-boot.json build/mldsa-recovery.json: build/%.json: $(MLDSA_BOOT) rtl/crypto/quarc_mldsa_boot.f rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/$*-synth.log -p "read_verilog -sv $(MLDSA_BOOT); chparam -set VerifyRecovery $(if $(filter mldsa-recovery,$*),1,0) quarc_mldsa_boot; synth_ecp5 -top quarc_mldsa_boot -json $@.tmp; check -assert"
+	mv $@.tmp $@
+
+SIGN_PROFILES := managed-sign managed-sign-shared
+.PHONY: $(addprefix area-,$(SIGN_PROFILES)) $(addprefix place-,$(SIGN_PROFILES)) \
+        $(addprefix timing-,$(SIGN_PROFILES)) $(addsuffix -quick,$(addprefix timing-,$(SIGN_PROFILES)))
+$(addprefix area-,$(SIGN_PROFILES)): area-%: build/%.json
+	python3 scripts/managed_sign_area.py $<
+
+# Save the unrefined placement separately from full timing runs. nextpnr
+# preserves the router setting in the checkpoint, including on reload.
+SIGN_ECP5 := --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --router router1 --freq 25 --seed 1
+$(addprefix place-,$(SIGN_PROFILES)): place-%: build/%-placed.json
+	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:|Estimated post-place' build/$*-placement.log
+
+build/managed-sign-placed.json build/managed-sign-shared-placed.json: build/%-placed.json: build/%.json
+	nextpnr-ecp5 $(SIGN_ECP5) --no-refine --no-route $(if $(filter managed-sign-shared,$*),--placer-heap-beta 0.55) \
+		--json $< --write $@.tmp --report build/$*-placement.json >build/$*-placement.log 2>&1 || { tail -20 build/$*-placement.log; exit 1; }
+	mv $@.tmp $@
+
+timing-managed-sign-quick timing-managed-sign-shared-quick: timing-%-quick: build/%-quick-route.json
+	python3 scripts/rot_ecp5.py --clock clk $<
+
+build/managed-sign-quick-route.json build/managed-sign-shared-quick-route.json: build/%-quick-route.json: build/%-placed.json
+	nextpnr-ecp5 $(SIGN_ECP5) --no-pack --no-place --json $< --report $@.tmp \
+		>build/$*-quick-route.log 2>&1 || { tail -20 build/$*-quick-route.log; exit 1; }
+	mv $@.tmp $@
+
+build/managed-sign.json build/managed-sign-shared.json: build/%.json: $(MANAGED_SIGN) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/$*-synth.log -p "read_verilog -sv $(MANAGED_SIGN); chparam -set SharedXof $(if $(filter managed-sign-shared,$*),1,0) quarc_managed_sign; synth_ecp5 -top quarc_managed_sign -json $@.tmp; check -assert; stat"
+	mv $@.tmp $@
+
+.PHONY: timing-mldsa-verify test-mldsa-openssl
+test-mldsa-openssl: test-mldsa-verify
+	python3 scripts/mldsa_openssl.py
+	$(if $(filter verilator,$(SIM)),build/vl/mldsa-verify/Vtb_mldsa_verify,vvp build/sim_mldsa-verify.vvp) +openssl
+
+build/mldsa-verify.json: rtl/keccak.v $(MLDSA_SV) rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/mldsa-verify-synth.log -p "read_verilog -sv $(filter %.v %.sv,$^); synth_ecp5 -top quarc_mldsa_verify -json $@.tmp; check -assert"
+	mv $@.tmp $@
+
+.PHONY: timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem
+build/managed-kem.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(MANAGED_KEM_SV) | build
+	yosys -ql build/managed-kem-synth.log -p "read_verilog -I rtl $(filter %.v,$^); read_verilog -sv -I rtl $(MANAGED_KEM_SV); synth_ecp5 -top quarc_managed_kem -json $@.tmp; check -assert; stat"
+	mv $@.tmp $@
+
 build/otp-kem.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(OTP_KEM_SV) | build
 	yosys -ql build/otp-kem-synth.log -p "read_verilog -I rtl $(filter %.v,$^); read_verilog -sv -I rtl $(OTP_KEM_SV); synth_ecp5 -top quarc_otp_kem -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
@@ -310,17 +397,18 @@ build/key-record.json: $(KEY_RECORD_SV) | build
 	yosys -ql build/key-record-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_key_record -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
 
-build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json: build/%-route.json: build/%.json
+build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json build/managed-kem-route.json build/managed-sign-route.json build/managed-sign-shared-route.json build/mldsa-verify-route.json build/mldsa-boot-route.json build/mldsa-recovery-route.json: build/%-route.json: build/%.json
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
-		--router router1 --freq 25 --seed $(if $(filter persistent-kem,$*),2,1) --json $< --report $@.tmp \
+		--router router1 --freq 25 --seed $(if $(filter persistent-kem mldsa-boot mldsa-recovery,$*),2,1) --json $< --report $@.tmp \
 		>build/$*-route.log 2>&1 || { tail -20 build/$*-route.log; exit 1; }
 	mv $@.tmp $@
 
-timing-key-record timing-persistent-kem timing-otp-kem: timing-%: build/%-route.json
+timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing-managed-sign timing-managed-sign-shared timing-mldsa-verify: timing-%: build/%-route.json
 	python3 scripts/rot_ecp5.py --clock clk $<
 
 # Board-only lab fixture, excluded from the reusable IP packages.
 ULX_CRYPTO := boards/ulx3s_crypto.sv
+ULX_LAB := ulx3s-managed-kem
 ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained ulx3s-crypto-fram
 ULX_FRAM := $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_fram_kue.sv
 test-ulx3s-crypto-fram build/ulx3s-crypto-fram.json: $(ULX_FRAM)
@@ -367,12 +455,24 @@ build/ulx3s-crypto-retained-seed%.json build/ulx3s-crypto-retained-seed%.config 
 build/ulx3s-crypto-drbg-seed%.json build/ulx3s-crypto-drbg-seed%.config &: build/ulx3s-crypto-drbg.json boards/ulx3s.lpf
 	$(route-ulx-crypto)
 
-.PHONY: $(addprefix timing-,$(ULX_PROFILES)) $(addprefix bitstream-,$(ULX_PROFILES))
-$(addprefix timing-,$(ULX_PROFILES)): timing-%: $(foreach seed,$(ULX_CRYPTO_SEEDS),build/%-seed$(seed).json)
+ULX_MANAGED := $(MANAGED_KEM_SV) rtl/lifecycle.sv rtl/policy_store.sv boards/ulx3s_managed_kem.sv
+.PHONY: test-ulx3s-managed-kem
+test-ulx3s-managed-kem: $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(ULX_MANAGED) tb/tb_ulx3s_managed_kem.sv kat/kem_private.mem | build
+	$(call run-sim,ulx3s-managed-kem,tb_ulx3s_managed_kem,$(filter %.sv %.v,$^))
+	$(if $(filter verilator,$(SIM)),build/vl/ulx3s-managed-kem/Vtb_ulx3s_managed_kem,vvp build/sim_ulx3s-managed-kem.vvp) +corrupt
+
+build/ulx3s-managed-kem.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(ULX_MANAGED) kat/kem_private.mem | build
+	yosys -ql build/ulx3s-managed-kem-synth.log -p "read_verilog -I rtl $(filter %.v,$^); read_verilog -sv -I rtl $(ULX_MANAGED); synth_ecp5 -abc9 -top ulx3s_managed_kem -json $@.tmp; check -assert"
+	mv $@.tmp $@
+build/ulx3s-managed-kem-seed%.json build/ulx3s-managed-kem-seed%.config &: build/ulx3s-managed-kem.json build/se-fram.lpf
+	$(route-ulx-crypto)
+
+.PHONY: $(addprefix timing-,$(ULX_PROFILES) $(ULX_LAB)) $(addprefix bitstream-,$(ULX_PROFILES) $(ULX_LAB))
+$(addprefix timing-,$(ULX_PROFILES) $(ULX_LAB)): timing-%: $(foreach seed,$(ULX_CRYPTO_SEEDS),build/%-seed$(seed).json)
 	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $^
 
 # The lab images always use seed 1. Timing sweeps never replace them.
-$(addprefix bitstream-,$(ULX_PROFILES)): bitstream-%: build/%-seed1.config build/%-seed1.json
+$(addprefix bitstream-,$(ULX_PROFILES) $(ULX_LAB)): bitstream-%: build/%-seed1.config build/%-seed1.json
 	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(word 2,$^)
 	ecppack $< build/$*.bit.tmp
 	mv build/$*.bit.tmp build/$*.bit
@@ -634,3 +734,20 @@ grt-asic-se-channels grt-asic-se-drivers grt-asic-se-edges: estimate-asic-se-sra
 	set -e; for stage in floorplan power audit place legalize cts verify hold route; do \
 		SE_LAYOUT=$(@:grt-asic-se-%=%) scripts/se_floorplan.sh "$$stage"; \
 	done
+
+# Isolated noise characterization image. No SoC or cryptographic RTL.
+ENTROPY_LAB := rtl/noise_source.sv rtl/uart.sv boards/ulx3s_entropy.sv
+.PHONY: test-ulx3s-entropy bitstream-ulx3s-entropy
+test-ulx3s-entropy: | build
+	$(call run-sim,ulx3s-entropy,tb_ulx3s_entropy,$(ENTROPY_LAB) tb/tb_ulx3s_entropy.sv)
+	python3 tb/test_entropy_capture.py
+
+build/ulx3s-entropy.json: $(ENTROPY_LAB) | build
+	yosys -ql build/ulx3s-entropy-synth.log -p "read_verilog -sv $^; synth_ecp5 -top ulx3s_entropy -json $@.tmp"
+	mv $@.tmp $@
+build/ulx3s-entropy-seed%.json build/ulx3s-entropy-seed%.config &: build/ulx3s-entropy.json boards/ulx3s.lpf scripts/check_entropy_rings.py
+	python3 scripts/check_entropy_rings.py $<
+	$(route-ulx-crypto)
+bitstream-ulx3s-entropy: build/ulx3s-entropy-seed1.config build/ulx3s-entropy-seed1.json
+	ecppack $< build/ulx3s-entropy.bit.tmp
+	mv build/ulx3s-entropy.bit.tmp build/ulx3s-entropy.bit

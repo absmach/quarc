@@ -1,0 +1,10 @@
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_hmac_drbg.sv
+rtl/crypto/quarc_random.sv
+rtl/keccak.v
+rtl/crypto/quarc_mldsa_xof.sv
+rtl/crypto/quarc_mldsa_poly.sv
+rtl/crypto/quarc_mldsa_keygen.sv
+rtl/crypto/quarc_mldsa_sign.sv
+rtl/crypto/quarc_mldsa_verify.sv
+rtl/crypto/quarc_managed_sign.sv

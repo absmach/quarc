@@ -8,7 +8,9 @@
 #include <vector>
 
 struct Fixture {
-    Vquarc_crypto_mailbox m;
+    // Each independent device owns a simulation context and its TOP scope.
+    VerilatedContext context;
+    Vquarc_crypto_mailbox m{&context};
     enum Mode { Normal, Reject, Stall, Deny, Short, Cancel, LostIRQ } mode = Normal;
     unsigned calls = 0, waits = 0, aborts = 0, commands = 0, downloads = 0;
     unsigned remaining = 0, produced = 0, consumed = 0, command = 0;

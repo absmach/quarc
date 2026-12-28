@@ -1,0 +1,13 @@
+rtl/policy_store.sv
+rtl/lifecycle.sv
+rtl/rollback.sv
+rtl/rot/quarc_rot_v1.sv
+rtl/rot/quarc_rot_anchors.sv
+rtl/rot/quarc_rot_image.sv
+rtl/rot/quarc_rot_recovery.sv
+rtl/keccak.v
+rtl/crypto/quarc_mldsa_poly.sv
+rtl/crypto/quarc_mldsa_xof.sv
+rtl/crypto/quarc_mldsa_verify.sv
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_mldsa_boot.sv

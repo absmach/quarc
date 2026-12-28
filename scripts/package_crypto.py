@@ -24,7 +24,7 @@ scripts/rot_ecp5.py scripts/check_sim.sh
 tb/tb_crypto_soc.sv tb/tb_crypto_mailbox.sv tb/tb_kem_acvp.sv
 drivers/crypto/quarc_crypto.h drivers/crypto/quarc_crypto.c tb/crypto_driver.cpp
 tb/crypto_driver_soc.cpp tb/tb_crypto_driver_soc.sv
-tb/tb_hmac_drbg.sv tb/tb_crypto_random.sv tb/vectors/hmac_drbg.mem scripts/crypto_random_vectors.py
+tb/tb_hmac_drbg.sv tb/tb_crypto_random.sv tb/tb_crypto_reseed.sv tb/vectors/hmac_drbg.mem scripts/crypto_random_vectors.py
 formal/keccak_schedule.sby formal/keccak_schedule.sv
 formal/kem_entropy.sby formal/kem_cleanup.sby formal/kem_cleanup.svh formal/kem_memories.sby
 formal/kem_memories.sv formal/kem_scrub.sby formal/kem_scrub.svh

@@ -6,7 +6,8 @@
 module quarc_otp_kem (
     input wire clk, por_n, rst_n, access_i, program_i, factory_i,
     input wire [255:0] factory_key_i,
-    input wire revoke_i,
+    input wire revoke_i, wipe_i,
+    output wire scrubbed_o,
     output wire revoked_o, factory_done_o,
     output wire otp_start_o, otp_program_o,
     output wire [5:0] otp_slot_o,
@@ -42,8 +43,15 @@ module quarc_otp_kem (
     wire [8:0] media_index;
     wire [127:0] media_wdata, media_rdata;
     wire enable = por_n && rst_n && access_i;
-    wire run = enable && anchor_valid && !media_error;
+    wire run = !wipe_i && enable && anchor_valid && !media_error;
     wire core_error, core_done, core_ready;
+    // A fresh private reset starts the slot, engine and record sweeps.
+    // Keep OTP sensing/programming independent and release reset after
+    // one clock so the RAM write ports can run even on a held request.
+    logic wiping;
+    always_ff @(posedge clk) wiping <= por_n && rst_n && wipe_i;
+    wire private_rst_n = por_n && rst_n && (!wipe_i || wiping);
+    assign scrubbed_o = private_rst_n && wipe_i && wiping && core_ready && !media_error;
     assign ready = run && core_ready;
     assign done = run && core_done;
     // Keep generation and retirement out of the engine on a read-only
@@ -70,7 +78,7 @@ module quarc_otp_kem (
     quarc_persistent_kem kem (
         // Deny service on a fault but leave the scrub clock and reset
         // released. The enforcer pulses private reset on loss of trust.
-        .clk, .rst_n(por_n && rst_n), .grant(grant && run), .abort_op,
+        .clk, .rst_n(private_rst_n), .grant(grant && run), .abort_op,
         .request(request && run && !deny), .op,
         .owner, .expected_epoch, .ready(core_ready), .usable, .done(core_done), .error(core_error),
         .entropy_valid, .entropy_fail, .entropy_word, .entropy_ready,

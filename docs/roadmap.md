@@ -156,8 +156,8 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   A second run with `--seed 2` reached 25.21 MHz on the same netlist.
 - [ ] Add an immutable signature verifier and a signed image format. Verify the
   header and image before execution. Bind confirmation to that image. Test
-  bad signatures, old images, interrupted updates and recovery. Hardware
-  verification depends on the ML-DSA work below.
+  bad signatures, old images, interrupted updates and recovery. Integrate
+  the [optional signed boot profile](mldsa-boot.md) into SE.
 - [ ] Lock down debug and test access by lifecycle. Route faults to a
   central alert controller with defined wipe, halt and recovery behavior.
 - [x] Prove the locked PMP access map and CSR persistence. Check the
@@ -166,6 +166,8 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   bus, including trap paths. Repeat SoC and 25 MHz checks after integration.
 - [x] [Migrate the standalone SHAKE256 generator and verify the private
   entropy handshake](crypto-first.md#c1--entropy-and-generator-status).
+- [x] Check the [default reseed interval](crypto-random.md#reproduction)
+  against an independent reference, including stalls and a stuck source.
 - [x] Integrate the optional [private HMAC_DRBG path](crypto-random.md),
   check published vectors, simulate entropy alarms on a live session and
   route the standalone generator at 25 MHz.
@@ -187,8 +189,16 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   against a simulated OTP array and SPI F-RAM.
 - [x] [Revoke the OTP partition independently of the ticket log](key-record.md#permanent-partition-revocation)
   and test interruption and reboot with the log full in simulation.
-- [ ] Bind a physical OTP macro, qualify power-loss behavior and persist
-  lifecycle revocation intent across power loss before the fuse takes effect.
+- [x] [Use published RMA policy to retry revocation](key-record.md#managed-lifecycle-and-durable-revocation-intent)
+  after simulated power loss before the first fuse bit changes.
+- [x] [Coordinate lifecycle wipe acknowledgement](key-record.md#coordinated-lifecycle-wipe)
+  with verified OTP revocation and volatile Crypto cleanup in simulation.
+- [x] Add a [managed ULX3S self-test](guides/ulx3s-crypto.md#managed-ml-kem-lifecycle-self-test)
+  with simulated write-once storage and external SPI F-RAM.
+- [ ] Bind a physical OTP macro and rollback-protected lifecycle storage,
+  qualify power-loss behavior and validate memory erasure on hardware.
+- [x] Build the isolated [ULX3S raw noise recorder](guides/ulx3s-entropy.md)
+  and verify framing, sample order and host diagnostics.
 - [ ] Run the image on hardware and measure physical entropy before
   selecting the production configuration.
 - [ ] Migrate or retire the remaining handwritten Verilog. Track the SPI
@@ -208,9 +218,29 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 
 ## 3. ML-DSA-65
 
-- [ ] Build hardware verification for boot, then signing and key generation.
-  Enforce signing-only slots and scrub temporary state. Cross-check vectors
-  and measure timing and area for the complete SoC.
+- [x] Build the [standalone pure ML-DSA-65 verifier](mldsa-verify.md).
+  Check external verification vectors, independent OpenSSL signatures,
+  malformed inputs, cancellation and reset.
+- [x] Connect [ML-DSA verification to the RoT execution gate](mldsa-boot.md).
+  Measure locked RAM, check the signer's source role, enforce revocation
+  and test rollback after confirmation.
+- [x] Authenticate recovery in a second locked QMB1 window and bind its
+  signed version to the same attempt before committing a new floor.
+- [ ] Validate signed boot and fallback with a physical storage adapter.
+  Check persistent protection and power interruption during publication.
+- [x] Implement [ML-DSA-65 key generation](mldsa-keygen.md) with a
+  volatile expanded slot and OpenSSL byte comparisons.
+- [x] Integrate the key generator into a [private signer](mldsa-sign.md).
+  Confine expanded key reads to signing, scrub working RAM and compare
+  signatures with OpenSSL.
+- [x] Connect the [managed signing service](managed-sign.md) to private
+  randomness and trusted owner grants. Verify signatures before release
+  and test rejection, cancellation and erasure.
+- [x] Measure standalone managed signing area. Check the optional shared
+  SHAKE configuration against the dedicated build and OpenSSL.
+- [ ] Complete the shared ECP5 route at 25 MHz. Placement estimates
+  26.90 MHz. Two routing runs received SIGTERM before completion.
+- [ ] Integrate platform authorization and measure the complete SoC.
 
 ## 4. Physical validation
 

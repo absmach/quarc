@@ -340,7 +340,8 @@ These are digital model tests. Macro physics,
 power sequencing, brownout behavior and physical leakage remain untested.
 
 Both benches passed with Verilator and Icarus. The integrated runs
-completed in 780,602 clocks. An out-of-context route of `quarc_otp_kem`
+completed in 780,602 clocks. Before adding the private wipe port, an
+out-of-context route of `quarc_otp_kem`
 on ECP5-85K (CABGA381, speed grade 6, seed 1) met the 25 MHz target.
 
 | Routed clock estimate | Slack at 25 MHz | COMB | FF | BRAM | Multipliers |
@@ -351,3 +352,91 @@ This measures the private ML-KEM datapath, key enforcer, AES-GCM record
 logic and both storage controllers. It excludes the processor, entropy
 source, physical OTP array, external F-RAM and board I/O timing. The
 target produces a timing report only.
+
+## Managed lifecycle and durable revocation intent
+
+The optional [managed profile](../rtl/crypto/quarc_managed_kem.sv)
+wraps `quarc_otp_kem`. Connect `policy_valid_i` to the protected policy
+store's ready signal, `policy_state_i` to its published state and
+`lifecycle_i` to the managed lifecycle controller. Connect both fault
+signals. The controller and store must agree before the profile opens
+the OTP port. Hold `transition_i` during transition requests and quiesce
+clients first. Access closes immediately during policy loading,
+disagreement, fault or transition.
+
+| Published state | Permitted operation | Additional requirements |
+|---|---|---|
+| Manufacturing | Provision a blank wrapping-key partition | Factory authorization, isolation and program permission |
+| Provisioned | Restore, decapsulate, generate or retire | Confirmed boot, client grant and program permission for changes |
+| Locked | Restore and decapsulate | Confirmed boot and client grant |
+| RMA | Verify or permanently revoke the partition | Isolation and program permission |
+
+Keep factory authorization low outside manufacturing. Capture verified
+factory completion in the trusted supervisor before requesting a lifecycle
+change. The transition itself suppresses the factory interface. The
+supervisor still owns secret generation, authentication, idle checks,
+authorization and recovery from interrupted provisioning.
+
+A published RMA record is the durable instruction to revoke. An RMA
+request, an invalid policy read (which also returns 3), a lifecycle fault
+or a generic wipe request cannot independently authorize the burn.
+After power loss the supervisor must restore the protected policy,
+isolate clients and restore programming permission. The profile then
+retries automatically, even without successful firmware boot. A verified
+marker needs no further write.
+
+### Coordinated lifecycle wipe
+
+Connect lifecycle `wipe_req` to `wipe_req_i`. Keep isolation, programming
+permission and the clock active through acknowledgement. The first
+request cycle blocks client access and pulses private reset. The next
+cycle releases that reset so the enforcer can overwrite both banks,
+the engine can clear its scratch space and the authenticated record
+controller can erase its plaintext buffer. The OTP path runs independently.
+A client reset restarts cleanup. No fixed delay establishes completion.
+
+Return `wipe_done_o` to lifecycle `wipe_done` once any other required
+subsystems have also finished. The signal requires an active request,
+published and authorized RMA, a verified revocation marker, no storage
+fault and a fresh cleanup completion. A fault or generic wipe can
+start cleanup without authorizing permanent revocation. A failed
+marker read leaves the request pending. Keep the system isolated on
+timeout. The lower-level `quarc_otp_kem` port `scrubbed_o` reports
+private datapath cleanup during a held `wipe_i`. It waits for the SPI
+controller to drain and become idle. It does not certify destruction
+of the wrapping key, factory source or any external storage.
+
+Hardware tracks completion of the overwrite sequences. The simulation
+also fills and checks all 3,808 pairs of bank words, 272 plaintext
+blocks, 768 vector entries and 256 accumulators. It exercises both
+orders of OTP and cleanup completion, reset during cleanup, a generic
+wipe from Locked and a torn revocation marker. Physical RAM readback
+and remanence testing remain open.
+
+The highest observed valid policy state survives client resets. A lower
+published state or a controller fault latches `policy_error_o` until
+power-on reset. Across cold starts the platform must protect both the
+policy banks and the selector against rollback. The Locked-only firmware
+floor counter cannot store lifecycle changes.
+
+The [integration test](../tb/tb_managed_kem.sv) uses the actual managed
+lifecycle, policy store and private ML-KEM RTL with modeled persistent
+banks, selector and OTP. It cuts power after RMA publication just before
+the programming edge, verifies retry and checks a second reboot for
+duplicate writes. It also checks a corrupt selector, a stale factory
+grant, a denied transition, Locked write denial, delayed lifecycle
+restore, missing permissions and replay of an older valid bank on warm
+reset. Both simulators passed. The separate lab image uses synthetic provisioning.
+
+```sh
+make -j1 test-managed-kem SIM=icarus
+make -j1 test-managed-kem SIM=verilator
+make -j1 timing-managed-kem
+```
+
+The managed wrapper routed out of context at 42.65 MHz (+16.56 ns
+at 25 MHz) on ECP5-85K CABGA381 speed grade 6, seed 1. It used 30,502
+COMB, 8,133 FF, 28 BRAM and 13 multipliers. This measurement excludes
+the external lifecycle and policy controllers, physical memories and
+I/O timing. The [ULX3S self-test](guides/ulx3s-crypto.md#managed-ml-kem-lifecycle-self-test)
+adds the controllers and emulates OTP internally.

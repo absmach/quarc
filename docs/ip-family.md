@@ -90,7 +90,7 @@ minimal dependency list.
 | OTP interface | Bind immutable device configuration, root and backup key identifiers, production locks and permanent restrictions to a trusted read path | The optional [anchor reader](rot-anchors.md) checks sealed signing identities and retirement state. A [factory sequencer](rot-provision.md) handles initial identity programming. The [shared controller](rot-storage.md) arbitrates reading, provisioning and retirement. Physical programming and device configuration remain open. Confirm foundry capabilities before freezing fields |
 | Memory protection | Keep unverified RAM non-executable. Prevent any master changing the approved mapping or executable bytes. Revoke fetch on loss of protection | CPU protection plus fabric, DMA, loader, alias, debug and prefetch controls. The wrapper consumes lock indications |
 | Debug authorization | Deny invasive debug and test by default. Separate read-only diagnostics from halt, memory and scan privileges | Draft ties debug off. A future service flow needs physical authorization, explicit scope, expiry and wipe rules |
-| Firmware signature verification | Authenticate canonical manifest bytes and a permitted signing identity. Enforce algorithm and key policy before release | The optional [reference verifier](rot-rom.md) demonstrates Ed25519 on RV32IMC. Preserve a versioned path to ML-DSA. Mock verdicts exercise only policy |
+| Firmware signature verification | Authenticate canonical manifest bytes and a permitted signing identity. Enforce algorithm and key policy before release | The optional [reference verifier](rot-rom.md) demonstrates Ed25519 on RV32IMC. The optional [QMB1 profile](mldsa-boot.md) connects ML-DSA-65 hardware to the same policy gate |
 
 **Integration package.** Supply the policy top, a minimal file list, an
 example with explicit trust inputs, proof assumptions, simulated fault cases,
@@ -115,7 +115,7 @@ RoT supplies the same authority through a reviewed connection.
 | Additional capability | Target design | Current starting point and acceptance |
 | --- | --- | --- |
 | ML-KEM | Generate keys and perform encapsulation and decapsulation within the private datapath. Deliver a session handle or private consumer connection | ML-KEM-768 loopback is simulated. Validate interoperability, error behavior, input lengths, resource use and private data isolation |
-| ML-DSA | Verify firmware and service signatures. Add signing and key generation under distinct slot permissions when required | ML-DSA-65 is planned. Start with verification, then qualify signing, randomness, erasure and resource sharing separately |
+| ML-DSA | Verify firmware and service signatures. Add signing and key generation under distinct slot permissions when required | [ML-DSA-65 verification](mldsa-verify.md) runs standalone and in the optional signed boot profile. The [private signer](mldsa-sign.md) encloses one volatile key slot. The [managed profile](managed-sign.md) enforces supervisor grants. Caller authentication remains a platform responsibility |
 | Hardware key slots | Bind valid state, key type, usage flags, origin, ownership and erase policy to each handle. Enforce every operation independently of the caller | Current slots are volatile. Define persistent key wrapping or re-provisioning, stale handle behavior and power-loss recovery before claiming durable custody |
 | Entropy generation | Qualify a physical source, apply health checks and conditioning, seed and reseed the generator and stop dependent commands on failure | Keep a portable entropy port for v1. Characterize each platform source. Separate simulation stimuli from production entropy |
 | Cryptographic acceleration | Provide bounded command submission, status, errors, interrupts and a private result path. Share Keccak, polynomial and memory resources only with explicit ownership and scrubbing | Existing SHA3, NTT and private KEM logic are starting points. Define arbitration, cancellation, completion and zeroization before sharing across security domains |
@@ -164,7 +164,7 @@ for service.
 | --- | --- | --- | --- |
 | CPU and memory protection | Host CPU, immutable ROM, locked memory protection and system fabric enforcement | Private sequencer and locked PMP in current plan | Dedicated Ibex, PMP and private memory |
 | Boot measurement | External trusted verifier over locked program RAM | Inherit RoT, platform supplies measurement in the v1 component plan | Fixed 32 KiB ROM and SHA3-256 today |
-| Firmware signatures | Required for production, external verifier in draft | Inherit RoT, add ML-DSA acceleration later | Signed updates planned, ML-DSA-65 hardware goal |
+| Firmware signatures | Required for production, external verifier in draft | Optional ML-DSA-65 verification profile | Signed updates planned, ML-DSA-65 hardware goal |
 | Lifecycle, rollback and debug | Shared policy, Locked only and debug off in draft | Inherit RoT and enforce per-slot permissions | Manufacturing prototype, lifecycle-gated KEM and rollback |
 | Persistent state | Protected adapter required | Volatile slots today, separate durable key design if needed | Retained FPGA state today, protected storage required |
 | Key establishment | Excluded from minimum profile | ML-KEM-768 | ML-KEM-768 and planned hybrid channel |

@@ -47,9 +47,28 @@ its pinned Ibex dependency and RISC-V toolchain.
 
 ```sh
 make -j1 test-crypto-random
+make -j1 test-crypto-reseed SIM=icarus
 make -j1 test-crypto-random-soc CROSS=riscv64-unknown-elf-
 make -j1 timing-crypto-random
 ```
+
+The [full-interval bench](../tb/tb_crypto_reseed.sv) runs the TRNG
+controller and private adapter with simulated noise, the conditioner
+and the default 1,024-request generator. It stalls the last word of the
+128 KiB interval for 128 clocks. The generator must finish delivering
+that word before requesting reseed data. The bench then checks a full
+post-reseed block and holds another word while the source is forced
+constant. The health alarm must immediately suppress output, clear the
+generator and SHA-256 working state on the next clock, and survive
+a generator grant reset while the source remains faulted.
+
+The simulation-only file `build/crypto-reseed.trace` contains 64 startup
+words, 32,768 output words, 32 reseed words and 32 further output words
+in handshake order. The [reference script](../scripts/crypto_random_vectors.py)
+checks this ordering and reconstructs every output from accepted input
+using Python SHA-256 and HMAC. There is no added hardware trace port.
+These tests check digital behavior only. They cannot establish the
+entropy of physical samples.
 
 The [core bench](../tb/tb_hmac_drbg.sv) checks the second 1,024-bit
 response for 15 no-reseed and 15 reseeded cases from the

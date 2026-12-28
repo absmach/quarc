@@ -112,8 +112,12 @@ test-crypto-random-soc: SIM_OPT = -O2
 test-crypto-random-soc: check-pmp-boot $(SOC_SIM) $(CRYPTO_SV) fw/boot_crypto.hex.pin | build
 	$(call run-sim,crypto-random-soc,tb_crypto_soc,-DQUARC_CRYPTO -DQUARC_CRYPTO_DRBG $(SOC_SIM) $(CRYPTO_SV) tb/tb_crypto_soc.sv)
 
-.PHONY: test-crypto-random
-test-crypto-random: | build
+.PHONY: test-crypto-reseed test-crypto-random
+test-crypto-reseed: | build
+	$(call run-sim,crypto-reseed,tb_crypto_reseed,rtl/noise_source.sv rtl/trng.sv rtl/kem_entropy.sv $(RANDOM_SV) tb/tb_crypto_reseed.sv)
+	python3 scripts/crypto_random_vectors.py --check-trace build/crypto-reseed.trace
+
+test-crypto-random: test-crypto-reseed | build
 	python3 scripts/crypto_random_vectors.py
 	verilator --lint-only -Wall --top-module quarc_random $(RANDOM_SV)
 	iverilog -g2012 -s tb_crypto_random -o build/crypto-random.vvp $(RANDOM_SV) tb/tb_crypto_random.sv

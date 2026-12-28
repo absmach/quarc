@@ -349,3 +349,61 @@ The generated `build/ulx3s-crypto-fram.bit` had SHA-256 digest
 The image unpacked and repacked byte for byte. Physical execution
 remains unverified. Loading this image starts the automatic writes
 described above.
+
+## Managed ML-KEM lifecycle self-test
+
+**Use a disposable FM25V02A. This image writes automatically.** Each
+configuration overwrites bank B at `0x4000–0x510f`. Reserve both banks
+as described in the [F-RAM profile](#encrypted-spi-f-ram-board-profile)
+and use the same [wiring](ulx3s-policy.md#hardware-setup). Disconnect
+other bus masters. No host command is required to start the test.
+
+The [separate fixture](../../boards/ulx3s_managed_kem.sv) drives the
+[managed private interface](../key-record.md#managed-lifecycle-and-durable-revocation-intent)
+directly. It contains no Ibex, boot ROM or APB adapter. Boot approval,
+authorization, isolation and entropy are synthetic. The factory key,
+ciphertext, entropy sequence and expected result are public test data.
+Do not use the generated key for real traffic. The policy banks,
+selector and write-once memory model live inside the FPGA. They survive
+the fixture's reset pulses and disappear on reconfiguration or power
+loss. No physical fuse is programmed. Repeating this deterministic test
+reuses the test key and epoch.
+
+1. Provision the emulated wrapping key, publish Provisioned and generate
+   an ML-KEM-768 key. Verify the encrypted F-RAM record before publication.
+2. Publish Locked and reset the private service, lifecycle controller and
+   policy reader. Restore the key from SPI and wait for the plaintext
+   buffer to finish clearing before uploading the known ciphertext.
+3. Decapsulate and compare all eight shared-secret words internally
+   against `kat/kem_private.mem`. Only the test status leaves the FPGA
+   apart from encrypted storage traffic and the SPI control signals.
+4. Publish RMA. Reset again before granting isolation for the terminal
+   write. Require verified revocation, volatile cleanup and lifecycle
+   acknowledgement before reporting success.
+
+```sh
+make -j1 test-ulx3s-managed-kem SIM=verilator
+make -j1 test-ulx3s-managed-kem SIM=icarus
+make -j1 bitstream-ulx3s-managed-kem
+```
+
+The build produces `build/ulx3s-managed-kem.bit`. LED bits [2:0] show
+`001` during execution, `010` on success and `100` on failure or timeout.
+The [simulation](../../tb/tb_ulx3s_managed_kem.sv) decodes external SPI
+transactions, checks all 273 writes and 546 reads, and requires a reset
+before the terminal OTP write. A second run flips a tag bit during
+restore and requires rejection in Locked with no terminal write.
+
+Verilator and Icarus both passed the full sequence in 658,236 clocks
+(26.33 ms at 25 MHz) and the corrupted-tag rejection in 450,953 clocks.
+The pin-constrained ECP5-85K CABGA381 speed grade 6 build used seed 1.
+
+| Routed clock estimate | Slack at 25 MHz | COMB | FF | BRAM | Multipliers |
+|---:|---:|---:|---:|---:|---:|
+| 31.23 MHz | +7.97 ns | 29,807 | 8,462 | 31 | 13 |
+
+The bitstream was built with an enum state variable. Icarus required a
+five-bit logic declaration for the same state encodings. Yosys emitted
+identical attribute-free Verilog after process lowering and optimization
+for both declarations. The timing report covers internal clock paths.
+Physical board operation and external SPI timing remain unverified.
