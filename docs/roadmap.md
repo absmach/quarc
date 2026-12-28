@@ -178,8 +178,17 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] Simulate [encrypted ML-KEM key records](key-record.md) with a
   modeled device key and rollback-protected metadata. Check interrupted
   writes, publication, replay rejection and authenticated restore.
-- [ ] Connect record recovery to the private enforcer, provision a device
-  root and verify power-loss behavior on protected physical storage.
+- [x] [Connect record recovery to the private enforcer](key-record.md#private-ml-kem-integration)
+  and check ML-KEM decapsulation after simulated power loss.
+- [x] Connect the private service to an [FM25V02A backend](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
+  and verify key recovery through SPI after a same-grant warm reboot.
+- [x] [Provision and recover the key and metadata through a private OTP port](key-record.md#cold-recovery-with-a-private-otp-partition).
+  Check cold reset, recovery, failed programming, retirement and exhaustion
+  against a simulated OTP array and SPI F-RAM.
+- [x] [Revoke the OTP partition independently of the ticket log](key-record.md#permanent-partition-revocation)
+  and test interruption and reboot with the log full in simulation.
+- [ ] Bind a physical OTP macro, qualify power-loss behavior and persist
+  lifecycle revocation intent across power loss before the fuse takes effect.
 - [ ] Run the image on hardware and measure physical entropy before
   selecting the production configuration.
 - [ ] Migrate or retire the remaining handwritten Verilog. Track the SPI

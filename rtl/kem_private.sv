@@ -8,6 +8,10 @@ module kem_private #(
 ) (
     input wire clk, rst_n,
 `ifdef QUARC_CRYPTO_RETAIN
+`ifdef QUARC_CRYPTO_FRAM
+    output wire fram_cs_n, fram_sck, fram_mosi, storage_fault,
+    input wire fram_miso,
+`endif
     input wire cold_n, wipe_all, retain_grant, restore_allowed,
     output wire wipe_done, restoring,
 `endif
@@ -124,12 +128,17 @@ module kem_private #(
     // Fixed single-owner lab profile. The host cannot select the owner,
     // supply a restore command or program the epoch.
     wire ready, saved, usable, finished, failed;
+`ifdef QUARC_CRYPTO_FRAM
+    wire engine_entropy_ready, engine_entropy_valid, initializing;
+`else
     wire [31:0] epoch;
+    wire initializing = 0;
+`endif
     logic recovering, generated, encapsulated, completed, denied;
     logic ack_q;
     logic [31:0] status_q;
     wire recover = retain_grant && restore_allowed && saved && !usable;
-    assign restoring = recovering || recover;
+    assign restoring = initializing || recovering || recover;
     // Wait for the registered completion status before firmware can poll idle.
     assign idle = ready && !restoring && !finished && !failed;
     assign slot_valid = usable;
@@ -171,6 +180,18 @@ module kem_private #(
             denied <= failed;
         end
     end
+`ifdef QUARC_CRYPTO_FRAM
+    quarc_fram_kue slots (
+        .clk, .cold_n, .rst_n, .wipe_all, .retain_grant, .wipe_done,
+        .ready, .saved, .usable, .finished, .failed, .request(recover || issue),
+        .ct_full, .operation, .engine_rst_n, .start, .generating, .wipe,
+        .done, .clean, .abort_op, .pair_valid, .key_ready, .pair0, .pair1,
+        .pair_ready, .key_valid, .key0, .key1,
+        .entropy_valid, .entropy_fail, .entropy_word, .entropy_ready, .initializing,
+        .engine_ready(engine_entropy_ready), .engine_valid(engine_entropy_valid),
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .storage_fault
+    );
+`else
     quarc_retained_kue slots (
         .clk_i(clk), .cold_ni(cold_n), .rst_ni(rst_n || wipe_all),
         .wipe_i(wipe_all), .wipe_done_o(wipe_done),
@@ -183,6 +204,7 @@ module kem_private #(
         .pair_valid_i(pair_valid), .pair_ready_o(pair_ready), .pair0_i(pair0), .pair1_i(pair1),
         .key_valid_o(key_valid), .key_ready_i(key_ready), .key0_o(key0), .key1_o(key1)
     );
+`endif
 `else
     assign engine_rst_n = rst_n;
     kue #(.OmitSlotZero(OmitSlotZero)) slots (
@@ -200,8 +222,13 @@ module kem_private #(
     kem_engine engine (
         .clk(clk), .rst_n(engine_rst_n), .start(start), .keygen(keygen), .encaps(encaps), .wipe_req(wipe),
         .done(done), .clean(clean), .abort_op(abort_op),
+`ifdef QUARC_CRYPTO_FRAM
+        .entropy_valid(engine_entropy_valid), .entropy_fail, .entropy_word,
+        .entropy_ready(engine_entropy_ready),
+`else
         .entropy_valid(entropy_valid), .entropy_fail(entropy_fail),
         .entropy_word(entropy_word), .entropy_ready(entropy_ready),
+`endif
         .pair_valid(pair_valid), .pair_ready(pair_ready), .pair0(pair0), .pair1(pair1),
         .key_valid(key_valid), .key_ready(key_ready), .key0(key0), .key1(key1),
 `ifdef QUARC_SE_SKY130

@@ -50,7 +50,7 @@ jobs:
       - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
       - run: make -j1 test-crypto-package
       - run: make -j$(nproc) test-soc test-crypto-soc test-ulx3s-crypto CROSS=riscv64-unknown-elf-
-      - run: make -j1 test-crypto-driver-soc test-crypto-random-soc test-ulx3s-crypto-drbg test-ulx3s-crypto-retained CROSS=riscv64-unknown-elf-
+      - run: make -j1 test-crypto-driver-soc test-crypto-random-soc test-ulx3s-crypto-drbg test-ulx3s-crypto-retained test-ulx3s-crypto-fram CROSS=riscv64-unknown-elf-
 
   formal:
     runs-on: ubuntu-24.04

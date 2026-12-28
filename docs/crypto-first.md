@@ -26,7 +26,7 @@ dependencies in Crypto before committing its ASIC interface.
 | Physical FPGA validation | The [ULX3S HMAC_DRBG loopback](guides/ulx3s-crypto.md) routed at 28.89 MHz and the retained profile at 28.57 MHz against 25 MHz. Both passed simulation. Run on hardware and record the results, including failure paths. |
 | TRNG and conditioning | Raw noise collection, health tests and KEM-specific SHAKE256 conditioning exist. Measure the source and review the conditioner. |
 | DRBG | The [private HMAC_DRBG evaluation path](crypto-random.md) is integrated behind a build option. Qualify the source, seed budget and hardware implementation before enabling it by default. |
-| Persistent protected keys | [Encrypted records](key-record.md) tested against modeled storage. Connect the enforcer, provision the root and validate the physical backend. |
+| Persistent protected keys | [Encrypted records](key-record.md) use an SPI F-RAM backend in the lab profile. A separate OTP integration models cold recovery. Bind and qualify the physical OTP macro. |
 | ML-DSA-65 verification | Legacy stub only. Verify valid signatures and reject altered or malformed inputs. |
 | ML-DSA-65 signing and key generation | Add private signing slots, entropy checks, known answers and erasure tests. |
 | AES-256-GCM | The key record uses a fixed-size GCM profile. General session encryption, independent session keys and packet handling remain open. |
@@ -131,9 +131,16 @@ adds the APB service, grant checks, lifecycle and watchdog. Its fixed
 single-owner lab grant cannot authenticate a host. The default images
 remain volatile. The separate [storage controller](key-record.md) tests
 authenticated storage and recovery with a modeled protected anchor.
-Next connect it to the private enforcer and verify ML-KEM agreement
-through a simulated power interruption. Physical root provisioning,
-protected metadata and storage qualification remain open.
+The [private ML-KEM integration](key-record.md#private-ml-kem-integration)
+recovers the key and checks decapsulation after a simulated power
+interruption. The [SPI F-RAM board profile](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
+connects the same controller to the service and a concrete SPI backend.
+The [private OTP profile](key-record.md#cold-recovery-with-a-private-otp-partition)
+recovers the device key and published epoch from a modeled write-once
+partition after a cold reset. A dedicated OTP word allows permanent
+revocation even after the log fills. Physical root provisioning, macro
+binding, durable lifecycle authorization and storage qualification
+remain open.
 
 ### C1 — entropy and generator status
 

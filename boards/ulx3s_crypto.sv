@@ -4,6 +4,10 @@
 `default_nettype none
 `timescale 1ns/1ps
 module ulx3s_crypto (
+`ifdef QUARC_CRYPTO_FRAM
+    output wire fram_cs_n, fram_sck, fram_mosi,
+    input wire fram_miso,
+`endif
     input wire clk_25mhz,
     output wire [2:0] led
 );
@@ -24,6 +28,11 @@ module ulx3s_crypto (
     logic [31:0] data;
     wire ready, err, irq, timeout_fault;
     wire [31:0] result;
+`ifdef QUARC_CRYPTO_FRAM
+    wire storage_fault;
+`else
+    wire storage_fault = 0;
+`endif
     wire running = state != Passed && state != Failed;
     wire grant = running && state != Startup;
     assign led = {state == Failed, state == Passed, running};
@@ -32,6 +41,9 @@ module ulx3s_crypto (
         .clk_25mhz(clk_25mhz), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
 `ifdef QUARC_CRYPTO_RETAIN
+`ifdef QUARC_CRYPTO_FRAM
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .storage_fault,
+`endif
         .warm_reset_i(state == WarmReset),
 `endif
         .access_i(grant), .abort_i(1'b0), .slot_mask(8'h03),
@@ -67,7 +79,7 @@ module ulx3s_crypto (
 
     always_ff @(posedge clk_25mhz) begin
         if (running) elapsed <= elapsed + 1'b1;
-        if (&elapsed || (grant && timeout_fault)) begin
+        if (&elapsed || (grant && (timeout_fault || storage_fault))) begin
             state <= Failed;
             enable <= 0;
         end else if (select_bus) begin

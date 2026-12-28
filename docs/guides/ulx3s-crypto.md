@@ -243,3 +243,109 @@ byte. Physical execution remains unverified. For a volatile load, run
 ```sh
 openFPGALoader -b ulx3s build/ulx3s-crypto-retained.bit
 ```
+
+## Encrypted SPI F-RAM board profile
+
+The optional `ulx3s-crypto-fram` image runs the private Ibex service,
+APB mailbox, HMAC_DRBG, ML-KEM engine and [encrypted key record
+controller](../key-record.md) together. The board fixture supplies
+synthetic authority for a single owner and slot 1. The default images
+and the portable evaluation archive do not require external memory.
+
+**Use only a dedicated disposable FM25V02A.** The fixture starts writing
+automatically. Reserve bytes `0x2000–0x310f` and `0x4000–0x510f` for
+the two record banks. The fixture starts empty and writes bank B first.
+Do not connect a device containing valuable data. Use the
+[existing F-RAM wiring](ulx3s-policy.md#hardware-setup) and follow the
+[FM25V02A datasheet](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf)
+for power sequencing and electrical limits. No policy initialization
+image is needed for this test.
+
+| SPI signal | ULX3S header | FPGA site |
+|---|---|---|
+| CS | GP4 | A7 |
+| SCK | GN4 | A8 |
+| SI | GP5 | C8 |
+| SO | GN5 | B8 |
+
+Power the memory before FPGA configuration. The controller waits 8,192
+clocks after clock lock, disables writes and checks the status register.
+It expects the nonvolatile status bits to be zero. Mode 0 SCK runs at
+12.5 MHz from the 25 MHz clock. Each 16-byte write requires WREN and a
+WEL check. The controller checks that WEL cleared before acknowledging
+the write. The record layer reads back every block before publication.
+The SPI state machine outlives processor reset so an in-flight command
+can finish before a new client gets access.
+
+### What survives reset
+
+The [FPGA adapter](../../rtl/crypto/quarc_fram_kue.sv) takes eight
+private generator words for its 256-bit wrapping key. The key, active
+epoch, owner binding and counter remain internal to the FPGA. Only
+ciphertext and the tag cross SPI. The counter retains consumed tickets
+across grant changes within a configuration. Grant loss and security
+faults clear the wrapping key and invalidate the published record.
+External ciphertext remains in memory.
+
+The same grant spans a lifecycle transition and one warm reboot. The
+fixture recovers from SPI after each. It compares private sessions only
+in simulation. Reconfiguration or full board power loss destroys the
+wrapping key and anchor. The next run creates a new key and overwrites
+the first record. A production backend must protect the device root
+and atomic metadata across cold boots. Physical entropy, board-level
+SPI timing and brownout behavior remain unverified.
+
+### Build and test
+
+```sh
+make -j1 test-ulx3s-crypto-fram
+make -j1 bitstream-ulx3s-crypto-fram
+make -j1 timing-ulx3s-crypto-fram
+```
+
+The [pin-level model](../../tb/tb_ulx3s_crypto_fram.sv) independently
+decodes SPI commands, checks transfer lengths, addresses and write
+enable, and stores each byte as it arrives. The positive run completed
+in 2,179,375 clocks (87.175 ms at 25 MHz). It observed 273 writes and
+819 reads across write verification and two restores. All three APB
+reports completed and the private sessions matched. The test also
+checks wrapping key clearance after grant withdrawal.
+
+| Additional simulation | Expected result |
+|---|---|
+| `+write_denied` | Withhold WEL. No physical block is written and no command succeeds. |
+| `+readback_error` | Alter the first readback bit. Stop after one write and one read with no publication. |
+| `+corrupt` | Alter the tag after reboot. Reject the record before the enforcer receives a pair. Only generation and encapsulation succeed. |
+| `+warm_cut` | Reset the client during the first block write. Finish the SPI transfer, consume the ticket and leave the slot empty. |
+
+All four cases passed in Verilator. A warm reset leaves the external
+memory powered. No test here establishes recovery from an interrupted
+supply or rollback resistance across FPGA reconfiguration.
+
+The separate `make -j1 test-key-fram` unit test passed in Icarus and
+Verilator. It checks SPI data order and both endpoints of each bank,
+the startup delay, rejection of an all-ones status response and refusal
+of an out-of-range block before chip select is asserted.
+
+### F-RAM profile timing on 28 December 2026
+
+Seed 1 used Yosys ABC9 and nextpnr router1 on ECP5-85K, CABGA381
+speed grade 6. The critical register path ran from Ibex decode to the
+boot ROM reset input in 38.86 ns. These results cover the FPGA fabric.
+They do not close timing through the external SPI device and wiring.
+
+| Routed metric | F-RAM profile |
+|---|---:|
+| Clock target | 25 MHz |
+| Maximum frequency | 25.73 MHz |
+| Setup slack at target | +1.14 ns |
+| TRELLIS_COMB | 61,772 (73%) |
+| TRELLIS_FF | 18,976 (22%) |
+| DP16KD | 66 |
+| MULT18X18D | 20 |
+
+The generated `build/ulx3s-crypto-fram.bit` had SHA-256 digest
+`c55f212c097b517599a98041f8aa362baad9a193b2a097bb5088e99a8ad4b17a`.
+The image unpacked and repacked byte for byte. Physical execution
+remains unverified. Loading this image starts the automatic writes
+described above.

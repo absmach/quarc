@@ -3,7 +3,8 @@
 The [record controller](../rtl/crypto/quarc_key_record.sv) implements
 one fixed-size storage format for ML-KEM-768 slot 1. Its private stream
 carries 544 pairs in the [key enforcer layout](key-slots.md#private-interface).
-The prototype runs independently of the retained ULX3S image. It has no
+The [SPI F-RAM image](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
+uses this controller with an FPGA-resident wrapping key and anchor. It has no
 CPU interface. Never connect its private ports to SPI, APB or external RAM.
 
 ## Decision and trust boundary
@@ -24,7 +25,9 @@ Three interfaces have different responsibilities.
 | Protected service | Provide an exclusive, stable, device-specific 256-bit wrapping key dedicated to this format and slot, plus an atomic rollback-resistant metadata record. Fence previous requests before asserting validity after reset. |
 | Media | Store 273 blocks of 128 bits per bank, 4,368 bytes each. Only this port carries externally storable data. Completion of a write means durable programming. |
 
-The trusted service is modeled in [the bench](../tb/tb_key_record.sv).
+The original [record bench](../tb/tb_key_record.sv) models the trusted
+service. The [OTP profile](#cold-recovery-with-a-private-otp-partition)
+implements the service behind a private memory interface.
 Its metadata contains a 64-bit high-water mark, 64-bit published epoch,
 32-bit owner, bank selector and occupied bit. Factory initialization sets
 all fields to zero under a new key. Never initialize on a read error or
@@ -126,5 +129,225 @@ using Yosys ABC9 and nextpnr router1, seed 1. The clock target was
 25 MHz. The reported maximum was 68.58 MHz with +25.42 ns setup slack.
 Utilization was 8,055 TRELLIS_COMB, 2,333 TRELLIS_FF, four DP16KD and
 zero multipliers. This measurement excludes the key enforcer, processor,
-device root, protected anchor and media backend. The existing ULX3S
-bitstreams do not include this controller.
+device root, protected anchor and media backend. The baseline ULX3S images exclude this controller.
+
+## Private ML-KEM integration
+
+The [persistent ML-KEM module](../rtl/crypto/quarc_persistent_kem.sv)
+combines the [shared private controller](../rtl/crypto/quarc_persistent_kue.sv),
+the record controller, the existing slot enforcer and the
+ML-KEM-768 engine. This standalone FPGA experiment uses private slot 1.
+The controller creates keys only in an empty slot. Replacement requires
+authorized retirement first. The retained ULX3S image still uses RAM.
+
+The platform must supply a trusted clock, reset, owner, per-operation grant,
+watchdog abort, entropy and the protected services above. Keep the same
+owner and grant while using the loaded key. Pulse request on ready and
+hold expected_epoch through done or error. Wait for ready again after a
+result because cleanup can continue. For a new key, use the newly
+published epoch before reading the public key. An interruption can
+lose the result pulse. Recheck the protected metadata after reboot.
+
+| Op | Private service behavior |
+|---|---|
+| 0 restore | Authenticate the complete record before transferring 544 pairs to the enforcer. Keep the arithmetic engine in cleanup. Commit the volatile slot only after the final transfer and cleanup acknowledgement. |
+| 1 generate | Each engine pair goes to the enforcer and encryption controller together. Wait for readback, engine cleanup and enforcer commit before requesting publication. Withhold key use and public output until the anchor confirms the new epoch, bank and owner. |
+| 2 retire | Evict the working copy and publish a tombstone. Failed publication can leave the old protected record active. Check the anchor before claiming durable retirement. |
+| 3 decapsulate | Upload exactly 272 public ciphertext words on ct_valid and ct_ready before requesting the operation. Only a committed operation enables the two private session shares. |
+
+The public key port covers word addresses 0 through 295 after generation.
+Restore does not republish a public key. The caller must retain the public
+key separately. Dropping the grant invalidates the volatile binding and
+masks the session immediately. It does not retire the durable key. The
+platform must authorize each restore and independently enforce permanent
+lifecycle revocation. This module has no APB, host or provisioning port.
+
+### Integrated verification
+
+```sh
+make -j1 test-persistent-kem SIM=verilator
+make -j1 test-persistent-kem SIM=icarus
+make -j1 timing-persistent-kem
+```
+
+The [testbench](../tb/tb_persistent_kem.sv) drives deterministic test
+entropy and checks the public key and recovered shared secret against
+`kat/kem_private.mem`. The test resets the controller and engine while
+preserving the modeled media, root and protected metadata. Before
+restore, the bench checks that
+both volatile key banks and the authentication buffer have been scrubbed.
+It checks wrong owners, stale epochs, a corrupted tag, a reset after
+100 pairs, grant loss after the final pair, incomplete ciphertext, session
+revocation, retirement and a power cut with a fully staged but unpublished
+generation. The testbench recombines session shares only for comparison.
+
+Verilator and Icarus both passed the full sequence. The bench verified
+all 296 public key words and eight shared-secret words. At the final
+power cut, both working and encrypted copies had been written but the
+anchor still held the retirement tombstone at epoch 2. After reset the
+slot stayed empty and ticket 3 remained consumed.
+
+### Integrated FPGA result, 28 December 2026
+
+Before extraction of the shared private controller, the seed 1
+out-of-context route on ECP5-85K, CABGA381 speed grade 6
+used Yosys ABC9 and nextpnr router1. The combined module reached
+40.53 MHz with +15.33 ns setup slack at 25 MHz. It used 31,746
+TRELLIS_COMB, 7,603 TRELLIS_FF, 28 DP16KD and 13 multipliers. This
+includes the ML-KEM engine, enforcer, AES-GCM record controller and
+private buffers. It excludes Ibex, the service mailbox, entropy source,
+trusted anchor and storage backend. No physical board was programmed.
+
+After extracting the shared controller for the SPI F-RAM profile,
+router1 stalled with ten connections left on seed 1. The module-only
+timing target now uses seed 2. That route reached 41.94 MHz with
++16.15 ns setup slack at 25 MHz. It used 29,457 TRELLIS_COMB, 7,603
+TRELLIS_FF, 28 DP16KD and 13 multipliers. The [full F-RAM board
+image](guides/ulx3s-crypto.md#f-ram-profile-timing-on-28-december-2026)
+uses seed 1 and has its own timing report.
+
+## Cold recovery with a private OTP partition
+
+The [OTP integration](../rtl/crypto/quarc_otp_kem.sv) connects the
+private ML-KEM module to the SPI F-RAM controller and a separate
+[OTP controller](../rtl/crypto/quarc_key_anchor.sv). The OTP controller
+reconstructs the wrapping key, current owner, active bank, published
+epoch and highest consumed ticket on every boot. No selector or
+counter in F-RAM influences this decision.
+
+This is a technology-independent IP target. It requires a private,
+one-time programmable memory macro. The ULX3S F-RAM image still uses
+volatile root and metadata registers. **Never route the OTP or factory
+ports to FPGA pins, CPU registers or the untrusted SPI bus.** A physical
+implementation must protect the macro, internal transfers, factory
+source, debug access and test paths. No physical OTP was programmed.
+
+### OTP map and scan
+
+The partition uses 42 independently programmable 64-bit words. Its
+address space is separate from the [firmware floor log](policy-counter.md).
+Blank words read as zero. Each programmed word stores a 32-bit value
+in the low half and its complement in the high half. Even a value of
+zero uses 32 programmed bits. The encoding detects incomplete programming
+under the assumed one-way bit model. It cannot authenticate a replaceable
+memory device.
+
+| Word address | Contents |
+|---|---|
+| 0–7 | Dedicated 256-bit wrapping key in eight words, most significant first |
+| 8 | Provisioning seal `0x514b3031` |
+| 9, 11, …, 39 | Reservation number 1 through 16 in order |
+| 10, 12, …, 40 | Publication for the preceding reservation. Nonzero owner ID selects a live key. Zero publishes retirement. |
+| 41 | Independent terminal revocation marker `0x52455631` (REV1), sensed first on every boot |
+
+Hold reset low across a rising clock edge. An independent macro supplies
+a registered quiet indication and a registered completion pulse with
+stable read data. Accept one start pulse only while quiet. Programming
+and verification are separate transfers. The OTP controller waits for
+old transfers to drain before scanning. Report sensing and programming
+errors through `otp_error_i`. A timeout, malformed entry or interrupted
+nonblank word blocks access until reset and a successful rescan.
+A damaged partition can require device retirement. Never silently skip
+a malformed entry or restart the counter.
+
+On a blank partition, trusted factory logic supplies a fresh device-specific
+secret and holds `factory_i`, `program_i` and `access_i` high. The controller
+scans all words for blankness, rejects all-zero and all-one keys, then
+programs and verifies each key word. It programs the seal last. After
+`factory_done_o`, clear the factory source, disable factory access and
+reset for a fresh runtime scan. Hardware outside this IP must control
+manufacturing authorization and secret generation. A blank runtime
+partition never initializes itself.
+
+On a runtime scan, only a contiguous prefix of reservation numbers is
+valid. The corresponding publication words may be blank. A complete
+publication toggles the selected bank, starting from empty bank A. An
+unpublished reservation consumes its ticket without switching banks.
+The controller never resumes an abandoned publication after reset.
+A change of owner requires an intervening retirement. Epoch zero denotes
+the initial empty state. Client owner zero is reserved.
+
+### Capacity and failures
+
+The partition allows **16 total attempts**, including retirements and
+abandoned reservations. Generation and retirement each need a fresh
+ticket. Reads and decapsulation consume none. At exhaustion a live key
+can still be restored and used, but the log cannot record retirement.
+The independent revocation word remains available. This small layout
+is for evaluation. Size the log for expected field updates and failures
+before production. Integrations with the earlier 41-word layout must
+reserve a fresh word at address 41 and verify that the macro decodes
+the full address range without aliasing.
+
+### Permanent partition revocation
+
+Use normal retirement to free a slot for reuse. Terminal revocation
+permanently disables this entire wrapping-key partition, including
+factory provisioning. It leaves the original bits in OTP and encrypted
+records in F-RAM. The macro must keep raw reads private for the
+device lifetime.
+
+Only a trusted lifecycle controller should drive `revoke_i`. Hold
+`access_i`, `program_i` and `revoke_i` high with `factory_i` low until
+`revoked_o` confirms a verified marker. The request immediately masks
+the root and service grant. The controller clears its working state,
+drains outstanding OTP traffic, senses word 41 and programs it only
+if blank. This works even with an exhausted log. A controller already
+in a fault state requires reset before retry.
+
+After any interruption, boot with client traffic blocked and check
+the marker again. A complete marker asserts `revoked_o` and prevents
+all further OTP accesses. A partially programmed marker raises
+`storage_fault` and blocks the partition without acknowledging success.
+If no bits were programmed, a reset can restore the old key. The
+platform must retain pending revocation intent independently and
+reassert it before allowing service. Keep the clock running for
+volatile scrubbing even after `revoked_o` asserts. This signal confirms
+the marker only.
+
+The platform holds `access_i` throughout trusted operation and permits
+writes separately with `program_i`. It must authenticate each caller,
+enforce lifecycle and supply a watchdog abort. It must keep the clock
+running and release client reset for scrubbing. A storage fault gates
+access and resets the volatile binding while allowing cleanup to run.
+After an uncertain publication, reset and recover the protected epoch
+before deciding which operation completed. The private root is available
+only inside the integration during authorized runtime.
+
+### Tests
+
+```sh
+make -j1 test-key-anchor test-otp-kem SIM=verilator
+make -j1 test-key-anchor test-otp-kem SIM=icarus
+make -j1 timing-otp-kem
+```
+
+The [OTP bench](../tb/tb_key_anchor.sv) tests provisioning, interrupted
+reservation and retirement, invalid log entries, unauthorized changes,
+readback, exhaustion, revoked access and stalled transfers. It checks
+terminal revocation on a full log with a live key, interrupted burns,
+preemption of an in-flight reservation, repeated requests and factory lockout. The
+[integrated bench](../tb/tb_otp_kem.sv) programs a synthetic key once,
+zeros the factory input and resets the controller, processor-independent
+ML-KEM datapath and SPI master. Only the modeled memories preserve the
+record and its trust state. It checks all 296 public key words, rejects
+a modified tag and checks the recovered eight-word shared secret against
+`kat/kem_private.mem`. It holds a macro fault active while checking the
+volatile scrub, then retires the record and reboots with the original
+ciphertext still present. It then revokes the partition and checks that
+a cold boot with a pending client request cannot read the key.
+These are digital model tests. Macro physics,
+power sequencing, brownout behavior and physical leakage remain untested.
+
+Both benches passed with Verilator and Icarus. The integrated runs
+completed in 780,602 clocks. An out-of-context route of `quarc_otp_kem`
+on ECP5-85K (CABGA381, speed grade 6, seed 1) met the 25 MHz target.
+
+| Routed clock estimate | Slack at 25 MHz | COMB | FF | BRAM | Multipliers |
+|---:|---:|---:|---:|---:|---:|
+| 40.48 MHz | +15.30 ns | 32,742 | 8,129 | 28 | 13 |
+
+This measures the private ML-KEM datapath, key enforcer, AES-GCM record
+logic and both storage controllers. It excludes the processor, entropy
+source, physical OTP array, external F-RAM and board I/O timing. The
+target produces a timing report only.

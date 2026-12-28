@@ -24,6 +24,10 @@ module quarc_bus #(
 
 `ifdef QUARC_CRYPTO
 `ifdef QUARC_CRYPTO_RETAIN
+`ifdef QUARC_CRYPTO_FRAM
+    output wire fram_cs_n, fram_sck, fram_mosi, storage_fault,
+    input wire fram_miso,
+`endif
     input wire retention_cold_n, retention_wipe,
 `endif
     output wire service_pending,
@@ -405,6 +409,9 @@ module quarc_bus #(
 `endif
     kem_private #(.OmitSlotZero(OmitSlotZero)) u_kem (
 `ifdef QUARC_CRYPTO_RETAIN
+`ifdef QUARC_CRYPTO_FRAM
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .storage_fault,
+`endif
         .cold_n(retention_cold_n), .wipe_all(retention_wipe || lc_wipe || kem_fail),
         .wipe_done(retention_done), .restoring(restoring),
         .retain_grant(!blocked && !lc_pending && slot_mask[1] && !retention_wipe),
