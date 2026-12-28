@@ -3,7 +3,7 @@
 Run `make -j1 test-crypto-package` from the Quarc root. The command creates
 `build/dist/quarc-crypto-0.1.0-draft.1.tar.gz` and a SHA-256 sidecar. It
 requires the pinned Ibex submodule, Git, Python 3.12 or later, GNU Make,
-coreutils, sv2v, Icarus and Verilator. Use `make package-crypto` for assembly
+coreutils, sv2v, Icarus, Verilator and host C99 and C++ compilers. Use `make package-crypto` for assembly
 alone. The version identifies an evaluation draft. It does not imply a
 release tag, security certification or compatibility guarantee.
 
@@ -28,8 +28,13 @@ The integration example is [tb_crypto_soc.sv](../tb/tb_crypto_soc.sv).
 
 | Target inside the extracted tree | Scope |
 | --- | --- |
-| `check-crypto` | Offline mailbox simulation, lint and local vector generation |
+| `check-crypto` | Offline mailbox and driver tests, lint and local vector generation |
+| `test-crypto-random` | [Private HMAC_DRBG](crypto-random.md) vectors, seed collection and fault tests |
+| `test-crypto-random-soc` | Simulated noise, private generator, Ibex and ML-KEM |
+| `timing-crypto-random` | Standalone ECP5 generator timing at 25 MHz |
+| `test-crypto-driver` | [Portable C driver](crypto-mailbox.md#portable-c-driver) against the SystemVerilog mailbox with a simulated service |
 | `lint-crypto` | Verilator elaboration of the integrated reference design with Ibex |
+| `test-crypto-driver-soc` | C driver over APB with the private Ibex service, ML-KEM known answers, policy denials and recovery |
 | `test-crypto-soc` | Service ROM build, private processor, APB loopback, known answers and recovery |
 | `prove-crypto` | Focused proofs including lane scheduling, scratch cleanup, slot policy, CPU request capture, locked PMP map and CSR persistence, bus decoding, boot policy, mailbox and watchdog |
 | `test-kem-acvp` | Optional [NIST engine samples](crypto-mailbox.md#nist-sample-coverage) |

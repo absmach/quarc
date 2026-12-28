@@ -153,9 +153,17 @@ module tb_drbg;
     integer    k;
     reg        leak;
 
+    task automatic seed_first;
+        reseed_entropy(32'h17ba5d00, 32'h8b2ed174, 32'hffa245e8, 32'h7316b95c,
+                       32'he78a2dd0, 32'h5bfea144, 32'hcf7215b8, 32'h43e6892c);
+    endtask
+    reg [31:0] value;
+
     initial begin
-        $dumpfile("build/tb_drbg.vcd");
-        $dumpvars(0, tb_drbg);
+        if ($test$plusargs("trace")) begin
+            $dumpfile("build/tb_drbg.vcd");
+            $dumpvars(0, tb_drbg);
+        end
 
         rst_n = 1'b0;
         bus_req = 1'b0; bus_we = 1'b0; bus_addr = 8'h0; bus_wdata = 32'h0;
@@ -224,6 +232,60 @@ module tb_drbg;
         // above the maximum, and reseeding twice on the same entropy
         expect_refused("generate 105 bytes", {16'h0, 8'd105, 8'h01});
         expect_refused("reseed without fresh entropy", 32'h2);
+
+        // A partial final word must be zero padded. Continuous reads
+        // consume each word once and return zero at the end.
+        bus_write(8'h20, 4);
+        seed_first;
+        bus_write(8'h20, 32'h501);
+        wait_done;
+        @(negedge clk);
+        bus_req = 1; bus_we = 0; bus_addr = 8'h28;
+        @(negedge clk);
+        if (bus_rdata !== 32'h10859035) $fatal(1,"first output word");
+        @(negedge clk);
+        if (bus_rdata !== 32'h42) $fatal(1,"partial output word");
+        @(negedge clk);
+        if (bus_rdata !== 0 || dut.words !== 0) $fatal(1,"exhausted output");
+        bus_req = 0;
+        tests = tests + 1;
+
+        // Cancel after arbitration. No pending result may seed a later job.
+        bus_write(8'h20, 32'h2001);
+        repeat (6) @(negedge clk);
+        bus_write(8'h20, 4);
+        bus_read(8'h24, value);
+        if (value !== 4) $fatal(1,"reset must wait for stale result");
+        repeat (40) @(negedge clk);
+        bus_read(8'h24, value);
+        if (value !== 5 || dut.drbg_state !== 0 || dut.entropy !== 0 ||
+            dut.words !== 0 || perm_state_in !== 0) $fatal(1,"reset cleanup");
+        tests = tests + 1;
+        seed_first;
+        expect_refused("empty generation", 32'h1);
+        seed_first;
+        expect_refused("overlapping commands", 32'h3);
+        for (k = 0; k < 9; k = k + 1) bus_write(8'h34, k);
+        expect_refused("overfilled seed", 32'h2);
+
+        seed_first;
+        for (k = 0; k < 1000; k = k + 1) begin
+            bus_write(8'h20, 32'h101);
+            wait_done;
+            bus_read(8'h28, value);
+            if (value[31:8] !== 0) $fatal(1,"one-byte padding");
+        end
+        bus_read(8'h2c, value);
+        if (value !== 1000) $fatal(1,"generation counter");
+        bus_read(8'h24, value);
+        if (value !== 7) $fatal(1,"reseed boundary");
+        expect_refused("generation after limit", 32'h101);
+        seed_first;
+        bus_read(8'h2c, value);
+        if (value !== 0) $fatal(1,"counter after reseed");
+        bus_read(8'h28, value);
+        if (value !== 0 || dut.entropy !== 0) $fatal(1,"stale data after reseed");
+        tests = tests + 1;
 
         #10;
         if (failures == 0)

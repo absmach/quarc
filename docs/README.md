@@ -7,6 +7,9 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [key-record.md](key-record.md) | Encrypted ML-KEM key records, protected metadata and power-loss tests |
+| [crypto-random.md](crypto-random.md) | Private SHA-256 conditioner, HMAC_DRBG and FPGA evaluation |
+| [crypto-first.md](crypto-first.md) | Active Crypto FPGA work and exit criteria through SE silicon |
 | [rot-boot.md](rot-boot.md) | Signed trial execution from A/B storage on Ibex |
 | [se-silicon.md](se-silicon.md) | Standalone product strategy, shuttle fit, measured operation cycles and ASIC clock sweep |
 | [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |

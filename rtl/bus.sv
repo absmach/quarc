@@ -23,6 +23,9 @@ module quarc_bus #(
     input  wire         rst_n,
 
 `ifdef QUARC_CRYPTO
+`ifdef QUARC_CRYPTO_RETAIN
+    input wire retention_cold_n, retention_wipe,
+`endif
     output wire service_pending,
     input wire [7:0] slot_mask,
     input wire psel, penable, pwrite,
@@ -304,7 +307,14 @@ module quarc_bus #(
     // overwrite both banks and clear engine scratch before acknowledging.
     logic wiping;
     always_ff @(posedge clk) wiping <= rst_n && lc_wipe;
+`ifdef QUARC_CRYPTO_RETAIN
+    wire retention_done, restoring;
+    wire kem_rst_n = rst_n;
+    wire wipe_complete = wiping && retention_done;
+`else
     wire kem_rst_n = rst_n && !(lc_wipe && !wiping);
+    wire wipe_complete = wiping && kem_idle;
+`endif
     // Recovery occurs while reset is asserted. During a live update,
     // acknowledge only after loading the verified, published record.
     wire published = policy_done && policy_ready && lc_pending;
@@ -330,7 +340,7 @@ module quarc_bus #(
         .transition(lc_transition), .authorized(lc_authorized && policy_match && boot_confirmed && !lc_pending), .target(lc_target),
         .root_valid(lc_root_valid), .slot_valid(slot_valid), .clients_idle(kem_idle && !service_busy),
         .transition_done(), .transition_err(lc_error),
-        .wipe_req(lc_wipe), .wipe_done(wiping && kem_idle),
+        .wipe_req(lc_wipe), .wipe_done(wipe_complete),
         .state(lc_state), .fault(lc_fault)
     );
 
@@ -347,13 +357,31 @@ module quarc_bus #(
     assign session_valid = rst_n && !blocked && kem_session_valid;
     assign session0 = session_valid ? kem_session0 : 0;
     assign session1 = session_valid ? kem_session1 : 0;
+`ifdef QUARC_CRYPTO_DRBG
+    wire raw_ready, raw_valid, raw_fail;
+    wire [31:0] raw_word;
+    kem_entropy private_entropy (
+        .clk(clk), .rst_n(rst_n), .ready(raw_ready), .valid(raw_valid),
+        .fail(raw_fail), .word_out(raw_word)
+    );
+    quarc_random private_random (
+        .clk(clk), .rst_n(rst_n && !lc_wipe && !blocked && !lc_pending),
+        .raw_ready(raw_ready), .raw_valid(raw_valid), .raw_word(raw_word), .raw_fail(raw_fail),
+        .ready(kem_ready), .valid(kem_valid), .fail(kem_fail), .word_out(kem_word)
+    );
+`else
     kem_entropy private_entropy (
         .clk(clk), .rst_n(rst_n), .ready(kem_ready), .valid(kem_valid),
         .fail(kem_fail), .word_out(kem_word)
     );
+`endif
 `ifdef QUARC_CRYPTO
     wire pending;
+`ifdef QUARC_CRYPTO_RETAIN
+    assign service_pending = rst_n && !blocked && !lc_pending && (pending || restoring);
+`else
     assign service_pending = rst_n && !blocked && !lc_pending && pending;
+`endif
     assign service_sel = data_crypto_sel && data_addr[11:8] == 4'h9 && !blocked;
     quarc_crypto_service service (
         .clk(clk), .rst_n(rst_n), .live(rst_n && !blocked && !lc_pending && !kem_fail),
@@ -376,6 +404,12 @@ module quarc_bus #(
     assign service_rdata = 0;
 `endif
     kem_private #(.OmitSlotZero(OmitSlotZero)) u_kem (
+`ifdef QUARC_CRYPTO_RETAIN
+        .cold_n(retention_cold_n), .wipe_all(retention_wipe || lc_wipe || kem_fail),
+        .wipe_done(retention_done), .restoring(restoring),
+        .retain_grant(!blocked && !lc_pending && slot_mask[1] && !retention_wipe),
+        .restore_allowed(lc_state == 1 || lc_state == 2),
+`endif
         .clk(clk), .rst_n(kem_rst_n),
         .commit(kem_commit), .command_allowed(lc_allowed && !blocked && service_allowed), .idle(kem_idle), .slot_valid(slot_valid),
         .bus_req(data_gnt && kem_sel), .bus_we(data_we), .bus_be(data_be),

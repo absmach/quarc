@@ -7,6 +7,10 @@ module kem_private #(
     parameter bit OmitSlotZero = 0
 ) (
     input wire clk, rst_n,
+`ifdef QUARC_CRYPTO_RETAIN
+    input wire cold_n, wipe_all, retain_grant, restore_allowed,
+    output wire wipe_done, restoring,
+`endif
     input wire command_allowed,
     output wire idle, slot_valid, commit,
     input wire bus_req, bus_we,
@@ -22,6 +26,7 @@ module kem_private #(
     output wire [255:0] session0, session1
 );
     wire start, keygen, encaps, wipe, done, clean, abort_op;
+    wire engine_rst_n;
     wire pair_valid, pair_ready, key_valid, key_ready;
     wire [31:0] pair0, pair1, key0, key1, status, pk_data;
     wire [255:0] result0, result1;
@@ -46,6 +51,12 @@ module kem_private #(
 `else
     assign bus_rdata = status | response;
 `endif
+    logic session_live;
+`ifdef QUARC_CRYPTO_RETAIN
+    assign session_valid = rst_n && retain_grant && !wipe_all && engine_rst_n && session_live;
+`else
+    assign session_valid = rst_n && !entropy_fail && session_live;
+`endif
     assign session0 = session_valid ? result0 : 0;
     assign session1 = session_valid ? result1 : 0;
 
@@ -58,7 +69,7 @@ module kem_private #(
             ct_pos <= 0;
             ct_valid <= 0;
             pk_valid <= 0;
-            session_valid <= 0;
+            session_live <= 0;
         end else begin
             if (start) begin
                 ct_count <= 0;
@@ -67,13 +78,17 @@ module kem_private #(
                 ct_pos <= 0;
                 ct_valid <= 0;
                 pk_valid <= 0;
-                session_valid <= 0;
+                session_live <= 0;
             end
             if (commit) begin
                 ct_valid <= encaps;
                 pk_valid <= keygen;
-                session_valid <= !keygen;
+                session_live <= !keygen;
             end
+`ifdef QUARC_CRYPTO_RETAIN
+            if (!engine_rst_n || !retain_grant || wipe_all) session_live <= 0;
+`endif
+            if (entropy_fail) session_live <= 0;
             if (ct_we) begin
                 ct_count <= ct_count + 1'b1;
                 ct_valid <= 0;
@@ -105,6 +120,71 @@ module kem_private #(
         end
     end
 
+`ifdef QUARC_CRYPTO_RETAIN
+    // Fixed single-owner lab profile. The host cannot select the owner,
+    // supply a restore command or program the epoch.
+    wire ready, saved, usable, finished, failed;
+    wire [31:0] epoch;
+    logic recovering, generated, encapsulated, completed, denied;
+    logic ack_q;
+    logic [31:0] status_q;
+    wire recover = retain_grant && restore_allowed && saved && !usable;
+    assign restoring = recovering || recover;
+    // Wait for the registered completion status before firmware can poll idle.
+    assign idle = ready && !restoring && !finished && !failed;
+    assign slot_valid = usable;
+    wire submit = full_write && bus_addr == 0;
+    wire gen = bus_wdata == 32'h12;
+    wire enc = bus_wdata == 32'h05;
+    wire issue = submit && engine_ready && retain_grant &&
+                 ((gen && !saved) || enc || (bus_wdata == 32'h11 && usable));
+    wire [2:0] operation = recover ? 0 : gen ? 1 : enc ? 4 : 3;
+    wire generating;
+    assign keygen = generating || (finished && generated);
+    assign encaps = encapsulated;
+    assign commit = finished && !recovering && retain_grant && !wipe_all && rst_n;
+    assign bus_ack = ack_q;
+    assign status = status_q;
+    assign irq_done = 0;
+    assign irq_error = 0;
+    always_ff @(posedge clk) begin
+        ack_q <= rst_n && bus_req;
+        status_q <= 0;
+        if (rst_n && bus_req && !bus_we && bus_addr == 4)
+            status_q <= {27'b0,!idle,1'b0,denied,completed,idle};
+        if (!rst_n || wipe_all || !retain_grant) begin
+            recovering <= 0;
+            generated <= 0;
+            encapsulated <= 0;
+            completed <= 0;
+            denied <= 0;
+        end else if (recover) recovering <= 1;
+        else if (recovering) begin
+            if (finished || failed) recovering <= 0;
+        end else if (submit) begin
+            generated <= issue && gen;
+            encapsulated <= issue && enc;
+            completed <= 0;
+            denied <= !issue;
+        end else if (finished || failed) begin
+            completed <= finished;
+            denied <= failed;
+        end
+    end
+    quarc_retained_kue slots (
+        .clk_i(clk), .cold_ni(cold_n), .rst_ni(rst_n || wipe_all),
+        .wipe_i(wipe_all), .wipe_done_o(wipe_done),
+        .req_i(recover || issue), .grant_i(retain_grant), .abort_i(1'b0),
+        .op_i(operation), .owner_i(32'd1), .epoch_i(epoch), .epoch_o(epoch),
+        .ready_o(ready), .retained_o(saved), .usable_o(usable),
+        .done_o(finished), .error_o(failed),
+        .start_o(start), .keygen_o(generating), .wipe_req_o(wipe), .engine_rst_no(engine_rst_n),
+        .engine_done_i(done), .engine_clean_i(clean), .engine_abort_i(abort_op),
+        .pair_valid_i(pair_valid), .pair_ready_o(pair_ready), .pair0_i(pair0), .pair1_i(pair1),
+        .key_valid_o(key_valid), .key_ready_i(key_ready), .key0_o(key0), .key1_o(key1)
+    );
+`else
+    assign engine_rst_n = rst_n;
     kue #(.OmitSlotZero(OmitSlotZero)) slots (
         .clk(clk), .rst_n(rst_n), .bus_req(bus_req), .bus_we(bus_we), .bus_be(bus_be),
         .bus_addr(bus_addr), .bus_wdata(bus_wdata), .bus_rdata(status), .bus_ack(bus_ack),
@@ -116,8 +196,9 @@ module kem_private #(
         .pair_valid(pair_valid), .pair_ready(pair_ready), .in0(pair0), .in1(pair1),
         .key_valid(key_valid), .key_ready(key_ready), .out0(key0), .out1(key1)
     );
+`endif
     kem_engine engine (
-        .clk(clk), .rst_n(rst_n), .start(start), .keygen(keygen), .encaps(encaps), .wipe_req(wipe),
+        .clk(clk), .rst_n(engine_rst_n), .start(start), .keygen(keygen), .encaps(encaps), .wipe_req(wipe),
         .done(done), .clean(clean), .abort_op(abort_op),
         .entropy_valid(entropy_valid), .entropy_fail(entropy_fail),
         .entropy_word(entropy_word), .entropy_ready(entropy_ready),

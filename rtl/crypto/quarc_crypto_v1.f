@@ -28,6 +28,9 @@ rtl/timer.sv
 rtl/trng.sv
 rtl/noise_source.sv
 rtl/clock_gen.sv
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_hmac_drbg.sv
+rtl/crypto/quarc_random.sv
 rtl/crypto/quarc_crypto_mailbox.sv
 rtl/crypto/quarc_crypto_service.sv
 rtl/crypto/quarc_crypto_watchdog.sv

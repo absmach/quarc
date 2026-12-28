@@ -15,21 +15,25 @@ rtl/keystore.sv rtl/kue.sv rtl/cbd_masked.sv rtl/range_masked.sv rtl/kem_sponge.
 rtl/kem_engine.sv rtl/kem_private.sv rtl/policy_store.sv rtl/boot_guard.sv
 rtl/rollback.sv rtl/lifecycle.sv rtl/kem_entropy.sv rtl/boot_rom.sv rtl/data_ram.sv
 rtl/uart.sv rtl/timer.sv rtl/trng.sv rtl/noise_source.sv rtl/clock_gen.sv
+rtl/crypto/quarc_sha256_block.sv rtl/crypto/quarc_hmac_drbg.sv rtl/crypto/quarc_random.sv
 rtl/crypto/quarc_crypto_mailbox.sv rtl/crypto/quarc_crypto_service.sv
 rtl/crypto/quarc_crypto_watchdog.sv rtl/bus.sv rtl/top.sv
 fw/boot_crypto.S fw/pmp.h fw/link.ld fw/Makefile fw/boot.version
 scripts/pack_boot.py scripts/gen_mlkem_kat.py scripts/kem_acvp.py
 scripts/rot_ecp5.py scripts/check_sim.sh
 tb/tb_crypto_soc.sv tb/tb_crypto_mailbox.sv tb/tb_kem_acvp.sv
+drivers/crypto/quarc_crypto.h drivers/crypto/quarc_crypto.c tb/crypto_driver.cpp
+tb/crypto_driver_soc.cpp tb/tb_crypto_driver_soc.sv
+tb/tb_hmac_drbg.sv tb/tb_crypto_random.sv tb/vectors/hmac_drbg.mem scripts/crypto_random_vectors.py
 formal/keccak_schedule.sby formal/keccak_schedule.sv
-formal/kem_cleanup.sby formal/kem_cleanup.svh formal/kem_memories.sby
+formal/kem_entropy.sby formal/kem_cleanup.sby formal/kem_cleanup.svh formal/kem_memories.sby
 formal/kem_memories.sv formal/kem_scrub.sby formal/kem_scrub.svh
 formal/kue_scrub.sby formal/kue_scrub.svh formal/kue_paths.ys formal/kue_policy.sby
 formal/crypto_service.sby formal/crypto_mailbox.sby formal/crypto_watchdog.sby
 formal/boot_policy.sby formal/bus_decoder.sby formal/request.sby
 formal/pmp_map.sby formal/pmp_map.sv
 formal/pmp_lock.sby formal/pmp_lock.sv formal/pmp_policy.svh formal/pmp_setup.mem scripts/check_pmp_boot.py
-docs/crypto-mailbox.md docs/key-slots.md docs/policy-store.md
+docs/crypto-random.md docs/crypto-mailbox.md docs/key-slots.md docs/policy-store.md
 """.split()
 
 

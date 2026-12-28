@@ -1,5 +1,9 @@
 # Quarc IP release plan
 
+[Delivery order](crypto-first.md) is Crypto FPGA → Crypto ASIC IP →
+SE FPGA → SE ASIC. Crypto FPGA is active. The sections below track
+scope and evidence for the individual products.
+
 These are proposed engineering milestones. A version here is a target,
 not a published release or a certification claim. Track delivered work
 in the [roadmap](roadmap.md) and current packages in the [IP family
@@ -54,8 +58,10 @@ integration assumptions and residual risks against a defined target.
 
 ## D · Crypto v1.0 — Cryptographic subsystem
 
-Add ML-DSA-65 verification, qualify the entropy source, and bind
-persistent keys to hardware usage and lifecycle policy. Verify the
+Complete the [Crypto requirements](crypto-first.md#required-capabilities-and-ownership),
+including ML-DSA-65 verification, signing and key generation, entropy
+and DRBG qualification, persistent keys, AES-256-GCM, X25519 and
+authenticated session services. Verify the
 mailbox, isolation and zeroization under reset and faults. Characterize
 area, timing and power for the complete Crypto configuration.
 

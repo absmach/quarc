@@ -148,6 +148,22 @@ module tb_crypto_soc;
         if (starts != (kat_mode ? 6 : 3) || !dut.u_bus.session_valid || secret !== first)
             $fatal(1,"private session mismatch");
         apb(1,12,1);
+`ifdef QUARC_CRYPTO_DRBG
+        force dut.u_bus.private_entropy.noise = 0;
+        wait(dut.u_bus.kem_fail);
+        @(negedge clk);
+        if (dut.u_bus.session_valid || dut.u_bus.session0 !== 0 ||
+            dut.u_bus.session1 !== 0 || dut.u_bus.kem_valid || irq)
+            $fatal(1,"entropy alarm did not isolate live session");
+        @(negedge clk);
+        if (dut.u_bus.u_kem.engine.session0 !== 0 || dut.u_bus.u_kem.engine.session1 !== 0 ||
+            dut.u_bus.private_random.drbg.key !== 0 || dut.u_bus.private_random.drbg.result !== 0)
+            $fatal(1,"entropy alarm did not clear private state");
+        release dut.u_bus.private_entropy.noise;
+        apb(1,0,'h11,1);
+        if (!dut.u_bus.kem_fail || starts != 3) $fatal(1,"alarm lost before reset");
+        $display("PASS: private HMAC_DRBG path and live session revocation on entropy alarm");
+`else
         for (int i=0;i<272;i++) apb(1,16,words[i]);
         apb(1,0,'h11);
         wait(dut.u_bus.u_kem.start);
@@ -170,6 +186,7 @@ module tb_crypto_soc;
             apb(1,0,'h12,1);
             apb(0,20,0,1);
         end
+`endif
         abort_req=1; #1;
         if (irq || dut.u_bus.session_valid || rd != 0 || dut.rst_n)
             $fatal(1,"revocation");

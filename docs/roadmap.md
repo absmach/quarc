@@ -1,5 +1,9 @@
 # Secure element roadmap
 
+[Delivery order](crypto-first.md) is Crypto FPGA → Crypto ASIC IP →
+SE FPGA → SE ASIC. Crypto FPGA is active. The sections below track
+scope and evidence for the individual products.
+
 See the [IP release plan](release-plan.md) for milestones and exit criteria.
 
 This roadmap covers the standalone SE product, which incorporates Crypto
@@ -160,9 +164,26 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   [compiled Crypto ROM](crypto-mailbox.md) before its confirmation store.
 - [ ] Prove confirmation ordering through the integrated processor and
   bus, including trap paths. Repeat SoC and 25 MHz checks after integration.
+- [x] [Migrate the standalone SHAKE256 generator and verify the private
+  entropy handshake](crypto-first.md#c1--entropy-and-generator-status).
+- [x] Integrate the optional [private HMAC_DRBG path](crypto-random.md),
+  check published vectors, simulate entropy alarms on a live session and
+  route the standalone generator at 25 MHz.
+- [x] Verify the integrated [ULX3S Crypto loopback](guides/ulx3s-crypto.md)
+  with HMAC_DRBG at 25 MHz (seed 1, +5.38 ns slack).
+- [x] [Recover a private ML-KEM slot across a same-grant warm reboot](guides/ulx3s-crypto.md#retained-key-board-profile)
+  in the Crypto loopback at 25 MHz (seed 1, +5.00 ns slack). Simulate
+  lifecycle, watchdog and entropy
+  alarm cleanup, including both retained copies.
+- [x] Simulate [encrypted ML-KEM key records](key-record.md) with a
+  modeled device key and rollback-protected metadata. Check interrupted
+  writes, publication, replay rejection and authenticated restore.
+- [ ] Connect record recovery to the private enforcer, provision a device
+  root and verify power-loss behavior on protected physical storage.
+- [ ] Run the image on hardware and measure physical entropy before
+  selecting the production configuration.
 - [ ] Migrate or retire the remaining handwritten Verilog. Track the SPI
-  slave with the channel, ML-DSA with signing, and the DRBG with entropy
-  validation. Move regression users of the old Keccak, SHA-3, sampling,
+  slave with the channel and ML-DSA with signing. Move regression users of the old Keccak, SHA-3, sampling,
   SHAKE sampler and ML-KEM controller, codec and compressor to tested
   SystemVerilog equivalents before deletion. Keep generated sv2v output
   separate from design sources. Update the cape and its tests together.

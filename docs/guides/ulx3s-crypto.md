@@ -45,9 +45,13 @@ limit of 2^24 cycles (about 671 ms at 25 MHz) covers unavailable service
 and lost interrupts. The independent service watchdog still applies.
 
 The [simulation](../../tb/tb_ulx3s_crypto.sv) also compares the private
-sessions internally and checks isolation after revocation. Two further runs
-inject a short public key report and a service timeout indication. Each
-must produce the failure LED and revoke the grant before any report clear.
+sessions internally and checks isolation after revocation. Four failure runs
+inject a short public key report, a service timeout indication, an APB
+error on the second public key read or an APB error on the second
+ciphertext upload word. Each must produce the failure LED, revoke the
+grant and leave the session invalid and interrupt inactive. The final
+case starts with a live session after two valid reports and must never
+clear a third report. The other failures precede the first clear.
 The [service tests](../crypto-mailbox.md) exercise actual watchdog expiry.
 A physical pass LED only establishes successful command completion.
 There is no hardware
@@ -91,3 +95,151 @@ The registered-request seed 1 bitstream SHA-256 was
 Unpacking with ecpunpack and repacking with ecppack reproduced every byte.
 Verilator passed the loopback, three additional randomized initializations
 and both failure cases. Physical execution remains unverified.
+
+## Private HMAC_DRBG board profile
+
+The separate `ulx3s-crypto-drbg` profile defines both `QUARC_CRYPTO`
+and `QUARC_CRYPTO_DRBG`. It keeps the same pins, APB initiator,
+service ROM, lifecycle fixture and LED meanings. The
+[private generator](../crypto-random.md) receives words only from
+the private TRNG adapter. The ordinary `ulx3s-crypto` targets still
+select the earlier path. Each profile has separate build outputs.
+
+From the repository root with the toolchain above, run
+
+```sh
+make -j1 test-ulx3s-crypto-drbg
+make -j1 bitstream-ulx3s-crypto-drbg
+make -j1 timing-ulx3s-crypto-drbg
+```
+
+The timing target checks seed 1 by default. To try other seeds, specify
+`ULX_CRYPTO_SEEDS="1 2"` on the timing target. The bitstream target
+always checks seed 1. The build does not program any hardware.
+
+### Evaluation on 28 December 2026
+
+Verilator completed the loopback in 1,299,622 clocks (51.985 ms at
+25 MHz). It observed two 64-word raw input batches, one at startup and
+one after the lifecycle change. The KEM accepted 53 generator words
+for key generation, 53 for encapsulation and five for decapsulation.
+The simulation verified matching private sessions and clearing of
+the generator key and buffered output on revocation. All four failure
+cases passed. Only handshake counts are measured here. Simulated
+noise provides no evidence about the physical entropy rate.
+
+Yosys 0.72+34 (f91aacab1, ABC9) and nextpnr-ecp5 0.11.1-218
+(g0989c9d4, router1) routed the complete loopback for ECP5-85K,
+CABGA381, speed grade 6.
+
+| Seed 1 measurement | Result |
+|---|---:|
+| Clock target | 25 MHz |
+| Maximum frequency after routing | 28.89 MHz |
+| Setup slack at target | +5.38 ns |
+| TRELLIS_COMB | 53,939 (64%) |
+| TRELLIS_FF | 15,657 (18%) |
+| DP16KD | 64 |
+| MULT18X18D | 20 |
+
+The critical path from Ibex decode to the boot ROM reset input took
+7.07 ns in logic and 27.55 ns in routing. The build uses
+`--ignore-loops` for the ring oscillators. Yosys also reported undriven
+Ibex register file read mux error flags with that optional check disabled.
+
+The SHA-256 digest of `build/ulx3s-crypto-drbg.bit` was
+`9ba83320f810fb0b984f4f20ccdaa2b29991b409c7a72e870aa35a6228c812af`.
+Unpacking with `ecpunpack` and repacking with `ecppack` reproduced
+the image byte for byte. The original loopback image was unchanged.
+
+For a volatile load on a connected board, run
+
+```sh
+openFPGALoader -b ulx3s build/ulx3s-crypto-drbg.bit
+```
+
+Physical execution and entropy qualification remain open. The LEDs
+report local loopback status. Session comparison runs only in simulation.
+
+## Retained key board profile
+
+The optional `ulx3s-crypto-retained` build adds `QUARC_CRYPTO_RETAIN`
+to the private HMAC_DRBG profile. It uses the same service ROM, three
+APB commands, pinout and LEDs. Only slot 1 holds a private key. The
+private controller uses owner 1 for the duration of a continuous grant
+and takes the epoch directly from the retained RAM. This lab fixture
+does not authenticate a host or expose key handles. It is outside
+the evaluation archive.
+
+```sh
+make -j1 test-ulx3s-crypto-retained
+make -j1 bitstream-ulx3s-crypto-retained
+make -j1 timing-ulx3s-crypto-retained
+```
+
+The board generates a key in Manufacturing. Policy publication suspends
+the volatile key, and the service restores it after entering Provisioned.
+After encapsulation the board saves the public ciphertext and pulses
+`warm_reset_i` for one cycle under the same grant. The processor repeats
+measured boot. The private controller restores all 544 pairs before
+accepting the next command. The board then uploads the ciphertext for
+decapsulation. The earlier session exists only in the simulation's
+comparison register after reset.
+
+The service requires boot confirmation, matching lifecycle policy and
+slot permission. Automatic restore is limited to Provisioned and Locked.
+The watchdog counts recovery time even without a submitted command.
+The controller suppresses service completion during internal restore.
+A changed slot mask, grant loss, abort, timeout, lifecycle wipe or entropy
+alarm invalidates the retained key. Keep the clock running for cleanup.
+A wipe acknowledgement covers the retained RAM, volatile key banks
+and engine cleanup. The prototype cannot recover from power loss or
+FPGA reconfiguration.
+
+### Retained profile simulation on 28 December 2026
+
+Verilator completed the loopback in 1,975,011 clocks (79.000 ms at
+25 MHz). The bench counted two restores, three batches of 64 raw words
+and 111 generator words delivered to the ML-KEM engine. The recovered
+key produced the expected session. Normal completion and the four
+existing transport and status fault tests all checked grant withdrawal
+and erasure.
+
+Three additional runs exercise the retained path.
+
+| Test argument | Check |
+|---|---|
+| `+restore_timeout` | Withhold engine cleanup during the second restore. Require isolation after 2,097,152 consecutive pending clocks and verify wipe after grant withdrawal. |
+| `+rma` | Request RMA through the lifecycle controller after reboot. Require policy publication before wipe and lifecycle completion only after cleanup. |
+| `+alarm` | Assert the engine entropy alarm after recovery. Keep the grant active and check the independent wipe response. |
+
+The wipe checks inspect both shares of all 3,808 volatile pairs and
+1,088 retained pairs. Simulation checks logical RAM contents. It does
+not measure physical remanence or qualify the noise source.
+
+### Retained profile timing on 28 December 2026
+
+Seed 1 used the same ECP5-85K, package, speed grade and 25 MHz clock
+as the DRBG profile above. Both builds used ABC9 and router1.
+
+| Routed metric | DRBG | DRBG with retention |
+|---|---:|---:|
+| Maximum frequency | 28.89 MHz | 28.57 MHz |
+| Setup slack at 25 MHz | +5.38 ns | +5.00 ns |
+| TRELLIS_COMB | 53,939 | 54,331 |
+| TRELLIS_FF | 15,657 | 15,688 |
+| DP16KD | 64 | 68 |
+| MULT18X18D | 20 | 20 |
+
+The critical path ran from Ibex decode to the boot ROM reset input
+in 35.00 ns. The comparison covers complete images. The retained build
+also omits volatile slot zero and changes the board sequencer.
+
+The SHA-256 digest of `build/ulx3s-crypto-retained.bit` was
+`ac22435d983a24ee3478e920ab16cf604910905b777167f5bb9227d3e75383cc`.
+The bitstream survived an `ecpunpack` and `ecppack` round trip byte for
+byte. Physical execution remains unverified. For a volatile load, run
+
+```sh
+openFPGALoader -b ulx3s build/ulx3s-crypto-retained.bit
+```

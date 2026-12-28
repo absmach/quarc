@@ -9,7 +9,7 @@ module ulx3s_crypto (
 );
     typedef enum logic [3:0] {
         Startup, Poll, Arm, Submit, WaitIrq, Check, Download, Clear,
-        Transition, Fetch, Upload, Passed, Failed
+        Transition, Fetch, Upload, Passed, Failed, WarmReset
     } state_t;
     typedef enum logic [1:0] {KeyGen, Encap, Decap} job_t;
     state_t state = Startup;
@@ -31,6 +31,9 @@ module ulx3s_crypto (
     quarc_top #(.IBEX_REGFILE(1)) soc (
         .clk_25mhz(clk_25mhz), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
+`ifdef QUARC_CRYPTO_RETAIN
+        .warm_reset_i(state == WarmReset),
+`endif
         .access_i(grant), .abort_i(1'b0), .slot_mask(8'h03),
         .timeout_o(timeout_fault), .lc_transition(state == Transition),
         .lc_authorized(1'b1), .lc_root_valid(1'b1), .lc_target(2'd1),
@@ -94,7 +97,11 @@ module ulx3s_crypto (
                     end
                     Clear: case (job)
                         KeyGen: begin job <= Encap; state <= Transition; end
+`ifdef QUARC_CRYPTO_RETAIN
+                        Encap: begin job <= Decap; state <= WarmReset; end
+`else
                         Encap: begin job <= Decap; state <= Fetch; end
+`endif
                         default: state <= Passed;
                     endcase
                     Upload: begin
@@ -112,7 +119,7 @@ module ulx3s_crypto (
         end else case (state)
             Startup: if (elapsed == 63) state <= Poll;
             WaitIrq: if (irq) state <= Check;
-            Transition: state <= Poll;
+            Transition, WarmReset: state <= Poll;
             Fetch: state <= Upload;
             Passed, Failed: ;
             default: state <= Failed;

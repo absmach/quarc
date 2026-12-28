@@ -43,16 +43,21 @@ SRC_mlkem-masked  := rtl/cbd_masked.sv rtl/range_masked.sv tb/tb_mlkem_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
 SRC_kue           := $(KUE_SV) tb/tb_kue.sv
+KEY_RECORD_SV     := rtl/crypto/quarc_aes256.sv rtl/crypto/quarc_key_record.sv
+SRC_key-record    := $(KEY_RECORD_SV) tb/tb_key_record.sv
+SRC_retained-slot := rtl/keystore.sv rtl/crypto/quarc_retained_slot.sv tb/tb_retained_slot.sv
+SRC_retained-kue  := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) rtl/crypto/quarc_retained_slot.sv rtl/crypto/quarc_retained_kue.sv tb/tb_retained_kue.sv
 SRC_policy-store  := rtl/policy_store.sv tb/tb_policy_store.sv
 SRC_lifecycle     := rtl/lifecycle.sv tb/tb_lifecycle.sv
 SRC_rollback      := rtl/rollback.sv tb/tb_rollback.sv
+SRC_kem-entropy   := rtl/noise_source.sv rtl/trng.sv rtl/kem_entropy.sv tb/tb_kem_entropy.sv
 SRC_kem-sponge    := $(KMASK_SIM) rtl/kem_sponge.sv tb/tb_kem_sponge.sv
 SRC_kem-private   := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) tb/tb_kem_private.sv
 SRC_bus           := $(filter-out rtl/top.sv rtl/clock_gen.sv,$(SYS_SV)) $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) tb/tb_bus.sv
 SRC_keccak-c2     := $(KECCAK) tb/tb_keccak_c2.sv
 SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
-SRC_drbg          := $(KECCAK) rtl/drbg.v tb/tb_drbg.sv
+SRC_drbg          := $(KECCAK) rtl/drbg.sv tb/tb_drbg.sv
 SRC_trng          := rtl/trng.sv tb/tb_trng.sv
 SRC_ntt           := $(NTT_SIM) tb/tb_ntt.sv
 SRC_ntt-c         := $(NTT_SIM) tb/tb_ntt_c.sv
@@ -62,9 +67,9 @@ SRC_shake-sampler := $(KECCAK) rtl/sha3.v rtl/sampling.v rtl/shake_sampler.v tb/
 SRC_mlkem-codec   := rtl/mlkem_codec.v tb/tb_mlkem_codec.sv
 SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
-SRC_drbg-collect  := $(KECCAK) rtl/drbg.v tb/tb_drbg_collect.sv
+SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := policy-store lifecycle rollback kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -163,7 +168,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -236,7 +241,7 @@ LINT_TOPS  := cbd_masked range_masked sha3_masked ntt quarc_bus mlkem drbg trng 
 lint:
 	@for t in $(LINT_TOPS); do echo "lint $$t"; \
 		verilator --lint-only -Wall $(LINT_WAIVE) -DQUARC_SIM -Irtl scripts/lint.vlt \
-			$(NTT_SV) $(KMASK_SV) rtl/kem_ntt.sv $(filter-out rtl/top.sv,$(SYS_SV)) $(wildcard rtl/*.v) --top-module $$t || exit 1; done
+			$(NTT_SV) $(KMASK_SV) rtl/kem_ntt.sv $(filter-out rtl/top.sv,$(SYS_SV)) rtl/drbg.sv $(wildcard rtl/*.v) --top-module $$t || exit 1; done
 
 clean:
 	rm -rf build/
@@ -286,30 +291,45 @@ package-crypto:
 test-crypto-package:
 	python3 scripts/package_crypto.py --test
 
+.PHONY: timing-key-record
+build/key-record.json: $(KEY_RECORD_SV) | build
+	yosys -ql build/key-record-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_key_record -json $@.tmp; check -assert; stat"
+	mv $@.tmp $@
+
+build/key-record-route.json: build/key-record.json
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
+		--router router1 --freq 25 --seed 1 --json $< --report $@.tmp \
+		>build/key-record-route.log 2>&1 || { tail -20 build/key-record-route.log; exit 1; }
+	mv $@.tmp $@
+
+timing-key-record: build/key-record-route.json
+	python3 scripts/rot_ecp5.py --clock clk $<
+
 # Board-only lab fixture, excluded from the reusable IP packages.
 ULX_CRYPTO := boards/ulx3s_crypto.sv
-.PHONY: test-ulx3s-crypto
-test-ulx3s-crypto: SIM_OPT = -O2
-test-ulx3s-crypto: $(SOC_SIM) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
-	$(call run-sim,ulx3s-crypto,tb_ulx3s_crypto,-DQUARC_CRYPTO $(SOC_SIM) $(CRYPTO_SV) $(ULX_CRYPTO) tb/tb_ulx3s_crypto.sv)
-ifeq ($(SIM),verilator)
-	build/vl/ulx3s-crypto/Vtb_ulx3s_crypto +bad_status
-	build/vl/ulx3s-crypto/Vtb_ulx3s_crypto +timeout
-else
-	vvp build/sim_ulx3s-crypto.vvp +bad_status
-	vvp build/sim_ulx3s-crypto.vvp +timeout
-endif
+ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained
+ULX_RETAIN := rtl/crypto/quarc_retained_slot.sv rtl/crypto/quarc_retained_kue.sv
+ULX_SRCS = $(CRYPTO_SV) $(if $(findstring -retained,$@),$(ULX_RETAIN))
+test-ulx3s-crypto-retained build/ulx3s-crypto-retained.json: $(ULX_RETAIN)
+ULX_CRYPTO_FLAGS = -DQUARC_CRYPTO $(if $(filter %-drbg %-drbg.json %-retained %-retained.json,$@),-DQUARC_CRYPTO_DRBG) $(if $(findstring -retained,$@),-DQUARC_CRYPTO_RETAIN)
+ULX_TESTS := $(addprefix test-,$(ULX_PROFILES))
+.PHONY: $(ULX_TESTS)
+$(ULX_TESTS): SIM_OPT = -O2
+$(ULX_TESTS): $(SOC_SIM) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	$(call run-sim,$(@:test-%=%),tb_ulx3s_crypto,$(ULX_CRYPTO_FLAGS) $(SOC_SIM) $(ULX_SRCS) $(ULX_CRYPTO) tb/tb_ulx3s_crypto.sv)
+	set -e; for fault in bad_status timeout download_error upload_error $(if $(findstring -retained,$@),restore_timeout rma alarm); do \
+		$(if $(filter verilator,$(SIM)),build/vl/$(@:test-%=%)/Vtb_ulx3s_crypto,vvp build/sim_$(@:test-%=%).vvp) +$$fault; \
+	done
 
-build/ulx3s-crypto.json: $(ALL_SRCS) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
-	yosys -ql build/ulx3s-crypto-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv -DQUARC_CRYPTO -I rtl $(filter %.sv,$(ALL_SRCS)) $(CRYPTO_SV) $(ULX_CRYPTO); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp"
+$(addprefix build/,$(addsuffix .json,$(ULX_PROFILES))): $(ALL_SRCS) $(CRYPTO_SV) $(ULX_CRYPTO) fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	yosys -ql $(basename $@)-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv $(ULX_CRYPTO_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SRCS) $(ULX_CRYPTO); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp"
 	mv $@.tmp $@
 
 ULX_CRYPTO_SEEDS ?= 1
-ULX_CRYPTO_REPORTS = $(foreach seed,$(ULX_CRYPTO_SEEDS),build/ulx3s-crypto-seed$(seed).json)
 ULX_CLOCK = '$$glbnet$$clk_25mhz$$TRELLIS_IO_IN'
 
 # Publish a pair only when routing and the independent clock check pass.
-build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-crypto.json boards/ulx3s.lpf
+define route-ulx-crypto
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --threads 1 --router router1 \
 		--seed $* --freq 25 --ignore-loops --json $< --lpf boards/ulx3s.lpf \
 		--textcfg $(basename $@).config.tmp --report $(basename $@).json.tmp \
@@ -317,16 +337,23 @@ build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-cry
 	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(basename $@).json.tmp
 	mv $(basename $@).config.tmp $(basename $@).config
 	mv $(basename $@).json.tmp $(basename $@).json
+endef
+build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-crypto.json boards/ulx3s.lpf
+	$(route-ulx-crypto)
+build/ulx3s-crypto-retained-seed%.json build/ulx3s-crypto-retained-seed%.config &: build/ulx3s-crypto-retained.json boards/ulx3s.lpf
+	$(route-ulx-crypto)
+build/ulx3s-crypto-drbg-seed%.json build/ulx3s-crypto-drbg-seed%.config &: build/ulx3s-crypto-drbg.json boards/ulx3s.lpf
+	$(route-ulx-crypto)
 
-.PHONY: timing-ulx3s-crypto bitstream-ulx3s-crypto
-timing-ulx3s-crypto: $(ULX_CRYPTO_REPORTS)
+.PHONY: $(addprefix timing-,$(ULX_PROFILES)) $(addprefix bitstream-,$(ULX_PROFILES))
+$(addprefix timing-,$(ULX_PROFILES)): timing-%: $(foreach seed,$(ULX_CRYPTO_SEEDS),build/%-seed$(seed).json)
 	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $^
 
-# The lab image always uses seed 1. A timing sweep never replaces it.
-bitstream-ulx3s-crypto: build/ulx3s-crypto-seed1.config build/ulx3s-crypto-seed1.json
+# The lab images always use seed 1. Timing sweeps never replace them.
+$(addprefix bitstream-,$(ULX_PROFILES)): bitstream-%: build/%-seed1.config build/%-seed1.json
 	python3 scripts/rot_ecp5.py --clock $(ULX_CLOCK) $(word 2,$^)
-	ecppack $< build/ulx3s-crypto.bit.tmp
-	mv build/ulx3s-crypto.bit.tmp build/ulx3s-crypto.bit
+	ecppack $< build/$*.bit.tmp
+	mv build/$*.bit.tmp build/$*.bit
 
 .PHONY: test-rot-update
 test-rot-update: rot-rom

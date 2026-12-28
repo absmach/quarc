@@ -11,14 +11,14 @@ under development.
 
 Verify the archive against a digest received through a trusted channel.
 Inside the extracted directory run the following with GNU Make 4.3 or
-later, Python 3, Verilator, Icarus and coreutils.
+later, Python 3, Verilator, Icarus, C99 and C++ compilers and coreutils.
 
 ```sh
 sha256sum -c SHA256SUMS
 make -j1 check-crypto
 ```
 
-This tests the mailbox and builds test vectors offline. The full SoC
+This tests the [optional private generator](docs/crypto-random.md) and mailbox, runs the [C driver](docs/crypto-mailbox.md#portable-c-driver) against RTL and builds test vectors offline. The full SoC
 requires sv2v, Verilator and a separate checkout of lowRISC Ibex with
 its vendored primitives. Set IBEX_DIR to the clean checkout matching
 IBEX_REVISION. The default directory is ibex. For the ROM use a RISC-V
@@ -28,6 +28,7 @@ multilib compiler supporting RV32IMC and Zicsr.
 export IBEX_DIR=/path/to/ibex
 make -j1 lint-crypto
 make -j1 check-pmp-boot CROSS=riscv64-unknown-elf-
+make -j1 test-crypto-driver-soc CROSS=riscv64-unknown-elf-
 make -j1 test-crypto-soc CROSS=riscv64-unknown-elf-
 make -j1 prove-crypto
 make -j1 crypto-soc-ecp5 CROSS=riscv64-unknown-elf- CRYPTO_SEEDS="1 2"

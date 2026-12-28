@@ -198,3 +198,95 @@ covers the routed design. Board operation and physical leakage remain untested.
 
 Run simulations with `SIM=icarus` for four-state checks. The C reference
 and legacy standalone controller are separate regression targets.
+
+## Warm reset retention prototype
+
+`rtl/crypto/quarc_retained_slot.sv` is a standalone FPGA experiment for
+one ML-KEM key with the existing 544-pair layout. The default SoC and board profiles use the volatile enforcer. No CPU register or
+external port exposes the retained shares.
+
+A trusted controller supplies a one-cycle request when ready, an operation
+grant, a 32-bit owner and the expected 32-bit epoch. The grant, owner and
+epoch must remain valid through completion. The controller must authorize
+each operation independently, impose a timeout using abort and discard
+any partially restored key on failure. Only idle metadata is meaningful.
+The prototype assumes a fixed unlimited-use decapsulation policy.
+
+| Operation | Contract |
+|---|---|
+| 0 restore | Match owner and epoch. Transfer both shares together on each valid/ready handshake. Keep the destination private and invalid until done. |
+| 1 store or rotate | Match the current epoch and any existing owner. Transfer 544 pairs to the inactive copy. Pulse publish only after staged and successful engine cleanup. |
+| 2 retire | Match owner and epoch. Invalidate immediately and scrub both copies before accepting another command. |
+
+Publication switches the active copy and advances the epoch on one
+clock edge. A warm reset before that edge preserves the previous key.
+A reset after publication preserves the new key. Retirement and wipe
+advance the epoch for an occupied slot unless saturated. At saturation
+the slot refuses further stores. A cold reset clears the epoch, so
+handles must never cross a cold boot.
+
+All resets are sampled on the rising edge. Hold cold reset low at
+startup. Keep the clock running and release both resets for cleanup.
+A warm reset restarts cleanup. An occupied slot clears the inactive
+copy in 544 cycles. An empty slot clears both in 1,088 cycles.
+Store and retire completion report the metadata change. Wait for ready
+before reuse. Hold wipe high through wipe acknowledgement, which covers
+both copies and takes priority over publication. Revocation gates the
+stream immediately. It does not retire the committed key.
+
+Run `make -j1 test-retained-slot` with `SIM=icarus` or `SIM=verilator`.
+The bench checks both RAMs, interrupted replacement on either side of
+publication, owner changes, stale epochs, stalls, revocation, retirement,
+wipe interrupted by warm reset and cold initialization. Standalone
+Yosys ECP5 synthesis used 6 DP16KD, 687 LUT4 and 116 flip-flops.
+These counts exclude the existing enforcer and any integration logic.
+
+The RAM loses state on power loss or reconfiguration. Durable storage
+still needs authenticated protection of key material and policy, a
+device-bound root, a rollback-resistant epoch and recovery tests on
+the actual medium. Never route this private stream directly to flash.
+
+## Retained slot integration with the key enforcer
+
+The opt-in `rtl/crypto/quarc_retained_kue.sv` wrapper connects the
+existing `kue` and the retained RAM to the private `kem_engine` interface.
+The wrapper drives the enforcer command port internally. Only slot 1 is
+addressable. Its policy is write-once with unlimited decapsulations.
+The optional ULX3S retained profile connects this wrapper to the
+service ROM and mailbox. The default images retain the volatile path.
+
+The trusted caller presents a request when ready, holds the authenticated
+owner, expected epoch and grant through completion, and supplies a bounded
+watchdog abort. Use the new epoch after generation or retirement. A
+request completes with a one-cycle done or error pulse. Wait for ready
+before issuing another request. Reset or wipe cancels outstanding work.
+Retirement takes effect at acceptance by the retained RAM. A later reset
+or withdrawal of the grant cannot undo it.
+
+| Operation | Integration behavior |
+|---|---|
+| 0 restore | Load the empty volatile slot from the retained copy. Keep the arithmetic engine in cleanup. Require the final pair, retained completion and engine cleanup before the enforcer marks the slot valid. |
+| 1 generate | Require an empty retained and volatile slot. Each pair transfers to both destinations together. Publish on the enforcer commit after engine cleanup. |
+| 2 retire | Check owner and epoch, invalidate the retained copy and reset the volatile enforcer and engine. Wait for ready for completed scrubbing. |
+| 3 decapsulate | Require a restored or generated key with matching owner, epoch and grant. Stream both shares to the engine. |
+| 4 encapsulate | Use the engine's public key input under a grant. No private slot is opened. |
+
+Wire `engine_rst_no` to the engine reset. Revocation masks the key stream
+immediately and resets volatile state, including the completed session,
+on the next clock. A later restore needs a fresh grant. Hold wipe until
+`wipe_done_o` confirms cleanup of both retained copies, the volatile
+banks and the engine. The caller must enforce lifecycle permissions,
+check exact ciphertext length before decapsulation and gate session
+access on successful completion and live authorization. No host interface
+or public key recovery service is provided by this wrapper.
+
+Run `make -j1 test-retained-kue SIM=verilator` or use `SIM=icarus`.
+The integration test passed in 641,601 clocks in both simulators.
+The bench uses the ML-KEM engine and `kat/kem_private.mem` to check the
+generated public key and shared secret after warm reset and restore.
+It exercises interrupted generation and restore, stale epochs, owner
+changes, session revocation, retirement and wipe. Standalone ECP5
+synthesis of the wrapper with both storage blocks and the enforcer
+used 830 LUT4, 190 flip-flops, 22 DP16KD and one multiplier. The
+arithmetic engine is outside that synthesis run. No board timing or
+power-loss recovery claim follows from these checks.

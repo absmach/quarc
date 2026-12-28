@@ -310,7 +310,6 @@ module kem_engine (
         end else case (state)
             ScrubStart: state <= Scrub;
             Scrub: begin
-                if (entropy_fail) {session0,session1} <= '0;
                 if (n_done) ntt_clean <= 1;
                 d[word_idx] <= 0;
                 z[word_idx] <= 0;
@@ -701,6 +700,8 @@ module kem_engine (
             Complete: ;
             default: state <= Failed;
         endcase
+        // A health alarm also retires a session held between operations.
+        if (entropy_fail) {session0,session1} <= '0;
     end
 `ifdef KEM_CLEANUP_PROOF
     `include "kem_cleanup.svh"

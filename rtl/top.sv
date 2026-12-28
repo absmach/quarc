@@ -20,6 +20,9 @@ module quarc_top #(
     parameter bit OmitSlotZero = Compact
 ) (
 `ifdef QUARC_CRYPTO
+`ifdef QUARC_CRYPTO_RETAIN
+    input wire warm_reset_i,
+`endif
     input wire access_i, abort_i,
     output wire timeout_o,
     input wire lc_transition, lc_authorized, lc_root_valid,
@@ -71,7 +74,11 @@ module quarc_top #(
     );
     // Restart once so the hardware scrub runs even without a supervisor.
     // Keep APB isolated until the trusted controller ends this grant.
+`ifdef QUARC_CRYPTO_RETAIN
+    wire owner_live = grant_live && !restart && !warm_reset_i;
+`else
     wire owner_live = grant_live && !restart;
+`endif
     wire transport_ready, transport_error, transport_irq;
     wire [31:0] transport_data;
     assign pready = timeout_o || transport_ready;
@@ -320,6 +327,9 @@ module quarc_top #(
         .clk          (clk),
         .rst_n        (system_n && !clear_bus),
 `ifdef QUARC_CRYPTO
+`ifdef QUARC_CRYPTO_RETAIN
+        .retention_cold_n(locked_q[1]), .retention_wipe(!grant_live || timeout_o),
+`endif
         .service_pending(service_pending),
         .slot_mask(slot_mask), .psel(psel && !timeout_o), .penable(penable), .pwrite(pwrite),
         .paddr(paddr), .pprot(pprot), .pstrb(pstrb), .pwdata(pwdata),

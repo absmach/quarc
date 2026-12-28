@@ -14,7 +14,7 @@ kat/kem_private.mem: scripts/gen_mlkem_kat.py
 	python3 $<
 
 .PHONY: check-crypto check-ibex lint-crypto
-check-crypto: test-crypto-mailbox kat/kem_private.mem
+check-crypto: test-crypto-random test-crypto-mailbox test-crypto-driver kat/kem_private.mem
 
 check-ibex:
 	@test "$$(git -C "$(IBEX_DIR)" rev-parse HEAD)" = "$$(cat IBEX_REVISION)" \

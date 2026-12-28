@@ -45,6 +45,78 @@ Slot selection requests a service. The private controller must still check
 caller permissions, lifecycle, slot state, usage limits and entropy health.
 No key import, erase, policy update, randomness or session read command exists.
 
+## Portable C driver
+
+The [C99 API](../drivers/crypto/quarc_crypto.h) and
+[implementation](../drivers/crypto/quarc_crypto.c) use no allocation.
+`QUARC_CRYPTO_ABI` identifies software API revision 1. The hardware
+has no version register. Select a matching integration at build time.
+
+Provide a `struct quarc_port` with bounded, ordered 32-bit bus callbacks
+that report transfer errors. Supply a mandatory platform abort callback
+that revokes the grant or asserts the external abort signal and keeps the
+service isolated until fresh authorization and cleanup. An APB clear
+cannot cancel an active job. Hold exclusive ownership across the call.
+Grant loss or reset must invalidate the outstanding transaction even if
+the platform later reopens access. Never silently retry a failed command.
+
+For example, after measured boot, authorization and idle detection,
+generate a key in slot 1 and return only the public key.
+
+```c
+#include "quarc_crypto.h"
+
+enum quarc_status generate_public_key(const struct quarc_port *port,
+                                      uint8_t public_key[QUARC_PK_BYTES],
+                                      uint32_t status_budget)
+{
+    return quarc_run(port, QUARC_GENERATE, 1, NULL, 0,
+                     public_key, QUARC_PK_BYTES, status_budget);
+}
+```
+
+Use the lengths in the table above multiplied by four. Encapsulation
+takes the public key in slot 0 and returns ciphertext. Decapsulation
+takes ciphertext and a private slot number, with NULL output and size
+zero. Success reports service completion only. Session data stays private.
+
+Leave `wait_irq` NULL for polling. Otherwise the driver enables the
+level interrupt before submit. The callback must check an already
+asserted level and bound each sleep against a deadline. Returning zero
+rechecks status, positive signals timeout and negative cancels the job.
+The driver owns the interrupt enable during a transaction and disables
+it on normal completion. The budget counts post-submit status reads,
+including the first one. It does not bound a blocked bus access.
+
+Only use output on `QUARC_OK`. Invalid arguments cause no I/O. A failed
+initial read returns `QUARC_IO`. A busy mailbox, partial upload or stale
+report returns `QUARC_BUSY` without modifying it. A service rejection
+returns `QUARC_REJECTED` after report acknowledgment. After taking an
+idle mailbox, bus errors, malformed reports, cancellation and timeout
+invoke platform abort and clear the caller's output buffer. Abort can
+invalidate volatile state. Recovery belongs to the platform.
+
+Run `make -j1 test-crypto-driver` for the
+[Verilator host example](../tb/crypto_driver.cpp). It drives actual
+APB setup and access phases against the SystemVerilog mailbox. A
+synthetic service checks framing and produces deterministic public
+words.
+
+For the integrated test, run `make -j1 test-crypto-driver-soc CROSS=riscv64-unknown-elf-`
+with the same prerequisites as the service simulation below. The
+[host adapter](../tb/crypto_driver_soc.cpp) connects the unmodified C
+driver to the [SoC testbench](../tb/tb_crypto_driver_soc.sv). The test
+uses polling for key generation and level interrupts for subsequent
+requests. The fixture supplies the grant and lifecycle transition.
+Deterministic simulation entropy follows the existing service vectors.
+Only the testbench compares private sessions. The host checks public
+bytes and observes the same completion status for each decapsulation.
+
+The host cancels during a decapsulation, withdraws the grant and
+asserts abort. After a fresh grant and measured boot, the previous
+volatile slot must be unusable. This exercises host cancellation.
+Run `test-crypto-soc` separately for hardware watchdog expiry.
+
 ## Private service sequence
 
 1. After reset or loss of access, discard pending work. The mailbox asserts

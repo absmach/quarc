@@ -271,6 +271,10 @@ that expands the trusted computing base or adds a privilege path explicitly.
 | F4 | Provisioning, protected storage, revocation and field recovery | Cold-boot and power-cut evidence on selected storage, recovery through key change and service procedures |
 | F5 | Product qualification | Matched synthesis, operating corners, system regression, physical tests and documented residual risks |
 
+[Delivery order](crypto-first.md) is Crypto FPGA → Crypto ASIC IP →
+SE FPGA → SE ASIC. Crypto FPGA is active. The sections below track
+scope and evidence for the individual products.
+
 Crypto continues with the [existing milestones](ip-block-plan.md#milestones)
 for the key enforcer, accelerator, mailbox and evidence. SE continues with
 its [roadmap](roadmap.md) for private operations, channel, signatures,
