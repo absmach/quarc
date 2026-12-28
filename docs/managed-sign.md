@@ -136,21 +136,35 @@ packing and exclude dedicated carry logic.
 The dedicated SHAKE instances are counted in their three clients.
 Together their names account for 23,791 LUT4 and 9,687 flip-flops.
 
-The unrefined placements estimated 25.09 MHz dedicated and 26.90 MHz
-shared. HeAP beta was 0.90 and 0.55 respectively, so the frequency
-difference cannot be attributed solely to sharing. Routing the original
-dedicated design before refactoring encountered persistent congestion
-with both routers. Two shared router1 runs received SIGTERM during
-routing. The second still had 33,942 outstanding connections. Neither
-profile has a completed route. **The 25 MHz target remains unverified.**
+### Routed result
+
+**The shared service met 25 MHz in an out-of-context ECP5-85K route.**
+The seed-1 run used HeAP beta 0.55, placement refinement and router1.
+The dedicated build has no completed route.
+
+| Profile | Refined placement estimate | Routed Fmax | Critical path | Slack at 25 MHz |
+|---|---:|---:|---:|---:|
+| Shared SHAKE | 30.39 MHz | 28.36 MHz | 35.26 ns | +4.74 ns |
+
+The longest register path runs from the polynomial memory output
+`signer.poly.mem.0.0.DOB0` to the signer's rejection flag. It includes
+19.21 ns of logic and 16.05 ns of routing. These results cover one
+placement seed. Board clocking, I/O timing and whole-SoC timing still
+require separate validation.
 
 ```sh
 make -j1 area-managed-sign area-managed-sign-shared
-make -j1 place-managed-sign place-managed-sign-shared
-make -j1 timing-managed-sign-shared-quick
+make -j1 timing-managed-sign-shared
 ```
 
-The first command synthesizes both profiles. The second saves placed
-checkpoints. The third runs router1 from the shared checkpoint and checks
-the routed clock against 25 MHz. Omitting `-quick` uses default placement
-refinement and a separate report.
+The timing target saves `build/managed-sign-shared-refined.json` after
+placement. A retry reuses this checkpoint unless the synthesized design
+changes. The clock check reads `build/managed-sign-shared-route.json`.
+Inspect `build/managed-sign-shared-route.log` for the critical path.
+
+Earlier runs skipped refinement. Placement estimated 25.09 MHz dedicated
+and 26.90 MHz shared. Two attempts to route the unrefined shared layout
+received SIGTERM. A router2 trial reached 228 overused wires before
+conflicts rose to 618 at iteration 20. The `place-managed-sign-shared`
+and `timing-managed-sign-shared-quick` experiments keep their artifacts
+separate from the refined result.

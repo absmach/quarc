@@ -367,6 +367,17 @@ build/managed-sign-quick-route.json build/managed-sign-shared-quick-route.json: 
 		>build/$*-quick-route.log 2>&1 || { tail -20 build/$*-quick-route.log; exit 1; }
 	mv $@.tmp $@
 
+# Retain the refined placement so routing can be retried independently.
+build/managed-sign-shared-refined.json: build/managed-sign-shared.json
+	nextpnr-ecp5 $(SIGN_ECP5) --placer-heap-beta 0.55 --no-route --json $< --write $@.tmp \
+		>build/managed-sign-shared-refined.log 2>&1 || { tail -20 build/managed-sign-shared-refined.log; exit 1; }
+	mv $@.tmp $@
+
+build/managed-sign-shared-route.json: build/managed-sign-shared-refined.json
+	nextpnr-ecp5 $(SIGN_ECP5) --no-pack --no-place --json $< --report $@.tmp \
+		>build/managed-sign-shared-route.log 2>&1 || { tail -20 build/managed-sign-shared-route.log; exit 1; }
+	mv $@.tmp $@
+
 build/managed-sign.json build/managed-sign-shared.json: build/%.json: $(MANAGED_SIGN) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem | build
 	yosys -ql build/$*-synth.log -p "read_verilog -sv $(MANAGED_SIGN); chparam -set SharedXof $(if $(filter managed-sign-shared,$*),1,0) quarc_managed_sign; synth_ecp5 -top quarc_managed_sign -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
@@ -397,7 +408,7 @@ build/key-record.json: $(KEY_RECORD_SV) | build
 	yosys -ql build/key-record-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_key_record -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
 
-build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json build/managed-kem-route.json build/managed-sign-route.json build/managed-sign-shared-route.json build/mldsa-verify-route.json build/mldsa-boot-route.json build/mldsa-recovery-route.json: build/%-route.json: build/%.json
+build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json build/managed-kem-route.json build/managed-sign-route.json build/mldsa-verify-route.json build/mldsa-boot-route.json build/mldsa-recovery-route.json: build/%-route.json: build/%.json
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
 		--router router1 --freq 25 --seed $(if $(filter persistent-kem mldsa-boot mldsa-recovery,$*),2,1) --json $< --report $@.tmp \
 		>build/$*-route.log 2>&1 || { tail -20 build/$*-route.log; exit 1; }

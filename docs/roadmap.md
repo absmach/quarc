@@ -238,8 +238,8 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   and test rejection, cancellation and erasure.
 - [x] Measure standalone managed signing area. Check the optional shared
   SHAKE configuration against the dedicated build and OpenSSL.
-- [ ] Complete the shared ECP5 route at 25 MHz. Placement estimates
-  26.90 MHz. Two routing runs received SIGTERM before completion.
+- [x] Complete the [shared ECP5 route](managed-sign.md#routed-result)
+  at 25 MHz. The standalone service reached 28.36 MHz and +4.74 ns slack.
 - [ ] Integrate platform authorization and measure the complete SoC.
 
 ## 4. Physical validation
