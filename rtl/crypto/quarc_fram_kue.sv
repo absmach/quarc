@@ -86,7 +86,7 @@ module quarc_fram_kue (
     quarc_persistent_kue controller (
         .clk, .rst_n(cold_n && (clear ? wiping : rst_n)),
         .grant(retain_grant && !clear), .abort_op(1'b0), .request(request && ready),
-        .op(operation), .owner(32'd1), .expected_epoch(inflight ? snapshot : epoch),
+        .op(operation), .rotate_i(1'b0), .owner(32'd1), .expected_epoch(inflight ? snapshot : epoch),
         .ready(core_ready), .usable, .done(finished), .error(failed),
         .entropy_fail, .ct_full, .engine_run(engine_rst_n), .engine_start(start),
         .gen(generating), .engine_wipe(wipe), .engine_done(done), .clean, .failed(abort_op),

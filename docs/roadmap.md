@@ -196,6 +196,10 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] [Provision and recover the key and metadata through a private OTP port](key-record.md#cold-recovery-with-a-private-otp-partition).
   Check cold reset, recovery, failed programming, retirement and exhaustion
   against a simulated OTP array and SPI F-RAM.
+- [x] [Rotate a persistent key for the same owner](key-record.md#same-owner-rotation).
+  Withdraw rotation permission before publication and cut power after
+  readback. Restore the original key, retry with a fresh ticket and
+  reject the stale handle after cold reset.
 - [x] [Revoke the OTP partition independently of the ticket log](key-record.md#permanent-partition-revocation)
   and test interruption and reboot with the log full in simulation.
 - [x] [Use published RMA policy to retry revocation](key-record.md#managed-lifecycle-and-durable-revocation-intent)

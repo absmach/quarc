@@ -14,6 +14,7 @@ module tb_otp_kem;
     wire [63:0] otp_data_o;
     logic grant = 1, abort_op = 0, request = 0;
     logic [1:0] op = 0;
+    logic rotate_i = 0;
     logic [31:0] owner = 17;
     logic [63:0] expected_epoch = 0;
     wire ready, usable, done, error, storage_fault, full, occupied;
@@ -31,7 +32,7 @@ module tb_otp_kem;
     quarc_otp_kem dut (.*);
     always #5 clk = !clk;
     `include "tb/key_otp_model.svh"
-    logic [7:0] mem[0:4367], opcode, shift;
+    logic [7:0] mem[0:8735], opcode, shift;
     logic [15:0] base;
     logic wel = 0;
     integer bits = 0, writes = 0, reads = 0;
@@ -47,19 +48,20 @@ module tb_otp_kem;
         if (bits == 16) base[15:8] = shift;
         if (bits == 24) begin
             base[7:0] = shift;
-            if (base < 16'h4000 || base > 16'h5100 || base[3:0] != 0)
+            if (!((base >= 16'h2000 && base <= 16'h3100) ||
+                  (base >= 16'h4000 && base <= 16'h5100)) || base[3:0] != 0)
                 $fatal(1,"F-RAM address");
         end
         if (bits > 24 && bits%8 == 0 && opcode == 2) begin
-            if (!wel || burns != 10) $fatal(1,"write without reservation");
-            mem[int'(base)-16384+(bits-32)/8] = shift;
+            if (!wel || base[14] == dut.bank || (burns != 10 && burns != 12 && burns != 13)) $fatal(1,"write without reservation");
+            mem[(base[14] ? 4368 : 0)+int'(base[12:0])+(bits-32)/8] = shift;
         end
     end
     always @(negedge sck) if (!cs_n) begin
         miso = 0;
         if (opcode == 5 && bits == 14) miso = wel;
         if (opcode == 3 && bits >= 24 && bits < 152)
-            miso = mem[int'(base)-16384+(bits-24)/8][7-bits%8];
+            miso = mem[(base[14] ? 4368 : 0)+int'(base[12:0])+(bits-24)/8][7-bits%8];
     end
     always @(posedge cs_n) if (bits != 0 && por_n) begin
         case (opcode)
@@ -72,7 +74,7 @@ module tb_otp_kem;
     end
     always @(posedge clk) begin
         cycles <= cycles + 1;
-        if (cycles > 1300000 || (storage_fault && !otp_error_i)) $fatal(1,"timeout or storage fault %d",dut.anchor.phase);
+        if (cycles > 2600000 || (storage_fault && !otp_error_i)) $fatal(1,"timeout or storage fault %d",dut.anchor.phase);
         if (entropy_valid && entropy_ready) entropy_word <= entropy_word + 1;
         if (!dut.anchor_valid && (ready || usable || session_valid || dut.root_key !== 0))
             $fatal(1,"access during scan");
@@ -133,10 +135,10 @@ module tb_otp_kem;
         owner = 18;
         command(0,1);
         owner = 17;
-        mem[4367] = mem[4367] ^ 1;
+        mem[8735] = mem[8735] ^ 1;
         command(0,1);
         if (usable || dut.kem.controller.populated) $fatal(1,"corrupt tag");
-        mem[4367] = mem[4367] ^ 1;
+        mem[8735] = mem[8735] ^ 1;
         command(0,0);
         if (!usable || reads != 819 || burns != 11) $fatal(1,"restore");
         for (integer i=0;i<272;i++) begin
@@ -164,12 +166,43 @@ module tb_otp_kem;
             $fatal(1,"secret survived fault");
         otp_error_i = 0;
         boot();
+        // Rotation requires an independent grant, the live owner and epoch.
+        rotate_i = 1;
+        command(1,1); // read-only
         program_i = 1;
+        owner = 18; command(1,1); owner = 17;
+        expected_epoch = 0; command(1,1); expected_epoch = 1;
+        if (burns != 11 || writes != 273) $fatal(1,"denied rotation mutated storage");
+
+        // Cut power after readback and before the publication burn.
+        op = 1; request = 1; tick(); request = 0;
+        while (!dut.commit_req && !error) tick();
+        if (error || usable || pk_valid || burns != 12 || writes != 546 || reads != 1092)
+            $fatal(1,"unpublished replacement");
+        rotate_i = 0;
+        boot();
+        if (epoch != 1 || !dut.bank || dut.high_water != 2 || !occupied)
+            $fatal(1,"abandoned ticket");
+        command(0,0);
+        if (!usable) $fatal(1,"old key lost");
+        boot();
+        rotate_i = 1;
+        command(1,0);
+        rotate_i = 0;
+        if (epoch != 3 || dut.bank || !occupied || burns != 14 || writes != 819 ||
+            reads != 1638 || usable || pk_valid) $fatal(1,"rotation publication");
+        expected_epoch = 3;
+        pk_addr = 0; tick();
+        if (!usable || !pk_valid || pk_data === vector[0]) $fatal(1,"new key");
+        boot();
+        expected_epoch = 1; command(0,1);
+        expected_epoch = 3; command(0,0);
+        if (!usable || reads != 1911 || dut.saved_owner != 17) $fatal(1,"rotated restore");
         command(2,0);
         boot();
-        expected_epoch = 2;
+        expected_epoch = 4;
         command(0,1);
-        if (occupied || epoch != 2 || burns != 13 || reads != 819 || full)
+        if (occupied || epoch != 4 || burns != 16 || reads != 1911 || full)
             $fatal(1,"retirement replay");
         revoke_i = 1;
         while (!revoked_o) tick();
@@ -184,8 +217,8 @@ module tb_otp_kem;
             if (ready || usable || session_valid || dut.root_key !== 0 ||
                 (otp_start_o && otp_slot_o != 41)) $fatal(1,"revoked access");
         end
-        if (!revoked_o || burns != 14 || reads != 819) $fatal(1,"revocation lost");
-        $display("PASS OTP and SPI F-RAM ML-KEM recovery, retirement and revocation in %d cycles",cycles);
+        if (!revoked_o || burns != 17 || reads != 1911) $fatal(1,"revocation lost");
+        $display("PASS OTP and SPI F-RAM ML-KEM recovery, rotation, retirement and revocation in %d cycles",cycles);
         $finish;
     end
 endmodule

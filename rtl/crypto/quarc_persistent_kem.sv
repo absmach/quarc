@@ -4,7 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_persistent_kem (
-    input wire clk, rst_n, grant, abort_op, request,
+    input wire clk, rst_n, grant, abort_op, request, rotate_i,
     input wire [1:0] op, // 0 restore, 1 generate, 2 retire, 3 decapsulate
     input wire [31:0] owner,
     input wire [63:0] expected_epoch,

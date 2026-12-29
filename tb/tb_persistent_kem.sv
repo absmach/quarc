@@ -4,6 +4,7 @@
 module tb_persistent_kem;
     logic clk = 0, rst_n = 0, grant = 1, abort_op = 0, request = 0;
     logic [1:0] op = 0;
+    logic rotate_i = 0;
     logic [31:0] owner = 17, saved_owner = 0;
     logic [63:0] epoch = 0, high_water = 0, expected_epoch = 0;
     logic occupied = 0, bank = 0, anchor_valid = 1, root_valid = 1;
@@ -34,7 +35,7 @@ module tb_persistent_kem;
     // are registered, and publication and reservation are separate writes.
     always @(posedge clk) begin
         cycles <= cycles + 1;
-        if (cycles > 1200000) $fatal(1,"TIMEOUT phase %d record %d",dut.controller.phase,dut.controller.record.phase);
+        if (cycles > 1700000) $fatal(1,"TIMEOUT phase %d record %d",dut.controller.phase,dut.controller.record.phase);
         if (entropy_valid && entropy_ready) entropy_word <= entropy_word + 1;
         anchor_ack <= (reserve_req || (commit_req && !hold_commit)) && !anchor_ack;
         if (reserve_req && anchor_ack) begin
@@ -119,6 +120,9 @@ module tb_persistent_kem;
         repeat (4) tick();
         power_cycle();
         launch(0); result(1);
+        rotate_i = 1;
+        launch(1); result(1); // rotation cannot create the first key
+        rotate_i = 0;
         hold_commit = 1;
         launch(1);
         wait (commit_req);
@@ -136,6 +140,9 @@ module tb_persistent_kem;
             if (!pk_valid || pk_data !== vector[i]) $fatal(1,"public key %d",i);
         end
         $display("Published ML-KEM key at cycle %d",cycles);
+        rotate_i = 1;
+        launch(1); result(1); // volatile slot still populated
+        rotate_i = 0;
         power_cycle();
         launch(3); result(1);
         launch(1); result(1);
@@ -178,10 +185,25 @@ module tb_persistent_kem;
         tick();
         grant = 1;
         check_empty();
+        // Revoke only rotation authority at the final publication boundary.
+        hold_commit = 1;
+        rotate_i = 1;
+        launch(1);
+        wait (commit_req);
+        @(negedge clk);
+        rotate_i = 0;
+        #1;
+        if (commit_req || pk_valid || usable) $fatal(1,"late rotation grant loss");
+        tick();
+        hold_commit = 0;
+        result(1);
+        check_empty();
+        if (!occupied || epoch != 1 || high_water != 2 || writes != 546)
+            $fatal(1,"aborted rotation changed active key");
         launch(0); result(0);
         launch(2); result(0);
-        if (occupied || epoch !== 2 || saved_owner != 0) $fatal(1,"retirement");
-        expected_epoch = 2;
+        if (occupied || epoch !== 3 || saved_owner != 0) $fatal(1,"retirement");
+        expected_epoch = 3;
         power_cycle();
         launch(0); result(1);
         // Lose power with a complete candidate already in the volatile
@@ -190,10 +212,10 @@ module tb_persistent_kem;
         launch(1);
         wait (commit_req);
         @(negedge clk);
-        if (!dut.controller.populated || usable || pk_valid || done || writes != 546)
+        if (!dut.controller.populated || usable || pk_valid || done || writes != 819)
             $fatal(1,"candidate state before power cut");
         power_cycle();
-        if (occupied || epoch != 2 || high_water != 3)
+        if (occupied || epoch != 3 || high_water != 4)
             $fatal(1,"unpublished candidate became active");
         launch(0); result(1);
         $display("PASS persistent ML-KEM generation, authenticated recovery, decapsulation and retirement");

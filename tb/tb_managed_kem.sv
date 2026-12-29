@@ -15,6 +15,7 @@ module tb_managed_kem;
     wire [63:0] otp_data_o;
     logic grant = 1, abort_op = 0, request = 0;
     logic [1:0] op = 0;
+    logic rotate_i = 0;
     logic [31:0] owner = 17;
     logic [63:0] expected_epoch = 0;
     wire ready, usable, done, error, storage_fault, full, occupied;
@@ -167,6 +168,12 @@ module tb_managed_kem;
         tick();
         request = 0;
         if (!error || burns != 9 || dut.write_enable) $fatal(1,"locked write");
+        rotate_i = 1;
+        request = 1;
+        tick();
+        request = 0;
+        rotate_i = 0;
+        if (!error || burns != 9 || dut.write_enable) $fatal(1,"locked rotation");
         // Exercise a fresh sweep from a fully idle service. This request
         // alone must not burn OTP or acknowledge a terminal transition.
         dirty();

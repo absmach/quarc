@@ -4,7 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_persistent_kue (
-    input wire clk, rst_n, grant, abort_op, request,
+    input wire clk, rst_n, grant, abort_op, request, rotate_i,
     input wire [2:0] op, // 0 restore, 1 generate, 2 retire, 3 decapsulate, 4 encapsulate
     input wire [31:0] owner,
     input wire [63:0] expected_epoch,
@@ -37,7 +37,7 @@ module quarc_persistent_kue (
     phase_t phase;
     logic [31:0] client;
     logic [63:0] handle, candidate;
-    logic selected, loaded, public_live, session_live;
+    logic selected, loaded, public_live, session_live, rotating;
     wire kue_idle, populated, commit, start, wipe, load, send_key;
     wire record_ready, staged, stored, rejected, receiving, restoring;
     wire [63:0] restored;
@@ -55,6 +55,7 @@ module quarc_persistent_kue (
     wire publish_ok = epoch == candidate && high_water == candidate && bank != selected &&
                       occupied == !retiring && saved_owner == (retiring ? 0 : client);
     wire fault = busy && (!bound || expected_epoch != handle || rejected ||
+                 (rotating && !rotate_i) ||
                  ((gen || restore || decap || encap) && kue_idle) ||
                  ((restore || decap) && !matches_anchor) ||
                  ((phase == Publishing || retiring) && stored && !publish_ok));
@@ -62,10 +63,12 @@ module quarc_persistent_kue (
     wire run = rst_n && !fault && !revoked;
     assign ready = run && !busy && kue_idle && record_ready;
     assign usable = ready && loaded && populated && expected_epoch == handle;
-    wire permitted = trusted && expected_epoch == epoch && high_water >= epoch &&
+    // Separate generation and same-owner rotation. Neither may overwrite a
+    // loaded volatile slot. The record engine always stages the inactive bank.
+    wire permitted = trusted && (!rotate_i || op == Generate) && expected_epoch == epoch && high_water >= epoch &&
                      (!occupied || (saved_owner == owner && epoch != 0)) &&
                      ((op == Encap) || (op == Restore && occupied && !populated) ||
-                      (op == Generate && !occupied && !populated && !(&high_water)) ||
+                      (op == Generate && occupied == rotate_i && !populated && !(&high_water)) ||
                       (op == Retire && occupied && !(&high_water)) ||
                       (op == Decap && usable && ct_full));
     wire accept = request && ready && permitted;
@@ -90,6 +93,7 @@ module quarc_persistent_kue (
             handle <= 0;
             selected <= 0;
             candidate <= 0;
+            rotating <= 0;
             error <= rst_n && busy;
         end else begin
             if (reserve_req && anchor_ack) candidate <= ticket;
@@ -98,6 +102,7 @@ module quarc_persistent_kue (
                     session_live <= 0;
                     if (!permitted) error <= 1;
                     else begin
+                        rotating <= rotate_i;
                         client <= owner;
                         handle <= epoch;
                         selected <= bank;

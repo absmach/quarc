@@ -16,7 +16,7 @@ module quarc_otp_kem (
     input wire [63:0] otp_data_i,
     output wire cs_n, sck, mosi,
     input wire miso,
-    input wire grant, abort_op, request,
+    input wire grant, abort_op, request, rotate_i,
     input wire [1:0] op,
     input wire [31:0] owner,
     input wire [63:0] expected_epoch,
@@ -56,7 +56,8 @@ module quarc_otp_kem (
     assign done = run && core_done;
     // Keep generation and retirement out of the engine on a read-only
     // platform. An exhausted partition can still restore the last key.
-    wire deny = owner == 0 || ((op == 1 || op == 2) && (full || !program_i));
+    wire deny = owner == 0 || (rotate_i && op != 1) ||
+                ((op == 1 || op == 2) && (full || !program_i));
     logic denied;
     always_ff @(posedge clk) denied <= run && request && ready && deny;
     assign error = run && (core_error || denied);
@@ -79,7 +80,7 @@ module quarc_otp_kem (
         // Deny service on a fault but leave the scrub clock and reset
         // released. The enforcer pulses private reset on loss of trust.
         .clk, .rst_n(private_rst_n), .grant(grant && run), .abort_op,
-        .request(request && run && !deny), .op,
+        .request(request && run && !deny), .op, .rotate_i(rotate_i && program_i),
         .owner, .expected_epoch, .ready(core_ready), .usable, .done(core_done), .error(core_error),
         .entropy_valid, .entropy_fail, .entropy_word, .entropy_ready,
         .pk_addr, .pk_valid, .pk_data, .ct_valid, .ct_ready, .ct_data,

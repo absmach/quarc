@@ -137,8 +137,9 @@ The [persistent ML-KEM module](../rtl/crypto/quarc_persistent_kem.sv)
 combines the [shared private controller](../rtl/crypto/quarc_persistent_kue.sv),
 the record controller, the existing slot enforcer and the
 ML-KEM-768 engine. This standalone FPGA experiment uses private slot 1.
-The controller creates keys only in an empty slot. Replacement requires
-authorized retirement first. The retained ULX3S image still uses RAM.
+Normal creation requires an empty durable slot. A separately authorized
+rotation can replace a key for the same owner. Ownership transfer still
+requires retirement. The retained ULX3S image still uses RAM.
 
 The platform must supply a trusted clock, reset, owner, per-operation grant,
 watchdog abort, entropy and the protected services above. Keep the same
@@ -162,6 +163,31 @@ masks the session immediately. It does not retire the durable key. The
 platform must authorize each restore and independently enforce permanent
 lifecycle revocation. This module has no APB, host or provisioning port.
 
+### Same-owner rotation
+
+The persistent, OTP and managed private interfaces add a trusted
+`rotate_i` input. Tie it low for the original behavior. The fixed-client
+ULX3S profiles tie it low. A client cannot request rotation through the
+public mailbox. Keep the existing per-operation grant and owner checks.
+
+1. Quiesce clients, drop the working grant to evict the volatile key,
+   then wait for cleanup and a fresh anchor. The volatile slot must
+   be empty even when the durable record is occupied.
+2. Present the current owner and published epoch. Hold `rotate_i` high
+   with operation 1, the client grant and write permission through the
+   result. Rotation cannot initialize a blank slot. The managed profile
+   allows updates only in Provisioned with confirmed boot.
+3. The normal generation path reserves a fresh ticket, encrypts into
+   the inactive bank and verifies readback before publishing. The old
+   epoch remains authoritative until the protected commit. Losing
+   rotation authority aborts the operation and scrubs the candidate.
+   A ticket already reserved stays consumed. If a physical commit
+   could have started, recover the anchor before deciding the outcome.
+4. After success, present the new epoch to read the public key. An
+   old handle cannot access the replacement. Keep public-key delivery
+   separate from the durable private record. A reset after publication
+   can lose the public output before the client records it.
+
 ### Integrated verification
 
 ```sh
@@ -181,11 +207,10 @@ It checks wrong owners, stale epochs, a corrupted tag, a reset after
 revocation, retirement and a power cut with a fully staged but unpublished
 generation. The testbench recombines session shares only for comparison.
 
-Verilator and Icarus both passed the full sequence. The bench verified
-all 296 public key words and eight shared-secret words. At the final
-power cut, both working and encrypted copies had been written but the
-anchor still held the retirement tombstone at epoch 2. After reset the
-slot stayed empty and ticket 3 remained consumed.
+The rotation test withdraws authorization at the publication boundary.
+Ticket 2 stays consumed while key 1 remains recoverable. Retirement
+publishes a tombstone at epoch 3. The final power cut leaves the slot
+empty and ticket 4 consumed.
 
 ### Integrated FPGA result, 28 December 2026
 
@@ -270,7 +295,7 @@ the initial empty state. Client owner zero is reserved.
 ### Capacity and failures
 
 The partition allows **16 total attempts**, including retirements and
-abandoned reservations. Generation and retirement each need a fresh
+abandoned reservations. Creation, rotation and retirement each need a fresh
 ticket. Reads and decapsulation consume none. At exhaustion a live key
 can still be restored and used, but the log cannot record retirement.
 The independent revocation word remains available. This small layout
@@ -333,14 +358,18 @@ ML-KEM datapath and SPI master. Only the modeled memories preserve the
 record and its trust state. It checks all 296 public key words, rejects
 a modified tag and checks the recovered eight-word shared secret against
 `kat/kem_private.mem`. It holds a macro fault active while checking the
-volatile scrub, then retires the record and reboots with the original
-ciphertext still present. It then revokes the partition and checks that
+volatile scrub. It cuts power after replacement readback, restores the
+old key at epoch 1, then rotates into the opposite bank at epoch 3.
+After cold reset the old handle fails and the new record authenticates.
+Retirement publishes epoch 4 with the ciphertext still present.
+The bench finally revokes the partition and checks that
 a cold boot with a pending client request cannot read the key.
 These are digital model tests. Macro physics,
 power sequencing, brownout behavior and physical leakage remain untested.
 
-Both benches passed with Verilator and Icarus. The integrated runs
-completed in 780,602 clocks. Before adding the private wipe port, an
+The rotation sequence passed in Verilator in 1,672,913 clocks. The
+earlier sequence without rotation passed in both Verilator and Icarus
+in 780,602 clocks. Before adding the private wipe port, an
 out-of-context route of `quarc_otp_kem`
 on ECP5-85K (CABGA381, speed grade 6, seed 1) met the 25 MHz target.
 
@@ -367,7 +396,7 @@ disagreement, fault or transition.
 | Published state | Permitted operation | Additional requirements |
 |---|---|---|
 | Manufacturing | Provision a blank wrapping-key partition | Factory authorization, isolation and program permission |
-| Provisioned | Restore, decapsulate, generate or retire | Confirmed boot, client grant and program permission for changes |
+| Provisioned | Restore, decapsulate, generate, rotate or retire | Confirmed boot, client grant and program permission for changes |
 | Locked | Restore and decapsulate | Confirmed boot and client grant |
 | RMA | Verify or permanently revoke the partition | Isolation and program permission |
 

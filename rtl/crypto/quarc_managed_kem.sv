@@ -19,7 +19,7 @@ module quarc_managed_kem (
     input wire [63:0] otp_data_i,
     output wire cs_n, sck, mosi,
     input wire miso,
-    input wire grant, abort_op, request,
+    input wire grant, abort_op, request, rotate_i,
     input wire [1:0] op,
     input wire [31:0] owner,
     input wire [63:0] expected_epoch,

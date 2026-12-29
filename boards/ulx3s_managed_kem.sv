@@ -96,7 +96,7 @@ module ulx3s_managed_kem (
         .otp_slot_o(slot), .otp_data_o(data), .otp_quiet_i(!reply), .otp_done_i(reply),
         .otp_error_i(otp_error), .otp_data_i(sensed), .cs_n(fram_cs_n), .sck(fram_sck),
         .mosi(fram_mosi), .miso(fram_miso), .grant(running), .abort_op(1'b0),
-        .request, .op, .owner(32'd17), .expected_epoch, .ready, .usable, .done, .error,
+        .request, .op, .rotate_i(1'b0), .owner(32'd17), .expected_epoch, .ready, .usable, .done, .error,
         .storage_fault, .full(), .occupied, .epoch, .entropy_valid(1'b1),
         .entropy_fail(1'b0), .entropy_word(entropy), .entropy_ready,
         .pk_addr(9'b0), .pk_valid(), .pk_data(), .ct_valid(phase == Upload),
