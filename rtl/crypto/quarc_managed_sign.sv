@@ -4,7 +4,12 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_managed_sign #(parameter bit SharedXof = 0) (
-`ifdef QUARC_SIGN_AUTH
+`ifdef QUARC_CHANNEL_SHARED
+    input wire proof_use, verify_start, verify_valid, verify_last,
+    input wire [7:0] verify_byte,
+    output wire proof_idle, proof_ready, proof_done, proof_ok,
+    output wire [255:0] proof_id,
+`elsif QUARC_SIGN_AUTH
     // Private verifier port for the one-shot supervisor, only while empty.
     input wire auth_use, auth_start, auth_valid, auth_last,
     input wire [7:0] auth_byte,
@@ -60,7 +65,23 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire active = enabled && occupied;
     assign fault = rst_n && (failed || alarm);
     assign wiped = rst_n && phase == Empty && !occupied && core_generate && verify_idle;
-`ifdef QUARC_SIGN_AUTH
+`ifdef QUARC_CHANNEL_SHARED
+    // A peer may use the verifier only while the private signer is parked.
+    // A withdrawn request aborts once, then the verifier sweeps to idle.
+    wire borrowing = phase == Loaded && proof_use;
+    wire [255:0] peer_id;
+    logic checking;
+    wire interrupted = checking && !borrowing;
+    always_ff @(posedge clk) begin
+        if (!rst_n || !borrowing || verify_done || engine_cancel) checking <= 0;
+        else if (verify_start && verify_idle) checking <= 1;
+    end
+    assign proof_idle = phase == Loaded && verify_idle;
+    assign proof_ready = borrowing && checking && verify_ready;
+    assign proof_done = borrowing && checking && verify_done;
+    assign proof_ok = proof_done && verified;
+    assign proof_id = proof_ok ? peer_id : 0;
+`elsif QUARC_SIGN_AUTH
     wire borrowing = phase == Empty && auth_use;
     assign auth_ready = borrowing && verify_ready;
     assign auth_done = borrowing && verify_done;
@@ -70,7 +91,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
 `endif
     assign generate_ready = enabled && !borrowing && wiped && generate_grant_i && !sign_i;
     assign key_valid = active && core_key && phase != Generate;
-    assign sign_ready = key_valid && phase == Loaded && sign_grant_i &&
+    assign sign_ready = key_valid && !borrowing && phase == Loaded && sign_grant_i &&
                         core_sign && verify_idle && !generate_i && message_bytes <= 4096;
     wire generate_start = generate_ready && generate_i && !sign_i;
     wire sign_start = sign_ready && sign_i && !generate_i;
@@ -107,6 +128,9 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
             .take(request[8]), .octet(request[7:0]),
             .ready(response[9]), .valid(response[8]), .out(response[7:0])
         );
+`ifdef FORMAL
+        always_comb assert(!(signing_owner && checking_owner));
+`endif
         assign sign_response = signing_owner ? response : 0;
         assign verify_response = checking_owner ? response : 0;
     end else begin : dedicated_engines
@@ -154,7 +178,16 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire [7:0] replay = phase == FeedPk ? core_pk : phase == FeedSig ? sig_q[7:0] : msg_q;
     quarc_mldsa_verify_core #(.ScrubWorkspace(1), .ExternalXof(SharedXof)) verifier (
         .xof_request(verify_request), .xof_response(verify_response),
-        .clk, .rst_n, .abort_i(engine_cancel), .context_bytes(8'b0),
+        .clk, .rst_n, .context_bytes(8'b0),
+`ifdef QUARC_CHANNEL_SHARED
+        .abort_i(engine_cancel || interrupted),
+        .start(borrowing ? verify_start && verify_idle : phase == BeginCheck && verify_idle),
+        .message_bytes(borrowing ? 32'd32 : {19'b0,length}),
+        .valid(borrowing ? verify_valid && checking : feeding),
+        .last(borrowing ? verify_last : last_byte),
+        .octet(borrowing ? verify_byte : replay), .signer_o(peer_id),
+`else
+        .abort_i(engine_cancel),
 `ifdef QUARC_SIGN_AUTH
         .start(borrowing ? auth_start : phase == BeginCheck && verify_idle),
         .message_bytes(borrowing ? 32'd56 : {19'b0,length}),
@@ -163,6 +196,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
 `else
         .start(phase == BeginCheck && verify_idle), .message_bytes({19'b0,length}),
         .valid(feeding), .last(last_byte), .octet(replay), .signer_o(),
+`endif
 `endif
         .idle(verify_idle), .ready(verify_ready), .done(verify_done), .verified
     );
@@ -242,5 +276,30 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
             default: begin failed <= 1; phase <= Erase; pos <= 0; end
         endcase
     end
+
+`ifdef FORMAL
+`ifdef QUARC_CHANNEL_SHARED
+    logic past_valid = 0;
+    logic approved;
+    always_ff @(posedge clk) begin
+        past_valid <= 1;
+        if (!past_valid) assume(!rst_n);
+        if (!rst_n || cancel || phase == Loaded || phase == Erase) approved <= 0;
+        else if (phase == Verdict && verify_done) approved <= verified;
+        if (past_valid) begin
+            if (borrowing) assert(!sign_start && !signature_valid && !feeding && !message_ready);
+            if (proof_done || proof_ready) assert(borrowing && checking);
+            if (!proof_ok) assert(proof_id == 0);
+            if (proof_ok) assert(proof_done && verified && verify_done);
+            if ($past(interrupted)) assert(!checking);
+            if (phase == WaitClear || phase == FetchOutput || phase == OutputByte)
+                assert(approved);
+            if (signature_valid) assert(approved && !borrowing && !proof_done);
+            if (phase == WaitClear && $past(phase != WaitClear))
+                assert($past(phase == Verdict && verified && verify_done && !borrowing));
+        end
+    end
+`endif
+`endif
 endmodule
 `default_nettype wire

@@ -62,9 +62,14 @@ directly by the [slot](session.md). Wait for the packet wrapper's
 `error` and clears staging by the next edge. Close, reset or grant
 withdrawal immediately suppresses outputs and clears staging on an edge.
 
-## Remaining protocol work
+## Scope of this fixture
 
-Peer authentication is one-way. Device authentication, explicit key
+The [QuarcH02 channel](channel.md) extends this proof controller with
+stream binding, internal scalar generation, a managed device signature,
+confirmation and a negotiation timeout. The original QuarcH01 test
+retains its fixed binding and scalar for regression coverage.
+
+In QuarcH01 peer authentication is one-way. Device authentication, explicit key
 confirmation and authorization of application traffic remain open.
 Do not treat slot activation as proof the remote endpoint has the keys.
 The experiment also needs a trusted KEM stream binding, a live entropy

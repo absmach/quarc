@@ -1,0 +1,24 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -lib -sv quarc_random.sv quarc_mldsa_sign.sv quarc_mldsa_verify.sv quarc_mldsa_lane_xof.sv
+read_verilog -formal -sv -DQUARC_CHANNEL_SHARED -DQUARC_SIGN_LANE_XOF quarc_managed_sign.sv
+chparam -set SharedXof 1 quarc_managed_sign
+hierarchy -top quarc_managed_sign
+proc
+select -assert-count 4 quarc_managed_sign/c:signer quarc_managed_sign/c:verifier quarc_managed_sign/c:random_source quarc_managed_sign/c:*xof
+cutpoint quarc_managed_sign/c:signer quarc_managed_sign/c:verifier quarc_managed_sign/c:random_source quarc_managed_sign/c:*xof
+prep -top quarc_managed_sign
+select -assert-any quarc_managed_sign/t:$check
+
+[files]
+rtl/crypto/quarc_mldsa_lane_xof.sv
+rtl/crypto/quarc_mldsa_sign.sv
+rtl/crypto/quarc_mldsa_verify.sv
+rtl/crypto/quarc_random.sv
+rtl/crypto/quarc_managed_sign.sv

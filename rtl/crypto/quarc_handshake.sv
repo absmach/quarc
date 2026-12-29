@@ -3,7 +3,19 @@
 // The trusted decapsulation service supplies a matching binding and result.
 `timescale 1ns/1ps
 `default_nettype none
-module quarc_handshake (
+module quarc_handshake #(parameter logic [63:0] Profile = "QuarcH01") (
+`ifdef QUARC_CHANNEL_SHARED
+    output wire proof_use, verify_start, verify_valid, verify_last,
+    output wire [7:0] verify_byte,
+    input wire proof_idle, verify_ready, proof_done, proof_ok,
+    input wire [255:0] proof_id,
+`endif
+`ifdef QUARC_CHANNEL_SHARED
+    output wire sha_active, sha_start, sha_first,
+    output wire [511:0] sha_block,
+    input wire sha_done,
+    input wire [255:0] sha_digest,
+`endif
     input wire clk, por_n, rst_n, grant, close_session,
     input wire start, fresh_scalar, kem_result,
     input wire [255:0] scalar, peer, pinned_signer, kem_binding, share0, share1,
@@ -54,16 +66,25 @@ module quarc_handshake (
     wire [255:0] device_bytes = bytes_be(local_key);
     wire [255:0] peer_bytes = bytes_be(remote);
     always_comb case (chunk)
-        0: block_in = {"QuarcH01",serial,pin,binding[255:128]};
+        0: block_in = {Profile,serial,pin,binding[255:128]};
         1: block_in = {binding[127:0],device_bytes,peer_bytes[255:128]};
         default: block_in = {peer_bytes[127:0],8'h80,312'b0,64'd1152};
     endcase
     wire hash_done;
     wire [255:0] digest;
+`ifdef QUARC_CHANNEL_SHARED
+    assign sha_active = phase == HashStart || phase == HashWait;
+    assign sha_start = phase == HashStart;
+    assign sha_first = chunk == 0;
+    assign sha_block = block_in;
+    assign hash_done = sha_done;
+    assign digest = sha_digest;
+`else
     quarc_sha256_block hash (
         .clk, .rst_n(live), .start(phase == HashStart), .first(chunk == 0),
         .load(1'b0), .block_in, .done(hash_done), .digest
     );
+`endif
 
     // Accept only pk || signature from the peer. Append the digest locally.
     localparam logic [12:0] ProofBytes = 1952 + 3309;
@@ -72,6 +93,20 @@ module quarc_handshake (
     wire valid = challenge_valid && (!external_byte || proof_valid);
     wire [4:0] offset = pos[4:0] - ProofBytes[4:0];
     wire [7:0] octet = external_byte ? proof_byte : context_hash[255-8*offset-:8];
+`ifdef QUARC_CHANNEL_SHARED
+    // Registered ownership breaks the signer alarm path. Data and start still
+    // drop immediately on cancellation, ownership clears on the same edge.
+    assign proof_use = phase == VerifyStart || phase == VerifyWait;
+    assign verify_start = live && phase == VerifyStart;
+    assign verify_valid = valid;
+    assign verify_last = pos == ProofBytes + 13'd31;
+    assign verify_byte = valid ? octet : 0;
+    assign verify_idle = proof_idle;
+    assign byte_ready = verify_ready;
+    assign verify_done = proof_done;
+    assign verified = proof_ok;
+    assign signer = proof_id;
+`else
     quarc_mldsa_verify verifier (
         .clk, .rst_n(live), .start(phase == VerifyStart), .abort_i(1'b0),
         .message_bytes(32'd32), .context_bytes(8'd0), .valid, .last(pos == ProofBytes + 13'd31),
@@ -79,6 +114,7 @@ module quarc_handshake (
         .verified, .signer_o(signer)
     );
 
+`endif
     // Consume the private result directly on the agreement completion edge.
     assign open_session = live && phase == AgreeWait && x_done && open_ready;
     assign authenticated = open_session;

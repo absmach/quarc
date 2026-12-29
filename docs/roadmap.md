@@ -234,10 +234,14 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   replay rejection, cancellation and teardown with a software peer.
 - [x] Exercise live ML-KEM and X25519 with a [pinned peer proof](handshake.md)
   and decrypt a software peer command in simulation.
-- [ ] Bind the KEM public key and ciphertext directly to their trusted
-  streams, source fresh scalars internally and enforce timeouts.
-- [ ] Review the hybrid protocol, add device authentication and key
-  confirmation, then test CPU and host isolation of every private path.
+- [x] Bind the KEM public key and ciphertext directly to accepted words,
+  source scalars from private HMAC_DRBG and enforce a negotiation timeout.
+- [x] Exercise [QuarcH02](channel.md) device signatures, directional key
+  confirmation and application gating with the volatile signer.
+- [ ] Close [full channel timing](channel.md#ecp5-integration-measurements) on ECP5.
+  The shared service placed at an estimated 21.78 MHz and routing stalled.
+- [ ] Complete independent protocol review, durable identity enrollment
+  and integrated CPU and host isolation tests before deployment.
 
 ## 3. ML-DSA-65
 

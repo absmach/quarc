@@ -94,7 +94,7 @@ dependencies in Crypto before committing its ASIC interface.
 | ML-DSA-65 signing and key generation | The [standalone signer](mldsa-sign.md) encloses [key generation](mldsa-keygen.md) and a volatile slot. The [managed service](managed-sign.md) adds private randomness, owner checks and verification before release. Sharing SHAKE reduces ECP5 packed logic by 32.5%. The standalone [routed service](managed-sign.md#routed-result) met 25 MHz with +4.74 ns slack. The [combined Crypto simulation](managed-sign.md#crypto-soc-integration) passed signing, OpenSSL verification and RMA during message intake. The [compact build](managed-sign.md#combined-fpga-capacity) packs at 95.1% logic use. The [lane-serial option](managed-sign.md#lane-serial-shake-experiment) uses 90.3% with an estimated 15.97 MHz before routing. The [shared TOR registered-fetch profile](managed-sign.md#combined-routed-timing) routed at 25.09 MHz with 78.3% logic use out of context. The [authenticated SoC option](managed-sign.md#authenticated-crypto-soc) checks a signed one-shot request and rejects replay within a boot. It requires protected configuration and a fresh platform nonce. It [routed at 27.09 MHz](managed-sign.md#masked-pmp-comparison) out of context with +3.08 ns slack at 25 MHz. The [fixed-client image](guides/ulx3s-crypto.md#signing-image-timing) routed at 27.81 MHz and the [authenticated ULX3S image](guides/ulx3s-crypto.md#authenticated-image-results) at 26.31 MHz. Physical testing remains open. |
 | AES-256-GCM | [Packet RTL](gcm.md) supports authenticated encryption, verified decryption and transmit IV allocation. The [session wrapper](session-packets.md) binds directional keys and rejects replay. |
 | X25519 | [Private RTL](x25519.md) covers public key generation, agreement and all-zero rejection with RFC vectors. The [peer proof](handshake.md) reuses the captured ephemeral scalar for agreement and transfers the result directly to private derivation. |
-| Secure session services | The [private slot](session.md) derives two traffic keys and enforces revocable handles. Packet tests cover teardown and replay. A [one-way peer authentication experiment](handshake.md) connects live agreement in simulation. Complete trusted input binding, device authentication, key confirmation and protocol review. |
+| Secure session services | The [private slot](session.md) derives two traffic keys and enforces revocable handles. Packet tests cover teardown and replay. The [channel experiment](channel.md) binds both KEM streams, signs the transcript in both directions and gates application traffic on confirmation. Independent protocol review, durable device identity and physical qualification remain open. |
 
 | SE FPGA requirement | Current evidence and remaining work |
 | --- | --- |
@@ -143,9 +143,10 @@ results against an exact revision and configuration.
    key generation with separate key permissions. Check published vectors,
    negative cases, temporary memory cleanup and shared engine arbitration.
    Record resource use and operation latency for the integrated build.
-5. **Complete session services.** Integrate AES-256-GCM and X25519 with
-   private key derivation, ML-KEM and the authenticated session protocol.
-   Verify the reference peer before binding the SE transport.
+5. **Complete session services.** Reproduce the [channel checks](channel.md)
+   with the reference peer. Obtain independent protocol review and
+   qualify key lifetime, identity enrollment and physical resource use
+   before binding the SE transport.
 6. **Qualify the FPGA release.** Run the full service on a physical board,
    exercising boot, private operations, denial, reset, revocation and
    recovery. Record board revision, tool versions, firmware and bitstream

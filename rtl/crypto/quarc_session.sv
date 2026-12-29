@@ -3,6 +3,12 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_session (
+`ifdef QUARC_CHANNEL_SHARED
+    output wire sha_active, sha_start, sha_first,
+    output wire [511:0] sha_block,
+    input wire sha_done,
+    input wire [255:0] sha_digest,
+`endif
     input wire clk, por_n, rst_n, grant, close_session,
     input wire start, authenticated, kem_valid, x_valid,
     input wire [255:0] session0, session1, shared, transcript,
@@ -61,11 +67,20 @@ module quarc_session (
     wire hash_done;
     wire [255:0] digest;
     wire hashing = state == Launch || state == WaitHash;
+`ifdef QUARC_CHANNEL_SHARED
+    assign sha_active = hashing;
+    assign sha_start = state == Launch;
+    assign sha_first = part == IPad || part == OPad;
+    assign sha_block = block_in;
+    assign hash_done = sha_done;
+    assign digest = sha_digest;
+`else
     quarc_sha256_block hash (
         .clk, .rst_n(live && hashing), .start(state == Launch),
         .first(part == IPad || part == OPad), .load(1'b0),
         .block_in, .done(hash_done), .digest
     );
+`endif
 
     always_ff @(posedge clk) begin
         error <= 0;

@@ -1,0 +1,24 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv -DQUARC_CHANNEL_SHARED quarc_sha256_block.sv quarc_hmac_drbg.sv quarc_random.sv quarc_handshake.sv quarc_session_packets.sv
+read_verilog -formal -sv -DQUARC_CHANNEL_SHARED quarc_channel.sv
+# Abstract the separately verified services at their interfaces.
+proc
+select -assert-count 4 quarc_channel/c:rng quarc_channel/c:hash quarc_channel/c:handshake quarc_channel/c:packets
+cutpoint quarc_channel/c:rng quarc_channel/c:hash quarc_channel/c:handshake quarc_channel/c:packets
+prep -top quarc_channel
+select -assert-any quarc_channel/t:$check
+
+[files]
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_hmac_drbg.sv
+rtl/crypto/quarc_random.sv
+rtl/crypto/quarc_handshake.sv
+rtl/crypto/quarc_session_packets.sv
+rtl/crypto/quarc_channel.sv

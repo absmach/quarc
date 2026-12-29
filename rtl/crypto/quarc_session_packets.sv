@@ -5,6 +5,12 @@
 module quarc_session_packets #(
     parameter integer BlockBits = 8
 ) (
+`ifdef QUARC_CHANNEL_SHARED
+    output wire sha_active, sha_start, sha_first,
+    output wire [511:0] sha_block,
+    input wire sha_done,
+    input wire [255:0] sha_digest,
+`endif
     input wire clk, por_n, rst_n, grant, close_session,
     input wire open_session, authenticated, kem_valid, x_valid,
     input wire [255:0] session0, session1, shared, transcript,

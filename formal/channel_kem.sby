@@ -1,0 +1,19 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv kem_private.sv
+read_verilog -formal -sv quarc_channel_kem.sv
+proc
+select -assert-count 1 quarc_channel_kem/c:kem
+cutpoint quarc_channel_kem/c:kem
+prep -top quarc_channel_kem
+select -assert-any quarc_channel_kem/t:$check
+
+[files]
+rtl/kem_private.sv
+rtl/crypto/quarc_channel_kem.sv
