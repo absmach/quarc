@@ -124,10 +124,26 @@ The default negotiation deadline is 2^26 clocks (about 2.68 seconds
 at 25 MHz) for the entire exchange after admission. The signer may
 take a variable number of attempts. A timeout fails closed. Set a
 system budget for the chosen entropy rate, transport and signer.
-A separate application watchdog must abort stalled packets. Observe
-`failed` during negotiation and `error` for an application packet.
-Discard incomplete responses. Reset, revocation or close cancels the
-session. Keep clocks running for private memory sweeps. Closing during
+Observe `failed` during negotiation.
+
+After confirmation the same counter limits each application packet.
+`PacketTimeoutBits` defaults to `TimeoutBits` (26). Both widths must
+be positive. Set the packet budget above the worst-case processing
+and transport time, including AAD, payload and output stalls. The
+counter starts at zero on `start && ready`. It counts elapsed clocks
+even when data moves. An established idle session has no deadline.
+
+For a budget of 2^PacketTimeoutBits clocks, the last clock is reserved
+for cancellation. The engine suppresses input and output transfers
+during that clock and pulses `error` on expiry if the packet was still
+active. A completed transfer on the preceding edge remains successful.
+Discard incomplete responses and wait for `ready` after the RAM sweep.
+Like `abort_op`, timeout preserves the session and spends any issued TX
+serial. A receive IV can be retried only if no verified plaintext was
+presented and no authenticated empty packet completed.
+
+Reset, revocation or close cancels the session and masks packet status
+even at the deadline. Keep clocks running for private memory sweeps. Closing during
 a signature invokes a registered signer wipe. The service's `wiped`
 output reports the signer only, not a global memory wipe acknowledgment.
 
@@ -146,23 +162,70 @@ unmasked operations. The lab identity is volatile. Persistent identity,
 trusted enrollment, host framing and command authorization belong to
 the SE integration.
 
+## Experimental Python host
+
+The [host implementation](../drivers/crypto/quarc_channel.py) accepts
+an enrolled ML-DSA-65 device public key, a host signing key and a blocking
+transport adapter. The supervisor must already have authenticated both
+identities. Keep the device pin and peer pin outside the untrusted transport.
+The [simulator bridge](../tb/channel_host.py) models enrollment separately.
+It checks the public key read through the synchronous enrollment port
+against a fixed test pin and authorizes a fresh test host. Its Unix pipes
+and simulation messages are test infrastructure only.
+
+1. `begin` accepts a fresh host X25519 public key and returns the device
+   ML-KEM public bytes. `challenge` accepts the new encapsulation and
+   returns the eight-byte counter followed by the device X25519 key.
+2. `authenticate` accepts the host proof and returns the device signature
+   and the finish IV plus tag. The host verifies both before calling
+   `confirm` with its reciprocal tag. Implement transport deadlines and
+   discard the exchange on any failure. A successful send alone cannot
+   establish delivery. Require an authenticated application reply.
+3. `Session.seal` yields IV, ciphertext and tag concatenated in that order.
+   `Session.open` consumes the same format, with AAD supplied separately.
+   Both enforce the default service size limits. Use one ordered owner,
+   never clone a session, and discard it on reset or loss of synchronization.
+   `close` drops local cipher references. Python cannot guarantee physical
+   erasure. Close the device through its separate control interface.
+
+The [host checks](../tb/test_channel_host.py) exercise signature role
+separation, invalid confirmation, replay, AAD mismatch, reserved sequence
+numbers, length limits and local close. The live test uses fresh host
+ML-DSA and X25519 keys and randomized encapsulation. It runs with the
+26-bit negotiation deadline and requires no knowledge of device private
+keys or deterministic test vectors. Device entropy is still simulated.
+Blocking pipe I/O pauses simulated time, so this test does not measure
+real transport latency. The bridge enforces a 300-second wall-clock limit.
+
 ## Reproduction
 
 ```sh
+make -j1 check-channel-host
 make -j1 check-channel-peer SIM=verilator
 make -j1 formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session formal-session_packets formal-gcm formal-gcm_packets
-make -j1 timing-channel
 make -j1 area-channel-service timing-channel-service
 ```
 
 The [bench](../tb/tb_channel.sv) uses deterministic public test sources,
-a four-block packet RAM and a 23-bit timeout. The
+a four-block packet RAM, a 23-bit negotiation timer and a 10-bit packet budget. The
 [reference peer](../scripts/channel_peer.py) uses Python cryptography
 (tested with 51.0.1) and the generated private KEM fixture. It re-derives
 the KEM, signing and X25519 test keys and verifies the device signature
 captured from RTL. It also checks both confirmation values and generates
-the encrypted command. Running the script without arguments replaces
-the public test fixture with a fresh randomized peer signature.
+the encrypted command. After the RTL decrypts `ping`, the bench requests
+a reply with an incorrect handle. It checks rejection before requesting
+`pong` with the valid handle. The first application TX serial must still
+be one. The peer authenticates and decrypts the reply under the device
+TX key. The test capture `build/channel-reply.hex` contains the 12-byte
+IV, four ciphertext bytes and the 16-byte tag in hex. This fixture
+does not define host framing. To recheck the captured exchange run
+
+```sh
+python3 scripts/channel_peer.py --response build/channel.bin --reply build/channel-reply.hex
+```
+
+Running the script without arguments replaces the public test fixture
+with a fresh randomized peer signature.
 
 The [channel proof](../formal/channel.sby) abstracts the private engines
 and checks the controller's transfer conditions, authorization gates,
@@ -175,25 +238,29 @@ KEM responses. A result requires exactly 296 public and 272 ciphertext
 transfers, followed by completion. It checks stalled public words and
 isolation after enable loss. The top holds enable low during cold reset.
 
-The six full-service Verilator runs covered a valid exchange through
-decryption of `ping`, a one-bit error in the peer confirmation tag,
+The eight deterministic full-service Verilator runs covered bidirectional traffic, a one-bit error in the peer confirmation tag,
 interruption during peer verification, policy revocation immediately after
 handshake capture, cancellation during device signing
-and a peer stalled on its first public word. The successful run took
-6,613,625 clocks (264.55 ms at 25 MHz) including identity
-generation, test stalls, a command and grant withdrawal. This is a
-single deterministic test case. Signing time varies. The older X25519
-datapath completed the same test in 5,726,213 clocks. The difference
-matches two operations at 443,706 additional clocks each.
+and a peer stalled on its first public word. A separate deadline run
+checks idle time, missing ciphertext, retry, stalled plaintext, replay,
+TX serial consumption, explicit abort, last-edge completion and teardown on expiry.
+A policy fault while verified plaintext is stalled must immediately
+mask the application interface, clear traffic keys on the next edge and
+erase the four-block test RAM. Removing the fault must leave the session
+closed. The successful run took 6,613,750 clocks (264.55 ms at 25 MHz)
+including identity generation, test stalls, a command, handle rejection,
+an encrypted reply and grant withdrawal. This is one deterministic test
+case. Signing time varies.
 
 ## ECP5 integration measurements
 
-**The complete service passed the 25 MHz target at 30.95 MHz**
-with +7.69 ns setup slack in an out-of-context ECP5-85K route.
-Router2 finished on pass 61 with zero overused wires and zero
-architecture failures. The 32.31 ns critical path runs from the shared
-ML-DSA verifier's polynomial RAM to its product register, with 16.86 ns
-of logic and 15.45 ns of routing delay. Yosys 0.72+34 (f91aacab1) and
+**The service with the packet watchdog passed 25 MHz at 28.69 MHz**
+with +5.14 ns setup slack in an out-of-context ECP5-85K route.
+Placement estimated 20.69 MHz. Router2 finished on pass 72 with zero
+overused wires and zero architecture failures. The 34.86 ns routed
+critical path runs from the private signer's phase register to the
+handshake peer-coordinate clock enable, with 3.36 ns of logic and
+31.50 ns of routing delay. Yosys 0.72+34 (f91aacab1) and
 nextpnr-ecp5 0.11.1-218-g0989c9d4 produced this single-seed result.
 Board timing, physical validation and integration with the SE remain open.
 
@@ -210,7 +277,8 @@ application logic, processor, firmware and board I/O.
 | Shared verifier and lane-serial SHAKE | 71,547 | 31,385 | 63 | 26 |
 | Also sharing SHA-256 | 68,139 | 29,833 | 63 | 26 |
 | Plus 17-bit X25519 | 61,626 | 28,552 | 63 | 26 |
-| **Routed with separate exchange authorization** | **62,946** | **28,552** | **63** | **26** |
+| Separate exchange authorization | 62,946 | 28,552 | 63 | 26 |
+| **Plus application packet watchdog** | **63,007** | **28,553** | **63** | **26** |
 | Available | 83,640 | 83,640 | 208 | 156 |
 
 The first run exceeded capacity by 1,630 logic cells. Verifier sharing
@@ -257,7 +325,9 @@ The longest path to the handshake secret clock enables fell from
 50.203 to 37.610 ns. The longest estimated path runs from a signer
 phase register to a KEM comparison register and takes 37.806 ns,
 including 34.320 ns of estimated interconnect. These are placement
-estimates for one seed.
+estimates for one seed. That build routed at 30.95 MHz (+7.69 ns).
+Reusing the negotiation counter for the packet deadline added one
+flip-flop and 61 combinational cells in the subsequent build.
 
 Reproduce the placement and handshake diagnostic with
 

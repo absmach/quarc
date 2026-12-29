@@ -101,7 +101,7 @@ dependencies in Crypto before committing its ASIC interface.
 | Physical FPGA validation | Repeat full device tests through the public host interface, including power interruption. |
 | Signed field updates | Port the RoT signed recovery demonstration to the standalone image. Test rollback and power loss on actual storage. |
 | Authenticated host SPI | The legacy host slave is a stub. Bind the Crypto session protocol to a SystemVerilog transport and authorized dispatcher. Storage SPI is separate. |
-| Host SDK | The embedded APB C driver exists. Deliver the external SPI client, session support, examples and negative tests. |
+| Host SDK | The APB C driver and [experimental Python session client](channel.md#experimental-python-host) exist. The client runs against simulation pipes. Deliver the SPI adapter, authorized command API, examples and hardware tests. |
 | Device identity | Establish an independently provisioned device credential with protected key use and retirement. |
 | Attestation | Bind fresh challenges to measurements and identity. Verify externally and reject replay. |
 | Secure provisioning | Replace synthetic grants and modeled roots with trusted enrollment, lifecycle locks and recovery procedures. |
@@ -161,7 +161,7 @@ Start with these checks from the repository root using the
 ```sh
 make -j1 test-crypto-mailbox test-ulx3s-crypto
 make -j1 test-crypto-soc test-crypto-driver test-crypto-driver-soc
-make -j1 test-crypto-package
+make -j1 test-crypto-package test-channel-package
 ```
 
 Run the broader vector, formal and FPGA implementation suites at

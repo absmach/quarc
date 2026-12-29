@@ -3,7 +3,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_channel #(
-    parameter integer BlockBits = 8, TimeoutBits = 26
+    parameter integer BlockBits = 8, TimeoutBits = 26, PacketTimeoutBits = TimeoutBits
 ) (
     input wire clk, por_n, rst_n, grant, close_session, begin_exchange,
     input wire [255:0] pinned_signer, device_id, peer,
@@ -64,7 +64,9 @@ module quarc_channel #(
     typedef enum logic [4:0] {Idle, Collect, Launch, WaitHash, Join, Proof,
         Sign, Message, Signature, Send, TxTag, Receive, RxTag, Established, Fail} state_t;
     state_t state;
-    logic [TimeoutBits-1:0] timer;
+    localparam integer TimerBits = TimeoutBits > PacketTimeoutBits ? TimeoutBits : PacketTimeoutBits;
+    logic [TimerBits-1:0] timer;
+    logic packet_busy;
     logic [255:0] pin, identity, remote, scalar, digest_q;
     logic [9:0] count;
     logic [2:0] draws;
@@ -77,7 +79,7 @@ module quarc_channel #(
     wire permitted = por_n && rst_n && grant && !close_session && !random_fail;
     wire authorized = permitted && key_valid && !fault;
     wire negotiating = state != Idle && state != Fail && state != Established;
-    wire timeout = negotiating && &timer;
+    wire timeout = negotiating && &timer[TimeoutBits-1:0];
     wire live = authorized && !timeout && state != Fail;
 `ifdef QUARC_CHANNEL_SHARED
     // KEM and peer verification require the signer parked with a valid key.
@@ -194,6 +196,16 @@ module quarc_channel #(
     assign confirm_ready = live && state == Receive && packet_ready;
     wire confirm = confirm_ready && confirm_valid;
     wire initiate = live && state == Send && packet_ready;
+    // Negotiation and application records are mutually exclusive. Count
+    // from acceptance through the last beat, including any backpressure.
+    wire packet_timeout = packet_busy && &timer[PacketTimeoutBits-1:0];
+    wire packet_abort = connected && (abort_op || packet_timeout);
+    always_ff @(posedge clk) begin
+        if (!connected || packet_abort) packet_busy <= 0;
+        else if (start && ready) packet_busy <= 1;
+        else if (complete || denied) packet_busy <= 0;
+    end
+
     quarc_session_packets #(.BlockBits(BlockBits)) packets (
 `ifdef QUARC_CHANNEL_SHARED
         .sha_active(kdf_active), .sha_start(kdf_start), .sha_first(kdf_first),
@@ -205,7 +217,7 @@ module quarc_channel #(
         .open_ready(slot_ready), .active(slot_active), .handles_exhausted, .open_error,
         .handle(slot_handle), .requested_handle(connected ? requested_handle : slot_handle),
         .start(connected ? start : initiate || confirm), .decrypt(connected ? decrypt : state == Receive),
-        .abort_op(connected && abort_op), .rx_iv(connected ? rx_iv : 96'b0), .tx_iv(iv),
+        .abort_op(packet_abort), .rx_iv(connected ? rx_iv : 96'b0), .tx_iv(iv),
         .issued(sent), .exhausted, .aad_bytes(connected ? aad_bytes : 16'b0),
         .data_bytes(connected ? data_bytes : 16'b0), .expected_tag(connected ? expected_tag : confirm_tag),
         .ready(packet_ready), .done(complete), .error(denied), .in_valid(connected && in_valid),
@@ -242,7 +254,8 @@ module quarc_channel #(
                 end else state <= Fail;
             end
         end else begin
-            if (negotiating) timer <= timer+1'b1;
+            if (negotiating || (packet_busy && !(start && ready))) timer <= timer+1'b1;
+            else timer <= 0;
             if ((kem_enable && kem_fault) || hs_error || open_error ||
                 (negotiating && denied) || (state == Signature && frame_error)) state <= Fail;
             else case (state)
@@ -319,6 +332,13 @@ module quarc_channel #(
             if (load && reading_ct) assert(kem_ct_valid && kem_ct_ready && ct_ready);
             if (!$past(kem_enable)) assert(!seeded && scalar == 0);
             if ($past(timeout)) assert(state == Fail);
+            if (packet_busy) assert(state == Established || state == Fail);
+            if (packet_timeout && connected) assert(packet_abort && !timeout);
+            if ($past(!connected || packet_abort)) assert(!packet_busy);
+            else if ($past(start && ready)) assert(packet_busy && timer == 0);
+            else if ($past(complete || denied)) assert(!packet_busy);
+            else if ($past(packet_busy)) assert(packet_busy && timer == $past(timer)+1'b1);
+            else assert(!packet_busy);
             if (!authorized || timeout) assert(!connected && !sign_i && !response_valid);
         end
     end

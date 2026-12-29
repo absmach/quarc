@@ -247,6 +247,17 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] Close [full channel timing](channel.md#ecp5-integration-measurements)
   out of context on ECP5-85K. Seed 1 routed at 30.95 MHz with +7.69 ns
   slack at 25 MHz.
+- [x] Bound each application packet with a watchdog. Check input and
+  output stalls, replay, serial consumption, deadline-edge completion and
+  teardown. The updated service routed at 28.69 MHz (+5.14 ns at 25 MHz).
+- [x] Package the [standalone channel](crypto-package.md#standalone-authenticated-channel)
+  and verify a clean extraction with lint, nine control proofs, eight
+  channel scenarios and software-peer checks without Ibex or firmware.
+- [x] Verify encrypted application traffic in both directions. Check
+  invalid handle rejection and policy withdrawal during stalled plaintext.
+- [x] Run a [live Python host](channel.md#experimental-python-host) against
+  the public RTL ports with fresh host keys and a pinned test identity.
+  Exercise mutual confirmation and encrypted application traffic.
 - [ ] Complete independent protocol review, durable identity enrollment
   and integrated CPU and host isolation tests before deployment.
 

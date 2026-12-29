@@ -73,7 +73,7 @@ The [renderer](scripts/render_rot.py) reads all four final GDSII files and write
 
 In the [private ML-KEM engine](docs/key-slots.md), firmware exchanges public keys, ciphertexts and status. Session shares stay in hardware. The separate C reference uses CPU memory.
 
-The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and gates AES-256-GCM application traffic on key confirmation. The complete channel service [routed at 30.95 MHz](docs/channel.md#ecp5-integration-measurements) out of context on ECP5-85K, with +7.69 ns slack at 25 MHz. A software peer verified the exchange in simulation. The protocol still needs independent review and board validation.
+The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and gates AES-256-GCM application traffic on key confirmation. The complete channel service with packet watchdog [routed at 28.69 MHz](docs/channel.md#ecp5-integration-measurements) out of context on ECP5-85K, with +5.14 ns slack at 25 MHz. An [experimental Python host](docs/channel.md#experimental-python-host) verified a live exchange over simulated public ports. The protocol still needs independent review and board validation.
 
 The standalone board remains in Manufacturing until trusted provisioning is available. The optional [ML-DSA-65 boot profile](docs/mldsa-boot.md) verifies locked firmware and gates instruction fetch in simulation. The standalone [ML-DSA-65 signer](docs/mldsa-sign.md) generates keys and produces signatures verified by OpenSSL in simulation. Persistent rollback protection, signed field updates, on-device signing and a secure host channel are [development goals](docs/ip-family.md). See the [security comparison](docs/security-comparison.md) for the limits of the current prototypes.
 
@@ -99,7 +99,7 @@ With a C compiler, run the ML-KEM reference known-answer test on the host.
 make -C tools/host_test run
 ```
 
-For the packaged IP, follow the [RoT](docs/rot-package.md) or [Crypto](docs/crypto-package.md) prerequisites, then run `make -j1 test-rot-package` or `make -j1 test-crypto-package`. Each target tests a fresh extraction of its draft archive.
+For the packaged IP, follow the [RoT](docs/rot-package.md) or [Crypto](docs/crypto-package.md) prerequisites, then run `make -j1 test-rot-package` or `make -j1 test-crypto-package`. For the CPU-independent [authenticated channel](docs/crypto-package.md#standalone-authenticated-channel), run `make -j1 test-channel-package`. Each target tests a fresh extraction of its draft archive.
 
 ## Explore Quarc
 

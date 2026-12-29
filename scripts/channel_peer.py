@@ -18,7 +18,7 @@ def derive(start):
     return [bytes.fromhex(w) for w in islice(words, 8)]
 
 
-def fixture(existing, response):
+def fixture(existing, response, reply=None):
     raw = b"".join(int(w, 16).to_bytes(4, "little")
                    for w in Path("kat/kem_private.mem").read_text().split())
     entropy = b"".join(i.to_bytes(4, "little") for i in range(375, 423))
@@ -48,6 +48,12 @@ def fixture(existing, response):
         return AESGCM(HKDF(hashes.SHA256(), 32, None, info).derive(ikm))
 
     tx, rx = cipher(1), cipher(2)
+    if reply:
+        record = bytes.fromhex(reply.read_text())
+        if len(record) != 32 or record[:12] != (1).to_bytes(12, "big"):
+            raise ValueError("unexpected reply length or sequence number")
+        if tx.decrypt(record[:12], record[12:], None) != b"pong":
+            raise ValueError("unexpected application reply")
     return (identity + pin + peer_pub[::-1] + local_pub[::-1] + digest +
             tx.encrypt(bytes(12), b"", None) + rx.encrypt(bytes(12), b"", None) +
             rx.encrypt((1).to_bytes(12, "big"), b"ping", None) + pk + sig)
@@ -57,11 +63,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--response", type=Path)
+    parser.add_argument("--reply", type=Path)
     args = parser.parse_args()
+    if args.reply and not args.response:
+        parser.error("--reply requires --response")
     path = Path(__file__).resolve().parents[1] / "tb/vectors/channel.mem"
     if args.check or args.response:
         data = bytes.fromhex(path.read_text())
-        if data != fixture(data, args.response):
+        if data != fixture(data, args.response, args.reply):
             raise SystemExit("channel fixture mismatch")
     else:
         data = fixture(None, None)

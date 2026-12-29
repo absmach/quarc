@@ -106,46 +106,7 @@ SRC_mldsa-keygen := rtl/crypto/quarc_sha256_block.sv rtl/crypto/quarc_hmac_drbg.
 test-mldsa-keygen sim-mldsa-keygen: tb/vectors/mldsa-keygen.bin rtl/crypto/mldsa_zetas.mem
 MANAGED_SIGN := $(shell cat rtl/crypto/quarc_managed_sign.f)
 CHANNEL_SV := $(PACKETS_SV) rtl/crypto/quarc_hmac_drbg.sv rtl/crypto/quarc_random.sv rtl/keccak.v $(MLDSA_SV) rtl/crypto/quarc_x25519.sv rtl/crypto/quarc_handshake.sv rtl/crypto/quarc_channel.sv
-CHANNEL_FLAGS := -DQUARC_CHANNEL_SHARED -DQUARC_SIGN_LANE_XOF
-CHANNEL_SERVICE := rtl/crypto/quarc_mldsa_lane_xof.sv $(KEM_SV) $(CHANNEL_SV) $(filter-out $(CHANNEL_SV),$(MANAGED_SIGN)) rtl/crypto/quarc_channel_kem.sv rtl/crypto/quarc_channel_service.sv
-SRC_channel := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(CHANNEL_SERVICE) tb/tb_channel.sv
-sim-channel: SIM_OPT = -O2
-sim-channel: private UNIT_FLAGS = $(CHANNEL_FLAGS)
-test-channel sim-channel: tb/vectors/channel.mem rtl/crypto/mldsa_zetas.mem
-CHANNEL_SIM = $(if $(filter verilator,$(SIM)),build/vl/channel/Vtb_channel,vvp build/sim_channel.vvp)
-.PHONY: check-channel-peer
-check-channel-peer: test-channel
-	$(CHANNEL_SIM) +bad
-	$(CHANNEL_SIM) +cancel
-	$(CHANNEL_SIM) +interrupt
-	$(CHANNEL_SIM) +revoke
-	$(CHANNEL_SIM) +stall
-	python3 scripts/channel_peer.py --response build/channel.bin
-	python3 scripts/channel_peer.py --response build/channel-bad.bin
-build/channel-service.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(CHANNEL_SERVICE) rtl/crypto/mldsa_zetas.mem | build
-	yosys -ql build/channel-service-synth.log -p "read_verilog -I rtl $(NTT_V) $(KEM_NTT_V) $(KMASK_V); read_verilog -sv -I rtl $(CHANNEL_FLAGS) $(CHANNEL_SERVICE); synth_ecp5 -top quarc_channel_service -json $@.tmp; check -assert"
-	mv $@.tmp $@
-CHANNEL_PNR := --85k --package CABGA381 --speed 6 --out-of-context --threads 2 --router router2 --router2-alt-weights --freq 25 --seed 1
-.PHONY: place-channel-service path-channel-service
-place-channel-service: build/channel-service-placed.json
-	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:|Estimated post-place' build/channel-service-placement.log
-path-channel-service: build/channel-service-placed.sdf build/channel-service-placement.log
-	python3 scripts/placement_path.py $^ --budget-ps 40000
-build/channel-service-placed.json build/channel-service-placed.sdf build/channel-service-placement.log &: build/channel-service.json
-	nextpnr-ecp5 $(CHANNEL_PNR) --parallel-refine --placer-heap-beta 0.55 --placer-heap-cell-placement-timeout 65536 \
-		--no-route --json $< --write build/channel-service-placed.json.tmp --sdf build/channel-service-placed.sdf.tmp \
-		>build/channel-service-placement.log.tmp 2>&1 || { tail -20 build/channel-service-placement.log.tmp; exit 1; }
-	mv build/channel-service-placement.log.tmp build/channel-service-placement.log
-	mv build/channel-service-placed.sdf.tmp build/channel-service-placed.sdf
-	mv build/channel-service-placed.json.tmp build/channel-service-placed.json
-build/channel-service-route.json: build/channel-service-placed.json
-	nextpnr-ecp5 $(CHANNEL_PNR) --no-pack --no-place --json $< --report $@.tmp \
-		--router2-heatmap build/channel-service-map >build/channel-service-route.log 2>&1 || { tail -20 build/channel-service-route.log; exit 1; }
-	mv $@.tmp $@
-.PHONY: area-channel-service
-area-channel-service: build/channel-service.json
-	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --pack-only --json $< >build/channel-service-area.log 2>&1 || { tail -20 build/channel-service-area.log; exit 1; }
-	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|MULT18X18D:|DP16KD:' build/channel-service-area.log
+include ip/channel/targets.mk
 build/channel.json: $(CHANNEL_SV) rtl/crypto/mldsa_zetas.mem | build
 	yosys -ql build/channel-synth.log -p "read_verilog -sv $(CHANNEL_SV); synth_ecp5 -top quarc_channel -json $@.tmp; check -assert"
 	mv $@.tmp $@
@@ -688,6 +649,13 @@ test-$(AUTH_PROFILE)-openssl: test-$(AUTH_PROFILE)
 $(addsuffix -openssl,$(addprefix test-,$(filter-out $(AUTH_PROFILE),$(SIGN_SOC_PROFILES)))): test-%-openssl: test-%
 	python3 scripts/managed_sign.py build/$*.bin
 
+.PHONY: package-channel test-channel-package
+package-channel:
+	python3 scripts/package_channel.py
+
+test-channel-package:
+	python3 scripts/package_channel.py --test
+
 .PHONY: package-crypto test-crypto-package
 package-crypto:
 	python3 scripts/package_crypto.py
@@ -751,7 +719,7 @@ build/mldsa-verify.json: rtl/keccak.v $(MLDSA_SV) rtl/crypto/mldsa_zetas.mem | b
 	yosys -ql build/mldsa-verify-synth.log -p "read_verilog -sv $(filter %.v %.sv,$^); synth_ecp5 -top quarc_mldsa_verify -json $@.tmp; check -assert"
 	mv $@.tmp $@
 
-.PHONY: timing-channel-service timing-channel timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem
+.PHONY: timing-channel timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem
 build/managed-kem.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(MANAGED_KEM_SV) | build
 	yosys -ql build/managed-kem-synth.log -p "read_verilog -I rtl $(filter %.v,$^); read_verilog -sv -I rtl $(MANAGED_KEM_SV); synth_ecp5 -top quarc_managed_kem -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
@@ -774,7 +742,7 @@ build/channel-route.json build/packets-route.json build/session-route.json build
 		>build/$*-route.log 2>&1 || { tail -20 build/$*-route.log; exit 1; }
 	mv $@.tmp $@
 
-timing-channel-service timing-channel timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing-managed-sign timing-managed-sign-shared timing-mldsa-verify: timing-%: build/%-route.json
+timing-channel timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing-managed-sign timing-managed-sign-shared timing-mldsa-verify: timing-%: build/%-route.json
 	python3 scripts/rot_ecp5.py --clock clk $<
 
 # Board-only lab fixture, excluded from the reusable IP packages.

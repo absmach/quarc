@@ -1,4 +1,8 @@
-# Quarc Crypto evaluation archive
+# Quarc Crypto evaluation archives
+
+Choose the [authenticated channel](#standalone-authenticated-channel) for a CPU-independent session service or the [reference SoC](#reference-soc) for the Ibex mailbox and APB driver. Both are evaluation builds.
+
+## Reference SoC
 
 Run `make -j1 test-crypto-package` from the Quarc root. The command creates
 `build/dist/quarc-crypto-0.1.0-draft.1.tar.gz` and a SHA-256 sidecar. It
@@ -47,3 +51,31 @@ The private session stays internal. The archive omits the optional RoT
 signing-anchor package, persistent production storage, a qualified physical
 entropy source and a secure channel. Keep the system isolated until the
 platform satisfies its production requirements.
+
+## Standalone authenticated channel
+
+Run `make -j1 test-channel-package` to build and validate
+`build/dist/quarc-channel-0.1.0-draft.1.tar.gz` and its SHA-256 sidecar.
+Use `make package-channel` for assembly alone. The channel archive
+requires no Ibex checkout, firmware toolchain or board. Building the
+archive uses Git and Python 3.12 or later. For testing, also install
+coreutils, GNU Make 4.3 or later, Verilator, a C++ compiler, SymbiYosys,
+Yosys, Yices and Python cryptography with ML-KEM and ML-DSA support
+(tested with 51.0.1).
+
+The [packager](../scripts/package_channel.py) reads the
+[RTL file list](../rtl/crypto/quarc_channel_service.f) and a fixed set
+of support files. It builds twice, compares archive bytes, verifies the
+extracted checksums and runs lint, nine control proofs, host tests,
+a [live host exchange](channel.md#experimental-python-host) over Unix
+pipes and the [software peer regression](channel.md#reproduction) from the extracted
+directory. The archive uses the same service build rules as the repository.
+The [extracted instructions](../ip/channel/README.md) cover simulation
+and optional ECP5 timing. The archive test does not run placement or routing.
+
+The top is `quarc_channel_service` with the experimental QuarcH02 profile.
+Its [timing result](channel.md#ecp5-integration-measurements) applies to
+this service in isolation. The APB reference SoC and channel are separate
+integrations. A deployed system still needs trusted identity enrollment,
+physical entropy qualification, independent protocol review and an
+authorized host interface. All included seeds and fixtures are public.

@@ -4,7 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_channel_service #(
-    parameter integer BlockBits = 8, TimeoutBits = 26
+    parameter integer BlockBits = 8, TimeoutBits = 26, PacketTimeoutBits = TimeoutBits
 ) (
     input wire clk, por_n, rst_n, grant, close_session, begin_exchange,
     input wire [255:0] pinned_signer, device_id, peer,
@@ -83,7 +83,8 @@ module quarc_channel_service #(
         .raw_word(sign_raw_word), .raw_valid(sign_raw_valid), .raw_ready(sign_raw_ready),
         .raw_fail(alarm), .*
     );
-    quarc_channel #(.BlockBits(BlockBits), .TimeoutBits(TimeoutBits)) core (
+    quarc_channel #(.BlockBits(BlockBits), .TimeoutBits(TimeoutBits),
+                    .PacketTimeoutBits(PacketTimeoutBits)) core (
         .grant(grant && sign_grant_i && !wipe_i && !cancel_q), .raw_fail(alarm), .*
     );
 endmodule
