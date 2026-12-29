@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_x25519.sv
+prep -top quarc_x25519
+select -assert-any quarc_x25519/t:$check
+
+[files]
+rtl/crypto/quarc_x25519.sv

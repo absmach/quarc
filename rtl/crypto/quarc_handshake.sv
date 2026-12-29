@@ -53,7 +53,7 @@ module quarc_handshake #(parameter logic [63:0] Profile = "QuarcH01") (
     end
 
     quarc_x25519 agreement (
-        .clk, .rst_n(live), .grant, .abort_op(1'b0),
+        .clk, .rst_n(por_n && rst_n), .grant(live), .abort_op(1'b0),
         .start(phase == PublicStart || phase == AgreeStart), .public_op(phase == PublicStart),
         .scalar(secret), .peer(remote), .ready(x_ready), .done(x_done), .error(x_error),
         .public_key(x_public), .shared(x_secret)

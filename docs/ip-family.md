@@ -147,7 +147,7 @@ a trusted mechanism in the host to enforce boot decisions.
 | --- | --- | --- |
 | Dedicated security processor | Immutable startup, isolated command dispatcher, restricted firmware update and fault handling on a private Ibex | Boot traces, locked PMP readback, denied accesses, verified update and bounded fault response |
 | Private memory | Separate ROM, execution RAM, scratch, slots and retained policy. Restrict CPU, host and test access by data class | Complete address and access matrix, integrity policy, residual-data checks after abort, reset and RMA |
-| Secure host communication | Authenticate peers, derive session keys internally, protect ordering and freshness, close sessions on reset or fault | Interoperability vectors, replay rejection, teardown, resource limits and a reviewed protocol. Hybrid ML-KEM and X25519 remains a design goal |
+| Secure host communication | Authenticate peers, derive session keys internally, protect ordering and freshness, close sessions on reset or fault | Interoperability vectors, replay rejection, teardown, resource limits and a reviewed protocol. The [hybrid channel](channel.md) has software-peer simulation and out-of-context FPGA timing evidence |
 | External interfaces | Expose a bounded framed transport and minimal status. Keep board diagnostics out of production privilege paths | SystemVerilog SPI integration, driver and SDK, malformed input handling, timeouts, backpressure and version negotiation |
 | Provisioning and device identity | Manufacture and enroll individual devices, separate release roots from device credentials, manage ownership, revocation and service return | Factory audit records, per-device checks, proof of key custody, interrupted provisioning recovery and terminal RMA wipe |
 | Additional physical protections | Evaluate memory integrity, clock and power supervision, tamper alerts, masking, fault response and test isolation for the selected process | Characterized hardware across operating conditions, independent review and a documented response for each alert and failure mode |
@@ -167,7 +167,7 @@ for service.
 | Firmware signatures | Required for production, external verifier in draft | Optional ML-DSA-65 verification profile | Signed updates planned, ML-DSA-65 hardware goal |
 | Lifecycle, rollback and debug | Shared policy, Locked only and debug off in draft | Inherit RoT and enforce per-slot permissions | Manufacturing prototype, lifecycle-gated KEM and rollback |
 | Persistent state | Protected adapter required | Volatile slots today, separate durable key design if needed | Retained FPGA state today, protected storage required |
-| Key establishment | Excluded from minimum profile | ML-KEM-768 | ML-KEM-768 and planned hybrid channel |
+| Key establishment | Excluded from minimum profile | ML-KEM-768 | ML-KEM-768 and experimental hybrid channel |
 | Entropy | No generator in the wrapper | Health-qualified input and conditioning plan | Physical source, health checks and DRBG under development |
 | Host transport | Private signals, no host control port | APB4 mailbox and interrupt in reference SoC simulation | SPI and authenticated dispatcher planned |
 | Device identity and attestation | Separate enterprise requirement | Possible signing service | Product goal requiring provisioning |

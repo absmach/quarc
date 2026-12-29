@@ -118,6 +118,7 @@ check-channel-peer: test-channel
 	$(CHANNEL_SIM) +bad
 	$(CHANNEL_SIM) +cancel
 	$(CHANNEL_SIM) +interrupt
+	$(CHANNEL_SIM) +revoke
 	$(CHANNEL_SIM) +stall
 	python3 scripts/channel_peer.py --response build/channel.bin
 	python3 scripts/channel_peer.py --response build/channel-bad.bin
@@ -277,7 +278,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby

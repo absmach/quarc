@@ -238,8 +238,15 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   source scalars from private HMAC_DRBG and enforce a negotiation timeout.
 - [x] Exercise [QuarcH02](channel.md) device signatures, directional key
   confirmation and application gating with the volatile signer.
-- [ ] Close [full channel timing](channel.md#ecp5-integration-measurements) on ECP5.
-  The shared service placed at an estimated 21.78 MHz and routing stalled.
+- [x] Reduce [X25519](x25519.md) to one 17-bit multiplier and distributed
+  memory, prove memory erasure and recheck the complete software peer
+  exchange. The packed channel fell from 68,139 to 61,626 logic cells.
+- [x] Separate the loaded signer's exchange authorization, prove its
+  relationship to key validity and test policy revocation after capture.
+  The 62,946-cell build placed at an estimated 26.45 MHz.
+- [x] Close [full channel timing](channel.md#ecp5-integration-measurements)
+  out of context on ECP5-85K. Seed 1 routed at 30.95 MHz with +7.69 ns
+  slack at 25 MHz.
 - [ ] Complete independent protocol review, durable identity enrollment
   and integrated CPU and host isolation tests before deployment.
 

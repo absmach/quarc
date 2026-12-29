@@ -7,7 +7,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
 `ifdef QUARC_CHANNEL_SHARED
     input wire proof_use, verify_start, verify_valid, verify_last,
     input wire [7:0] verify_byte,
-    output wire proof_idle, proof_ready, proof_done, proof_ok,
+    output wire parked_key, proof_idle, proof_ready, proof_done, proof_ok,
     output wire [255:0] proof_id,
 `elsif QUARC_SIGN_AUTH
     // Private verifier port for the one-shot supervisor, only while empty.
@@ -57,17 +57,22 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire parity_error = (phase == FeedSig || phase == OutputByte) && ^sig_q;
     wire bad_frame = phase == Capture && core_valid && core_last != (pos == 3308);
     wire invalid = (phase == Verdict && verify_done && !verified) || parity_error || bad_frame;
-    wire alarm = raw_fail || denial || invalid || (occupied && (rng_fault || core_fault));
+    wire service_alarm = raw_fail || denial || (occupied && (rng_fault || core_fault));
+    wire alarm = service_alarm || invalid;
     // Give each RAM a single reset edge, then clock through the entire
     // erase even if authorization stays low or the wipe request stays high.
     wire cancel = (wipe_i && !wipe_seen) || (occupied && (alarm || wipe_i));
-    wire enabled = rst_n && !wipe_i && !failed && !alarm && trusted;
+    wire healthy = rst_n && !wipe_i && !failed && !service_alarm && trusted;
+    wire enabled = healthy && !invalid;
     wire active = enabled && occupied;
     assign fault = rst_n && (failed || alarm);
     assign wiped = rst_n && phase == Empty && !occupied && core_generate && verify_idle;
 `ifdef QUARC_CHANNEL_SHARED
     // A peer may use the verifier only while the private signer is parked.
     // A withdrawn request aborts once, then the verifier sweeps to idle.
+    // Framing, verdict and packet parity checks are inactive in Loaded.
+    // Keep their RAM-to-alarm path out of the peer exchange grant.
+    assign parked_key = phase == Loaded && healthy && occupied && core_key;
     wire borrowing = phase == Loaded && proof_use;
     wire [255:0] peer_id;
     logic checking;
@@ -287,6 +292,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
         if (!rst_n || cancel || phase == Loaded || phase == Erase) approved <= 0;
         else if (phase == Verdict && verify_done) approved <= verified;
         if (past_valid) begin
+            assert(parked_key == (phase == Loaded && key_valid && !fault));
             if (borrowing) assert(!sign_start && !signature_valid && !feeding && !message_ready);
             if (proof_done || proof_ready) assert(borrowing && checking);
             if (!proof_ok) assert(proof_id == 0);

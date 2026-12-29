@@ -56,7 +56,7 @@ module quarc_channel_service #(
 `ifdef QUARC_CHANNEL_SHARED
     wire proof_use, verify_start, verify_valid, verify_last;
     wire [7:0] verify_byte;
-    wire proof_idle, verify_ready, proof_done, proof_ok;
+    wire parked_key, proof_idle, verify_ready, proof_done, proof_ok;
     wire [255:0] proof_id;
 `endif
     wire kem_enable, kem_pk_ready, kem_ct_valid, kem_pk_valid, kem_ct_ready, kem_result, kem_fault;

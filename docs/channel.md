@@ -19,6 +19,16 @@ share the lane-serial SHAKE datapath. The two checks therefore have
 common hardware fault risk. The profile is separate from the
 `QUARC_SIGN_AUTH` supervisor build.
 
+In the shared service, `parked_key` authorizes KEM traffic and the peer
+handshake only while the managed signer is in `Loaded` with a valid,
+fault-free key. The [signer proof](../formal/channel_sign.sby) checks
+this equivalence. The [channel proof](../formal/channel.sby) relies on
+the implication that a parked key is valid and fault-free. It checks
+that loss of channel authorization also stops the exchange. This keeps
+the signature RAM parity and framing checks, which are inactive in
+`Loaded`, out of the exchange grant. The full signer alarm continues
+to gate signing and packet release. No authorization delay was added.
+
 The KEM binding, signed transcript and HKDF use one SHA-256 compression
 engine in sequence. An owner receives the digest only in its assigned
 phase. The engine is cleared between phases and after derivation.
@@ -140,7 +150,7 @@ the SE integration.
 
 ```sh
 make -j1 check-channel-peer SIM=verilator
-make -j1 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session formal-session_packets formal-gcm formal-gcm_packets
+make -j1 formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session formal-session_packets formal-gcm formal-gcm_packets
 make -j1 timing-channel
 make -j1 area-channel-service timing-channel-service
 ```
@@ -165,15 +175,27 @@ KEM responses. A result requires exactly 296 public and 272 ciphertext
 transfers, followed by completion. It checks stalled public words and
 isolation after enable loss. The top holds enable low during cold reset.
 
-The five full-service Verilator runs covered a valid exchange through
+The six full-service Verilator runs covered a valid exchange through
 decryption of `ping`, a one-bit error in the peer confirmation tag,
-interruption during peer verification, cancellation during device signing
+interruption during peer verification, policy revocation immediately after
+handshake capture, cancellation during device signing
 and a peer stalled on its first public word. The successful run took
-5,726,213 clocks (229.05 ms at 25 MHz) including identity
+6,613,625 clocks (264.55 ms at 25 MHz) including identity
 generation, test stalls, a command and grant withdrawal. This is a
-single deterministic test case, not a bound on signing time.
+single deterministic test case. Signing time varies. The older X25519
+datapath completed the same test in 5,726,213 clocks. The difference
+matches two operations at 443,706 additional clocks each.
 
 ## ECP5 integration measurements
+
+**The complete service passed the 25 MHz target at 30.95 MHz**
+with +7.69 ns setup slack in an out-of-context ECP5-85K route.
+Router2 finished on pass 61 with zero overused wires and zero
+architecture failures. The 32.31 ns critical path runs from the shared
+ML-DSA verifier's polynomial RAM to its product register, with 16.86 ns
+of logic and 15.45 ns of routing delay. Yosys 0.72+34 (f91aacab1) and
+nextpnr-ecp5 0.11.1-218-g0989c9d4 produced this single-seed result.
+Board timing, physical validation and integration with the SE remain open.
 
 The complete service uses a default 4 KiB packet quarantine and 26-bit
 deadline. The measurement includes the volatile ML-KEM key store,
@@ -182,33 +204,68 @@ random generators, transcript hashes, traffic slot, AES-GCM and control.
 It excludes physical entropy sources, policy storage, transport,
 application logic, processor, firmware and board I/O.
 
-| ECP5-85K resource | Dedicated peer verifier, parallel SHAKE | Shared verifier and lane-serial SHAKE | Also sharing SHA-256 | Available |
+| ECP5-85K build | TRELLIS_COMB | TRELLIS_FF | DP16KD | MULT18X18D |
 | --- | ---: | ---: | ---: | ---: |
-| TRELLIS_COMB | 85,270 | 71,547 | 68,139 | 83,640 |
-| TRELLIS_FF | 36,159 | 31,385 | 29,833 | 83,640 |
-| DP16KD | 71 | 63 | 63 | 208 |
-| MULT18X18D | 30 | 26 | 26 | 156 |
+| Dedicated peer verifier, parallel SHAKE | 85,270 | 36,159 | 71 | 30 |
+| Shared verifier and lane-serial SHAKE | 71,547 | 31,385 | 63 | 26 |
+| Also sharing SHA-256 | 68,139 | 29,833 | 63 | 26 |
+| Plus 17-bit X25519 | 61,626 | 28,552 | 63 | 26 |
+| **Routed with separate exchange authorization** | **62,946** | **28,552** | **63** | **26** |
+| Available | 83,640 | 83,640 | 208 | 156 |
 
 The first run exceeded capacity by 1,630 logic cells. Verifier sharing
 and lane-serial SHAKE saved 13,723 cells. Sharing SHA-256 saved another
 3,408 and left 15,501 free after packing. The five service simulations
-retained the same cycle counts across the SHA-256 change. The timing target uses CABGA381 speed grade 6,
+retained the same cycle counts across the SHA-256 change.
+
+The [17-bit X25519 implementation](x25519.md#datapath) saved 6,513 more
+logic cells and 1,281 flip-flops in the service, leaving 22,014 logic
+cells free after packing. The integrated savings differ from the
+standalone figures because logic mapping depends on the surrounding design.
+
+The timing target uses CABGA381 speed grade 6,
 seed 1, HeAP beta 0.55, parallel refinement and router2 alternate weights.
 The separate `timing-channel` target excludes the KEM and managed signer
 and uses the dedicated peer verifier.
 
-**25 MHz remains open.** The full shared service reached legal placement
+### Placement and routing history
+
+The earlier 68,139-cell build reached legal placement
 and finished 42 refinement iterations. The estimated post-placement
 frequency was 21.78 MHz. Routing started with 3,653 overused wires,
 reached a minimum of 903 on pass 14 and still had 1,373 on pass 74.
-We stopped after 60 passes without a new minimum. There is no routed
-frequency, deployable bitstream or board timing result for this service.
+We stopped that run after 60 passes without a new minimum.
 
-The measured run combined placement and routing. The build now saves
-placement, estimated SDF and the placement log before starting routing.
-Run `make -j1 path-channel-service` to identify paths exceeding 40 ns
-and `make -j1 timing-channel-service` to route from that placement and
-collect congestion maps. Check the critical endpoints and high-density
-regions together before choosing a pipeline or floorplan change. The
-checkpoint flow was smoke-tested with a small synchronous design. The
-original combined run did not save a reusable placement.
+The 61,626-cell build completed placement at an estimated **19.92 MHz**.
+The saved SDF agrees with the placer. Its longest path takes 50.203 ns,
+including 40.400 ns of estimated interconnect. It starts at the signer's
+packet RAM output, passes through the signer fault and key-valid logic,
+and ends at the handshake secret register clock enable. The same RAM
+output starts the longest path to each of 3,214 setup pins above 40 ns.
+
+Filtering RAM launches from the diagnostic reveals a 49.347 ns path
+from the private signer's position counter through the same key-valid
+logic to the same enable. Filtering all signer launches still leaves
+a 41.476 ns path from the handshake phase register. These filters help
+locate shared logic. All paths remain subject to the 40 ns constraint.
+
+The separate signer authorization for the exchange raised packed logic
+use to **62,946 cells** (+1,320), with 28,552 flip-flops, 63 block RAMs
+and 26 DSPs. The same placement settings produced an estimate of
+**26.45 MHz**. None of the 84,415 clocked setup pins exceeded 40 ns.
+The longest path to the handshake secret clock enables fell from
+50.203 to 37.610 ns. The longest estimated path runs from a signer
+phase register to a KEM comparison register and takes 37.806 ns,
+including 34.320 ns of estimated interconnect. These are placement
+estimates for one seed.
+
+Reproduce the placement and handshake diagnostic with
+
+```sh
+make -j1 path-channel-service
+python3 scripts/placement_path.py build/channel-service-placed.sdf build/channel-service-placement.log --budget-ps 40000 --endpoint 'core[.]handshake[.]secret.*[/]CE'
+```
+
+The build saves placement, estimated SDF and the placement log.
+`make -j1 timing-channel-service` routes from that checkpoint and
+collects congestion maps. Only a completed route establishes routed timing.

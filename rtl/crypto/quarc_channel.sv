@@ -20,7 +20,7 @@ module quarc_channel #(
 `ifdef QUARC_CHANNEL_SHARED
     output wire proof_use, verify_start, verify_valid, verify_last,
     output wire [7:0] verify_byte,
-    input wire proof_idle, verify_ready, proof_done, proof_ok,
+    input wire parked_key, proof_idle, verify_ready, proof_done, proof_ok,
     input wire [255:0] proof_id,
 `endif
     // Exclusive managed signer.
@@ -74,15 +74,23 @@ module quarc_channel #(
     wire slot_ready, slot_active, handles_exhausted, open_error, hs_ready, hs_error, spent;
     wire random_valid, random_fail;
     wire [31:0] random_word;
-    wire authorized = por_n && rst_n && grant && !close_session && key_valid && !fault && !random_fail;
+    wire permitted = por_n && rst_n && grant && !close_session && !random_fail;
+    wire authorized = permitted && key_valid && !fault;
     wire negotiating = state != Idle && state != Fail && state != Established;
     wire timeout = negotiating && &timer;
     wire live = authorized && !timeout && state != Fail;
+`ifdef QUARC_CHANNEL_SHARED
+    // KEM and peer verification require the signer parked with a valid key.
+    // The signing and packet paths still consume the full alarm immediately.
+    wire exchange_live = permitted && parked_key && !timeout && state != Fail;
+`else
+    wire exchange_live = live;
+`endif
     assign failed = state == Fail || timeout || fault || random_fail;
     assign connected = live && state == Established && slot_active;
     assign available = live && state == Idle && hs_ready && !handles_exhausted && !spent && !exhausted;
     assign sign_cancel = !live && (state == Message || state == Signature);
-    assign kem_enable = live && (state == Collect || state == Launch || state == WaitHash || state == Join);
+    assign kem_enable = exchange_live && (state == Collect || state == Launch || state == WaitHash || state == Join);
 
     // Advance the DRBG across session close. Never reuse a partially drawn scalar.
     wire draw = kem_enable && !seeded;
@@ -99,7 +107,7 @@ module quarc_channel #(
 
     // SHA-256(device ID || public key || ciphertext), with one padding block.
     // Hash only words transferred to both consumers on the same edge.
-    wire collecting = live && state == Collect;
+    wire collecting = exchange_live && state == Collect;
     wire reading_pk = count >= 8 && count < 304;
     wire reading_ct = count >= 304 && count < 576;
     assign pk_valid = collecting && reading_pk && kem_pk_valid;
@@ -156,7 +164,7 @@ module quarc_channel #(
         .proof_use, .verify_start, .verify_valid, .verify_last, .verify_byte,
         .proof_idle, .verify_ready, .proof_done, .proof_ok, .proof_id,
 `endif
-        .clk, .por_n, .rst_n, .grant(live), .close_session, .start(admit),
+        .clk, .por_n, .rst_n, .grant(exchange_live), .close_session, .start(admit),
         .fresh_scalar(seeded), .kem_result, .scalar, .peer(remote), .pinned_signer(pin),
         .kem_binding(binding), .share0, .share1, .ready(hs_ready), .error(hs_error),
         .exhausted(spent), .challenge_valid, .challenge_id, .public_key, .proof_valid,
@@ -274,6 +282,10 @@ module quarc_channel #(
     always_ff @(posedge clk) begin
         past_valid <= 1;
         if (!past_valid) assume(!por_n);
+`ifdef QUARC_CHANNEL_SHARED
+        // Discharged by formal/channel_sign.sby for the shared service.
+        if (past_valid && parked_key) assume(key_valid && !fault);
+`endif
         if (!live || state == Idle) begin
             signed_response <= 0;
             transmitted <= 0;
@@ -296,6 +308,8 @@ module quarc_channel #(
             if (state == Proof && $past(state != Proof))
                 assert($past(admit && live && seeded && kem_result && !kem_fault));
 `ifdef QUARC_CHANNEL_SHARED
+            if (exchange_live) assert(live);
+            if (!live) assert(!kem_enable && !pk_valid && !ct_ready);
             if (state >= Collect && state <= Signature) assert(!signed_response);
             assert(!(hs_owner && kdf_owner));
             if (hs_owner || kdf_owner) assert(!kem_enable && binding == 0);

@@ -9,15 +9,24 @@ module tb_x25519;
     integer fd, cycles, tests=0;
     logic mode;
     localparam logic [255:0] P = (256'd1 << 255) - 19;
-    localparam integer Latency = 1 + 255*(1 + 8*3 + 10*258) + 511*258;
+    localparam integer Latency = 60 + 255*(60 + 8*78 + 10*348) + 511*348 + 112;
     quarc_x25519 dut (.*);
     always #5 clk=!clk;
     task automatic tick;
         @(negedge clk);
     endtask
     task automatic cleared;
-        if ({dut.x,dut.z,dut.u,dut.w,dut.a,dut.b,dut.k,dut.acc,dut.base,dut.previous} !== 0 ||
+        for (int j=0;j<112;j++) if (dut.bank[j] !== 0) $fatal(1,"RAM residue");
+        if ({dut.k,dut.acc,dut.trial,dut.saved,dut.previous,dut.product,dut.carry,
+             dut.low,dut.high,dut.total,dut.lq,dut.rq} !== 0 ||
             {done,error,shared,public_key} !== 0) $fatal(1,"private state retained");
+    endtask
+    task automatic scrub;
+        repeat (112) begin
+            if ({ready,done,error,shared,public_key} !== 0) $fatal(1,"early release");
+            tick();
+        end
+        cleared();
     endtask
     task automatic launch(input logic pub, input logic [255:0] sk, point);
         if (!ready) $fatal(1,"busy");
@@ -42,7 +51,7 @@ module tb_x25519;
     endtask
     initial begin
         repeat (3) tick();
-        rst_n=1; tick();
+        rst_n=1; scrub();
         fd=$fopen("tb/vectors/x25519.mem","r");
         if (!fd) $fatal(1,"vectors");
         for (integer n=0;n<8;n++) begin
@@ -58,11 +67,19 @@ module tb_x25519;
         check(0,alice,P,0);
         // Interrupt multiplication, inversion and a completed private result.
         launch(0,alice,9);
-        repeat (128) tick();
-        abort_op=1; tick(); cleared(); abort_op=0; tick();
+        repeat (450) tick();
+        abort_op=1; tick(); abort_op=0; scrub();
         launch(0,alice,9);
-        repeat (Latency-100) tick();
-        rst_n=0; tick(); cleared(); rst_n=1; tick();
+        repeat (450) tick();
+        grant=0; tick(); scrub();
+        grant=1; tick();
+        launch(0,alice,9);
+        repeat (Latency-500) tick();
+        rst_n=0; tick(); rst_n=1; scrub();
+        launch(0,alice,9);
+        repeat (Latency-1) tick();
+        grant=0; tick(); cleared();
+        grant=1; tick();
         launch(0,alice,9);
         repeat (Latency) tick();
         if (!done || shared!==alice_public) $fatal(1,"private result");

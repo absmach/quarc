@@ -26,13 +26,13 @@ module tb_channel;
     wire issued, exhausted, ready, done, error, in_ready, out_valid, out_tag, out_last;
     wire [4:0] out_bytes;
     wire generate_ready;
-    logic generate_i=0;
+    logic generate_i=0, policy_fault=0;
     quarc_channel_service #(.BlockBits(2), .TimeoutBits(23)) dut (
         .requested_handle(handle), .decrypt(1'b1), .abort_op(1'b0), .rx_iv(96'd1),
         .aad_bytes(16'd0), .data_bytes(16'd4), .in_aad(1'b0), .in_last(1'b1),
         .out_ready(1'b1), .entropy_valid(1'b1), .entropy_fail(1'b0),
         .sign_raw_valid(1'b1), .sign_raw_fail(1'b0),
-        .wipe_i(1'b0), .policy_valid_i(1'b1), .policy_fault_i(1'b0), .lifecycle_fault_i(1'b0),
+        .wipe_i(1'b0), .policy_valid_i(1'b1), .policy_fault_i(policy_fault), .lifecycle_fault_i(1'b0),
         .policy_state_i(2'd2), .lifecycle_i(2'd2), .boot_confirmed_i(1'b1), .transition_i(1'b0),
         .owner_i(32'd7), .generate_grant_i(1'b1), .sign_grant_i(1'b1),
         .sign_raw_word(sign_word), .sign_raw_ready(sign_raw), .public_addr(11'b0),
@@ -51,7 +51,7 @@ module tb_channel;
         if (rst_n && !connected && {handle,ready,done,error,in_ready,out_valid,out_data,issued,tx_iv}!==0)
             $fatal(1,"early application");
         if (dut.core.open_session && dut.core.transcript!==field(128)) $fatal(1,"digest");
-        if (cycles>50000000 || (rst_n && failed && grant && !stall && !(bad && confirming)))
+        if (cycles>50000000 || (rst_n && failed && grant && !policy_fault && !stall && !(bad && confirming)))
             $fatal(1,"failure %d channel %d kem %d count %d signature %d",cycles,dut.core.state,dut.service.phase,dut.core.count,dut.signer.phase);
     end
     function automatic [255:0] field(input integer index);
@@ -96,6 +96,20 @@ module tb_channel;
             ct_word=kat[296+j]; ct_valid=1;
             while (!ct_ready) tick();
             tick(); ct_valid=0;
+        end
+        if ($test$plusargs("revoke")) begin
+            while (!dut.core.admit) tick();
+            tick();
+            if (!key_valid || dut.core.handshake.secret === 0)
+                $fatal(1,"handshake capture");
+            policy_fault=1; #1;
+            if (!fault || !failed || {key_valid,dut.kem_enable,challenge_valid,proof_ready,
+                dut.core.open_session,connected} !== 0) $fatal(1,"policy revocation");
+            tick();
+            if ({dut.core.scalar,dut.core.handshake.secret,dut.core.handshake.k0,
+                 dut.core.handshake.k1} !== 0) $fatal(1,"revoked handshake residue");
+            $display("PASS policy revocation after handshake capture");
+            $finish;
         end
         while (!challenge_valid) tick();
         if (challenge_id!==1 || public_key!==field(96)) $fatal(1,"challenge %h",public_key);

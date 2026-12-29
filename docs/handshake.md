@@ -61,6 +61,8 @@ directly by the [slot](session.md). Wait for the packet wrapper's
 `active` and handle before packet submission. A failed handshake pulses
 `error` and clears staging by the next edge. Close, reset or grant
 withdrawal immediately suppresses outputs and clears staging on an edge.
+Keep the clock running for the [X25519 memory erase](x25519.md#contract)
+and wait for `ready` after reset or cancellation.
 
 ## Scope of this fixture
 
