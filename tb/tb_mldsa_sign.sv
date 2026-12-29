@@ -13,6 +13,7 @@ module tb_mldsa_sign;
     logic message_valid=0, message_last=0, signature_ready=0;
     wire message_ready, signature_valid, signature_last;
     quarc_mldsa_sign dut (.*);
+    logic [22:0] adjusted [0:1535];
     integer cycles=0, fd, out_file, tries=0;
     logic [7:0] expected [0:3308];
     logic allow=0;
@@ -52,6 +53,15 @@ module tb_mldsa_sign;
         if (dut.impl.phase==dut.impl.Calculate && dut.impl.part==dut.impl.S1) begin
             if (dut.impl.bits !== (dut.impl.idx[0] ? 5'd4 : 5'd0))
                 $fatal(1,"unexpected z packing offset %d",dut.impl.bits);
+        end
+        // Each low-part check must see the exact S2 result, including
+        // the first and last coefficients of every row on every retry.
+        if (dut.impl.phase==dut.impl.Calculate) begin
+            if (dut.impl.part==dut.impl.S2)
+                adjusted[{dut.impl.row,dut.impl.idx}] <= dut.impl.adjusted;
+            if (dut.impl.part==dut.impl.T0 &&
+                dut.impl.saved !== adjusted[{dut.impl.row,dut.impl.idx}])
+                $fatal(1,"S2 replay row %d index %d",dut.impl.row,dut.impl.idx);
         end
         if (dut.impl.phase==dut.impl.Check) begin
             tries <= tries+1;

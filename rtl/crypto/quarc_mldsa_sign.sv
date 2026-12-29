@@ -207,11 +207,13 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
                              phase == ReadResult && part == S1 ? {1'b0,row,idx} : slot_addr;
     wire [22:0] difference = subq(saved,result);
     wire [22:0] adjusted = addq(saved,result);
-    wire [3:0] coarse = highbits(adjusted);
+    // T0 reads the adjusted coefficient stored by S2. Check its low
+    // part here so the modular addition ends at the workspace RAM.
+    wire [3:0] coarse = highbits(saved);
     wire [22:0] base = {coarse,19'b0}-{10'b0,coarse,9'b0};
-    wire [22:0] low = subq(adjusted,base);
+    wire [22:0] low = subq(saved,base);
     wire [22:0] encoded = subq(23'd524288,difference);
-    wire hint = highbits(saved) != highbits(difference);
+    wire hint = coarse != highbits(difference);
     always_ff @(posedge clk) begin
         if (clearing || phase == MaskWrite || phase == SaveW ||
             (phase == Calculate && part == S2))
@@ -372,7 +374,7 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
             end
             ReadHigh: phase <= SaveHigh;
             SaveHigh: begin
-                high_pair <= {highbits(saved),high_pair[7:4]};
+                high_pair <= {coarse,high_pair[7:4]};
                 idx <= idx+1'b1;
                 if (idx[0]) phase <= FeedHigh;
                 else phase <= ReadHigh;
@@ -423,9 +425,10 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
                         buffer <= buffer | ({8'b0,encoded[19:0]} << {bits[2],2'b0});
                         bits <= bits+20; phase <= PackZ;
                     end
-                    S2: if (outside_norm(low,23'd261692)) rejected <= 1;
+                    S2: ; // Store adjusted in workspace for the T0 pass.
                     T0: begin
-                        if (outside_norm(result,23'd261888)) rejected <= 1;
+                        if (outside_norm(low,23'd261692) ||
+                            outside_norm(result,23'd261888)) rejected <= 1;
                         if (hint) begin
                             if (hints == 55) rejected <= 1;
                             else hints <= hints+1'b1;

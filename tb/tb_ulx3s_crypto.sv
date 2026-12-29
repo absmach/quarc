@@ -24,6 +24,9 @@ module tb_ulx3s_crypto;
         end
     end
     localparam integer RawExpected = 192;
+`elsif QUARC_CRYPTO_SIGN
+    // The additional Provisioned-to-Locked transition starts a third batch.
+    localparam integer RawExpected = 192;
 `else
     localparam integer RawExpected = 128;
 `endif
@@ -97,9 +100,37 @@ module tb_ulx3s_crypto;
     endtask
 `endif
     // Exercise transport errors after a real command.
+`ifdef QUARC_CRYPTO_SIGN
+    integer signature_bytes = 0;
+    logic erased = 0;
+    always @(posedge clk) begin
+        if (dut.sign_valid) begin
+            if (dut.soc.policy_state != 2 || !dut.soc.confirmed ||
+                dut.state != dut.Drain || dut.sign_last !== (signature_bytes == 3308))
+                $fatal(1,"invalid signing release");
+            signature_bytes <= signature_bytes + 1;
+        end
+        if (dut.state == dut.Wipe) begin
+            if (dut.sign_fault || dut.soc.sign_key_valid || dut.sign_valid || dut.sign_ready)
+                $fatal(1,"explicit wipe failed to isolate signer");
+            if (dut.sign_wiped) erased <= 1;
+        end
+        if (dut.state == dut.Passed && (!erased || signature_bytes != 3309))
+            $fatal(1,"incomplete signature or wipe");
+    end
+`endif
     logic injected = 0;
     integer expected_reports = 0;
     initial begin
+`ifdef QUARC_CRYPTO_SIGN
+        if ($test$plusargs("sign_fault")) begin
+            wait (dut.state == dut.Message && dut.msg_ready);
+            @(negedge clk);
+            force dut.soc.u_bus.signing_raw_fail = 1;
+            expected_reports = 3;
+            injected = 1;
+        end else
+`endif
         if ($test$plusargs("download_error")) begin
             // Interrupt public key readback after the first successful word.
             wait (dut.enable && !dut.write_bus && dut.addr == 20 && dut.index == 1);
@@ -150,11 +181,11 @@ module tb_ulx3s_crypto;
     end
     initial begin
         wait (led == 3'b100 || led == 3'b010);
-        if (injected != ($test$plusargs("restore_timeout") || $test$plusargs("bad_status") || $test$plusargs("timeout") ||
+        if (injected != ($test$plusargs("sign_fault") || $test$plusargs("restore_timeout") || $test$plusargs("bad_status") || $test$plusargs("timeout") ||
                          $test$plusargs("download_error") || $test$plusargs("upload_error")))
             $fatal(1,"expected fault injection");
         if (led != (injected ? 3'b100 : 3'b010) || reports != (injected ? expected_reports : 3) || dut.grant)
-            $fatal(1,"fixture failure after %0d reports",reports);
+            $fatal(1,"fixture failure after %0d reports, led=%b",reports,led);
         repeat (8) @(posedge clk);
         if (dut.soc.rst_n || dut.soc.u_bus.session_valid || dut.irq)
             $fatal(1,"grant still live");
@@ -163,7 +194,7 @@ module tb_ulx3s_crypto;
             dut.soc.u_bus.private_random.drbg.key !== 0 ||
             dut.soc.u_bus.private_random.drbg.result !== 0)
             $fatal(1,"generator state survived grant revocation");
-        // Fresh startup and lifecycle batches, 53+53+5 words to KEM.
+        // 64 raw words per startup or lifecycle batch, 53+53+5 words to KEM.
         if (!injected && (raw_words != RawExpected || delivered != 111))
             $fatal(1,"unexpected generator counts: raw=%0d delivered=%0d",raw_words,delivered);
 `endif
@@ -175,11 +206,22 @@ module tb_ulx3s_crypto;
             $fatal(1,"incomplete ownership wipe");
         check_erased();
 `endif
+`ifdef QUARC_CRYPTO_SIGN
+        if (injected && signature_bytes != 0) $fatal(1,"release after fault");
+        if (!injected) $display("PASS: verified signing and slot wipe");
+`endif
         if (injected) $display("PASS: ULX3S Crypto failure LED and grant revocation");
         else $display("PASS: ULX3S Crypto APB loopback, session match and grant revocation in %0d clocks",
                       dut.elapsed);
         $finish;
     end
+`ifdef QUARC_CRYPTO_SIGN
+    initial begin
+        repeat (1<<26) @(posedge clk);
+        $fatal(1,"signing fixture timeout at %d",dut.state);
+    end
+`else
     initial #700_000_000 $fatal(1,"fixture timeout");
+`endif
 endmodule
 `default_nettype wire

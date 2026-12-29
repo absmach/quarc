@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Isolated lab fixture. Only the public APB transport is exercised.
+// Isolated lab fixture. Public KEM loopback and optional internal signing self-test.
 // The synthetic platform grant and lifecycle authority are for this image only.
 `default_nettype none
 `timescale 1ns/1ps
@@ -11,14 +11,22 @@ module ulx3s_crypto (
     input wire clk_25mhz,
     output wire [2:0] led
 );
-    typedef enum logic [3:0] {
+`ifdef QUARC_CRYPTO_SIGN
+    localparam integer StateBits = 5, TimerBits = 26;
+`else
+    localparam integer StateBits = 4, TimerBits = 24;
+`endif
+    typedef enum logic [StateBits-1:0] {
+`ifdef QUARC_CRYPTO_SIGN
+        Lock, Generate, Request, Message, Drain, Wipe,
+`endif
         Startup, Poll, Arm, Submit, WaitIrq, Check, Download, Clear,
         Transition, Fetch, Upload, Passed, Failed, WarmReset
     } state_t;
     typedef enum logic [1:0] {KeyGen, Encap, Decap} job_t;
     state_t state = Startup;
     job_t job = KeyGen;
-    logic [23:0] elapsed = 0;
+    logic [TimerBits-1:0] elapsed = 0;
     logic [8:0] index = 0;
     logic [31:0] words [0:295];
     logic [31:0] word_q;
@@ -37,6 +45,19 @@ module ulx3s_crypto (
     wire grant = running && state != Startup;
     assign led = {state == Failed, state == Passed, running};
 
+`ifdef QUARC_CRYPTO_SIGN
+    wire gen_ready, sign_ready, msg_ready, sign_valid, sign_last, sign_wiped, sign_fault;
+    logic [11:0] count = 0;
+    wire transition = state == Transition || state == Lock;
+    wire [1:0] target = state == Lock ? 2'd2 : 2'd1;
+    localparam state_t AfterKem = Lock;
+`else
+    wire transition = state == Transition;
+    wire [1:0] target = 2'd1;
+    wire sign_fault = 0;
+    localparam state_t AfterKem = Passed;
+`endif
+
     quarc_top #(.IBEX_REGFILE(1)) soc (
         .clk_25mhz(clk_25mhz), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
@@ -46,9 +67,19 @@ module ulx3s_crypto (
 `endif
         .warm_reset_i(state == WarmReset),
 `endif
+`ifdef QUARC_CRYPTO_SIGN
+        .sign_access(grant), .sign_generate_grant(grant), .sign_grant(grant),
+        .sign_owner(32'd1), .sign_wipe(state == Wipe),
+        .sign_generate(state == Generate), .sign_generate_ready(gen_ready),
+        .sign_request(state == Request), .sign_ready, .sign_key_valid(),
+        .sign_pk_addr(11'd0), .sign_pk_byte(), .sign_fault, .sign_timeout(), .sign_wiped,
+        .sign_length(32'd16), .sign_message(count[7:0]), .sign_message_last(count == 15),
+        .sign_message_valid(state == Message), .sign_message_ready(msg_ready),
+        .sign_accept(state == Drain), .sign_byte(), .sign_valid, .sign_last,
+`endif
         .access_i(grant), .abort_i(1'b0), .slot_mask(8'h03),
-        .timeout_o(timeout_fault), .lc_transition(state == Transition),
-        .lc_authorized(1'b1), .lc_root_valid(1'b1), .lc_target(2'd1),
+        .timeout_o(timeout_fault), .lc_transition(transition),
+        .lc_authorized(1'b1), .lc_root_valid(1'b1), .lc_target(target),
         .psel(select_bus), .penable(enable), .pwrite(write_bus), .paddr(addr),
         .pprot(3'b001), .pstrb(write_bus ? 4'hf : 4'h0), .pwdata(data),
         .pready(ready), .pslverr(err), .irq(irq), .prdata(result)
@@ -79,7 +110,7 @@ module ulx3s_crypto (
 
     always_ff @(posedge clk_25mhz) begin
         if (running) elapsed <= elapsed + 1'b1;
-        if (&elapsed || (grant && (timeout_fault || storage_fault))) begin
+        if (&elapsed || (grant && (timeout_fault || storage_fault || sign_fault))) begin
             state <= Failed;
             enable <= 0;
         end else if (select_bus) begin
@@ -114,7 +145,8 @@ module ulx3s_crypto (
 `else
                         Encap: begin job <= Decap; state <= Fetch; end
 `endif
-                        default: state <= Passed;
+                        Decap: state <= AfterKem;
+                        default: state <= Failed;
                     endcase
                     Upload: begin
                         if (index == (job == Encap ? 295 : 271)) begin
@@ -133,6 +165,23 @@ module ulx3s_crypto (
             WaitIrq: if (irq) state <= Check;
             Transition, WarmReset: state <= Poll;
             Fetch: state <= Upload;
+`ifdef QUARC_CRYPTO_SIGN
+            // Lock after the KEM session check. The managed service verifies
+            // the signature internally before the first byte can be drained.
+            Lock: state <= Generate;
+            Generate: if (gen_ready) state <= Request;
+            Request: if (sign_ready) state <= Message;
+            Message: if (msg_ready) begin
+                count <= count + 1'b1;
+                if (count == 15) begin count <= 0; state <= Drain; end
+            end
+            Drain: if (sign_valid) begin
+                if (sign_last != (count == 3308)) state <= Failed;
+                else if (sign_last) state <= Wipe;
+                else count <= count + 1'b1;
+            end
+            Wipe: if (sign_wiped) state <= Passed;
+`endif
             Passed, Failed: ;
             default: state <= Failed;
         endcase

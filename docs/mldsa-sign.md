@@ -52,6 +52,12 @@ attempt advances the mask counter by five. The counter cannot wrap.
 Only an accepted signature can enter the output state, after the
 polynomial and mask workspace has been cleared.
 
+The S2 pass writes each adjusted coefficient to the existing workspace.
+The T0 pass checks its low part when it reads that coefficient back for
+hint generation. This separates the modular addition from the low-part
+check without extra storage or cycles. The testbench compares each of
+the 1,536 readbacks with its S2 write on every attempt.
+
 ## Reproduction
 
 ```sh

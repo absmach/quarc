@@ -4,7 +4,11 @@ The [managed service](../rtl/crypto/quarc_managed_sign.sv) wraps one
 [volatile signing slot](mldsa-sign.md), the private SHA-256 conditioner
 and HMAC_DRBG, and a separate [verification instance](mldsa-verify.md).
 The [file list](../rtl/crypto/quarc_managed_sign.f) builds a standalone
-SystemVerilog top. The SE and board images have no command path to it.
+SystemVerilog top. The SE has no host command path to it. The optional [ULX3S
+signing fixture](guides/ulx3s-crypto.md#combined-kem-and-signing-fixture)
+uses a fixed internal client. An explicit wipe stops the deadline counter
+and blocks outputs through the service wipe input while retaining the
+owner grant. Independent authorization loss still triggers denial.
 
 The [combined Crypto reference SoC](#combined-routed-timing) met the 25 MHz
 target on one out-of-context ECP5-85K route with shared PMP comparisons.
@@ -1055,5 +1059,6 @@ clock-to-output, 13.258 ns of logic and 20.764 ns of routing. The
 pre-route Ibex path did not determine the routed maximum.
 
 This is a single out-of-context result. It excludes board I/O timing
-and the future authenticated supervisor. The narrow margin warrants
-a fresh check with the board wrapper and constraints before deployment.
+and the future authenticated supervisor. The subsequent [ULX3S lab build](guides/ulx3s-crypto.md#signing-image-timing)
+uses the revised signer and a fixed internal client. Repeat timing with
+the authenticated supervisor before deployment.

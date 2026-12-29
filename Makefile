@@ -631,7 +631,21 @@ timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing
 
 # Board-only lab fixture, excluded from the reusable IP packages.
 ULX_CRYPTO := boards/ulx3s_crypto.sv
-ULX_LAB := ulx3s-managed-kem
+ULX_LAB := ulx3s-managed-kem ulx3s-crypto-sign
+ULX_SIGN_FLAGS := $(SIGN_SOC_FLAGS) -DQUARC_SIGN_LANE_XOF -DQUARC_REGISTER_FETCH
+ULX_SIGN_RTL := $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) $(ULX_CRYPTO)
+ULX_SIGN_DEPS := build/pmp/ibex.v $(ULX_SIGN_RTL) fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
+
+.PHONY: test-ulx3s-crypto-sign
+test-ulx3s-crypto-sign: SIM_OPT = -O2
+test-ulx3s-crypto-sign: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(SOC_SIM)) tb/tb_ulx3s_crypto.sv
+	$(call run-sim,ulx3s-crypto-sign,tb_ulx3s_crypto,$(ULX_SIGN_FLAGS) $(subst $(IBEX_V),build/pmp/ibex.v,$(SOC_SIM)) $(ULX_SIGN_RTL) tb/tb_ulx3s_crypto.sv)
+	$(if $(filter verilator,$(SIM)),build/vl/ulx3s-crypto-sign/Vtb_ulx3s_crypto,vvp build/sim_ulx3s-crypto-sign.vvp) +sign_fault
+
+build/ulx3s-crypto-sign.json: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(ALL_SRCS))
+	yosys -ql build/ulx3s-crypto-sign-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),build/pmp/ibex.v,$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(ULX_SIGN_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SIGN_RTL); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp; check -assert"
+	mv $@.tmp $@
+
 ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained ulx3s-crypto-fram
 ULX_FRAM := $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_fram_kue.sv
 test-ulx3s-crypto-fram build/ulx3s-crypto-fram.json: $(ULX_FRAM)
@@ -660,8 +674,9 @@ ULX_CRYPTO_SEEDS ?= 1
 ULX_CLOCK = '$$glbnet$$clk_25mhz$$TRELLIS_IO_IN'
 
 # Publish a pair only when routing and the independent clock check pass.
+ULX_ROUTER := --threads 1 --router router1
 define route-ulx-crypto
-	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --threads 1 --router router1 \
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 $(ULX_ROUTER) \
 		--seed $* --freq 25 --ignore-loops --json $< --lpf $(word 2,$^) \
 		--textcfg $(basename $@).config.tmp --report $(basename $@).json.tmp \
 		>$(basename $@).log 2>&1 || { tail -20 $(basename $@).log; exit 1; }
@@ -669,6 +684,11 @@ define route-ulx-crypto
 	mv $(basename $@).config.tmp $(basename $@).config
 	mv $(basename $@).json.tmp $(basename $@).json
 endef
+ULX_SIGN_OUTPUTS := build/ulx3s-crypto-sign-seed%.json build/ulx3s-crypto-sign-seed%.config
+$(ULX_SIGN_OUTPUTS): private ULX_ROUTER := --threads 2 --parallel-refine --placer-heap-beta 0.55 --router router2 --router2-alt-weights
+$(ULX_SIGN_OUTPUTS) &: build/ulx3s-crypto-sign.json boards/ulx3s.lpf scripts/check_entropy_rings.py
+	python3 scripts/check_entropy_rings.py $<
+	$(route-ulx-crypto)
 build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-crypto.json boards/ulx3s.lpf
 	$(route-ulx-crypto)
 build/ulx3s-crypto-fram-seed%.json build/ulx3s-crypto-fram-seed%.config &: build/ulx3s-crypto-fram.json build/se-fram.lpf

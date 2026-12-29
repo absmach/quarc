@@ -293,8 +293,12 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   saved 4,433 cells and pass 18 congestion fell from 1,132 wires to 212.
 - [x] Verify the [combined design at 25 MHz after routing](managed-sign.md#combined-routed-timing).
   Seed 1 reached 25.09 MHz out of context with 0.148 ns of setup slack.
-- [ ] Check timing margin on the signer polynomial RAM to rejection path
-  with board constraints. Preserve immediate revocation and PMP checks.
+- [x] Move the low-part check to workspace readback and route the
+  [combined ULX3S fixture](guides/ulx3s-crypto.md#signing-image-timing).
+  Seed 1 reached 27.81 MHz with 4.04 ns slack. The critical path moved
+  to Ibex. Explicit wipe, policy revocation and fault tests passed.
+- [ ] Run the KEM and signing fixture on a physical ULX3S and record the
+  image checksum, board revision, LED sequence and time to completion.
 - [ ] Connect an authenticated supervisor and validate on hardware.
 
 ## 4. Physical validation

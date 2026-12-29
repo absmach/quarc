@@ -3,8 +3,9 @@
 The [board fixture](../../boards/ulx3s_crypto.sv) drives the public
 [APB mailbox](../crypto-mailbox.md) from a local state machine. Only the
 25 MHz clock and three status LEDs connect to pins. The test grants slots
-0 and 1 locally and supplies synthetic lifecycle authority for a single
-Manufacturing to Provisioned transition. Keep this image on an isolated
+0 and 1 locally and supplies synthetic lifecycle authority. The KEM fixture
+advances from Manufacturing to Provisioned. The signing variant then
+advances to Locked. Keep this image on an isolated
 evaluation board. It has no authenticated provisioning source.
 
 ## Build and run
@@ -58,6 +59,63 @@ There is no hardware
 session comparator or external session readback. The fixture cannot
 qualify entropy, leakage resistance or physical erasure. Board results
 are separate from [out-of-context timing](../crypto-mailbox.md#integrated-ecp5-timing).
+
+## Combined KEM and signing fixture
+
+The optional `ulx3s-crypto-sign` image pairs the KEM loopback with an
+internal ML-DSA-65 client. It uses registered fetch, shared PMP bounds,
+the lane-serial SHAKE implementation and two private generators.
+The lab client has fixed local authority. It exposes no host signing
+command or key material.
+
+```sh
+make -j1 test-ulx3s-crypto-sign
+make -j1 timing-ulx3s-crypto-sign
+make -j1 bitstream-ulx3s-crypto-sign
+```
+
+After the third KEM report, the fixture requests Locked, generates a
+volatile signing key and signs bytes 0 through 15. The managed service
+verifies the signature internally. The fixture checks the final marker
+on byte 3,309, requests erasure and waits for the wipe acknowledgement
+before lighting LED 010. The overall deadline is 2^26 clocks (about
+2.68 seconds). The independent signing watchdog remains enabled.
+A service fault or framing failure selects LED 100 and revokes access.
+
+Verilator completed the sequence in 4,586,672 clocks. A second run
+injected a signing entropy alarm during message transfer. The failure
+LED lit and no signature byte was released. The simulation also checked
+three KEM entropy batches of 64 words and 111 words delivered to KEM.
+Before routing, the build checks that the CPU, KEM and signing noise
+sources retain 24 distinct ring loops in the mapped design. This checks
+connectivity only. Physical entropy qualification is still required.
+
+### Signing image timing
+
+The seed 1 board build used Yosys 0.72+34 and nextpnr-ecp5
+0.11.1-218-g0989c9d4 with the ULX3S LPF, ECP5-85K CABGA381 speed 6,
+two threads, parallel refinement, HeAP beta 0.55 and router2 alternate
+weights. Routing completed on pass 254 with no overused wires.
+
+| Measurement | Result |
+|---|---:|
+| Target clock | 25 MHz |
+| Routed maximum | 27.81 MHz |
+| Setup slack | +4.04 ns |
+| TRELLIS_COMB | 66,311 / 83,640 |
+| TRELLIS_FF | 24,382 |
+| DP16KD | 95 |
+| MULT18X18D | 32 |
+
+The longest synchronous path took 35.960 ns between the Ibex instruction
+and load/store control register banks. The earlier 25.09 MHz result
+used a different top and placement. The timing difference cannot be
+attributed solely to moving the low-part check.
+
+The generated `build/ulx3s-crypto-sign.bit` was 2,147,935 bytes. SHA-256
+for this build was
+`cb5a120cad18f12b6aedeff7f922b666f08f1b0a6492915d1d1bcaafa9b88c1d`.
+The image has yet to run on a physical board.
 
 ## Board build evidence, 26 December 2026
 

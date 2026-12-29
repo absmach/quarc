@@ -374,8 +374,12 @@ module quarc_bus #(
 `ifdef QUARC_CRYPTO_SIGN
     // The slot and verifier must be able to finish overwriting RAM even
     // when the CPU and mailbox remain in reset after a lost grant.
-    wire signing_epoch = rst_n && sign_access && !blocked && lc_state == 2 &&
-                         !lc_pending && !lc_transition && !lc_wipe && !sign_wipe;
+    // A requested wipe stops the watchdog and immediately isolates all
+    // service outputs via wipe_i. Withdrawing the grant as well would
+    // report an ownership fault on every occupied slot being erased.
+    wire signing_grant = rst_n && sign_access && !blocked && lc_state == 2 &&
+                         !lc_pending && !lc_transition && !lc_wipe;
+    wire signing_epoch = signing_grant && !sign_wipe;
     wire signing_raw_ready, signing_raw_valid, signing_raw_fail;
     wire [31:0] signing_raw_word;
     kem_entropy signing_entropy (
@@ -408,7 +412,7 @@ module quarc_bus #(
         .policy_valid_i(policy_ready), .policy_fault_i(!policy_match),
         .lifecycle_fault_i(lc_fault), .policy_state_i(policy_state), .lifecycle_i(lc_state),
         .boot_confirmed_i(boot_confirmed), .transition_i(lc_transition || lc_pending),
-        .grant_i(signing_epoch), .owner_i(sign_owner),
+        .grant_i(signing_grant), .owner_i(sign_owner),
         .generate_grant_i(sign_generate_grant), .sign_grant_i(sign_grant),
         .raw_ready(signing_raw_ready), .raw_valid(signing_raw_valid),
         .raw_fail(signing_raw_fail), .raw_word(signing_raw_word),
