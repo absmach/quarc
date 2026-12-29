@@ -3,55 +3,10 @@
 `default_nettype none
 module tb_mldsa_recovery;
     localparam bit Internal = 1;
+    logic recovery_protected_i=0;
     `include "tb/mldsa_boot_fixture.svh"
 
-    task automatic record_at(input integer id);
-        if ($fseek(fd,64,0)!=0) $fatal(1,"seek");
-        for (integer n=0;n<=id;n++) load_record();
-    endtask
-    task automatic stage(input integer id, input logic rescue);
-        record_at(id);
-        recovery_load_i=rescue;
-        source_i=header[321:320];
-        if (rescue) recovery_version_i=header[319:288];
-        else version_i=header[319:288];
-        load_i=1;
-        tick();
-        load_i=0;
-        #1;
-        valid_i=1;
-        for (integer n=0;n<words_i;n++) begin
-            if (!data_ready_o) $fatal(1,"loader");
-            data_i={image[n*4+3],image[n*4+2],image[n*4+1],image[n*4]};
-            if (test_id==2 && rescue && n==0) data_i ^= 1;
-            last_i=n==words_i-1;
-            tick();
-        end
-        valid_i=0;
-        last_i=0;
-    endtask
-    task automatic authenticate(input integer id, input logic rescue, corrupt);
-        record_at(id);
-        while (!auth_ready_o && !fault_o) tick();
-        if (fault_o || recovery_auth_o!==rescue || recovery_verified_o===rescue)
-            $fatal(1,"unexpected auth phase %d",test_id);
-        for (integer n=0;n<5261;n++) begin
-            if (n==1952) begin
-                auth_valid_i=0;
-                tick();
-            end
-            auth_valid_i=1;
-            auth_byte_i=auth[n];
-            if (corrupt && n==1952) auth_byte_i ^= 1;
-            auth_last_i=n==5260 || test_id==5;
-            while (!auth_ready_o && !fault_o) tick();
-            if (fault_o) $fatal(1,"stream");
-            tick();
-            if (test_id==5) n=5261;
-        end
-        auth_valid_i=0;
-        auth_last_i=0;
-    endtask
+    `include "tb/mldsa_pair_fixture.svh"
     task automatic pair(input integer scenario, candidate, rescue);
         test_id=scenario;
         restart(0);
@@ -131,6 +86,8 @@ module tb_mldsa_recovery;
         pair(8,1,3); // lost protection during trial
         pair(9,3,1); // recovery v6 cannot cover v8
         pair(10,1,3); // recovery v8 covers v6, external approval low
+        if ({pair_signer_o,pair_attempt_o,pair_recovery_version_o} !== 0)
+            $fatal(1,"mixed signers authorized retirement");
         $fclose(fd);
         $display("PASS ML-DSA recovery authentication and floor publication");
         $finish;

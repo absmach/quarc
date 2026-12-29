@@ -120,6 +120,84 @@ The platform still selects and boots a fallback after a failed attempt.
 This profile neither installs flash contents nor automatically redirects
 execution to the second window.
 
+## Signing-key retirement evidence
+
+A protected supervisor can use the dual-window verifier to check whether
+one provisioned key can cover both images after the other key retires.
+Each successful, role-qualified verdict records the matching slot in
+the pinned anchor pair. Both slots must match, both keys must still
+be active, and the release must be confirmed at its exact version.
+The verified recovery version must cover that version.
+
+| Private output | Meaning when eligible |
+|---|---|
+| `pair_signer_o` | Common verified signer identifier, nonzero |
+| `pair_attempt_o` | Attempt captured at boot start |
+| `pair_recovery_version_o` | Version bound by the recovery verifier |
+| `floor_o` | Existing policy output, equal to the confirmed release version |
+
+The three pair outputs return zero in the single-window profile, before
+confirmation, for mixed signers, after retirement or on loss of trust,
+execution permission or recovery protection. Mixed signatures can still
+authorize an ordinary boot. Keep these outputs private.
+
+The [rotation fixture](../tb/tb_mldsa_rotation.sv) connects the verifier
+to the [hardware maintenance supervisor](rot-storage.md#retirement-supervisor)
+and shared storage controller. The supervisor compares the authorized
+attempt and independently sensed floor, captures both anchors and the
+verified recovery version, then requests isolation. It supplies the
+surviving signer for both roles after the boot client resets.
+
+The fixture uses the signed QMR1 verdict and write interlock. It models
+the protected device inputs, media, policy sensing, isolation and
+physical OTP responses. A platform must
+keep the verified images protected through readback. The pair outputs
+alone cannot authorize an irreversible write. This two-anchor scheme
+permits one retirement. It cannot enroll another replacement.
+
+## QMR1 retirement authorization
+
+Enable both `VerifyRecovery` and `VerifyRetirement` for this optional
+profile. The latter defaults off. After confirmation the boot verifier
+can process **one** separate pure ML-DSA-65 proof with an empty context.
+The [reference encoder](../scripts/mldsa_retire.py) and hardware assemble
+the same 204 bytes. Integers are unsigned and big-endian.
+
+| Offset | Signed field |
+|---:|---|
+| 0 | ASCII QMR1 |
+| 4 | Target, boot attempt, media epoch and retirement mask, four 32-bit words |
+| 20 | Device identifier, 16 bytes |
+| 36 | Fresh challenge, 16 bytes |
+| 52 | Sealed primary and backup identifiers, 32 bytes each |
+| 116 | Release QMB1 bytes 8 through 51, including the measured digest |
+| 160 | Recovery QMB1 bytes 8 through 51, including the measured digest |
+
+Supply immutable nonzero device and authority identifiers. Pin the
+authority independently of both boot anchors. Use the same signer ID
+encoding as QMB1. The target mask retires the other anchor, 1 for
+primary or 2 for backup. A trusted source must issue a fresh nonzero
+challenge for every request, including after cold reset. Never let a
+host choose or replay challenges. Keep the signed inputs stable through
+the transaction. The platform must retire the challenge even on failure.
+
+Freeze both slots and the selector before staging as specified by the
+[interlock](rot-storage.md#retirement-supervisor). With `retire_ready_o`
+high, pulse `retire_start_i` once. Stream the authority public key and
+signature on the existing authentication port, with last on byte 5261.
+The hardware supplies the message and reuses the boot verifier. Its
+one-cycle `verified_retire_o` drives the interlock directly. The interlock
+holds the grant across boot-client reset. A denied job cannot retry
+before reset. A stalled stream grants nothing. Abort on a platform deadline.
+A maintenance verdict never serves as a boot verdict.
+
+The [public fixture](../tb/vectors/mldsa-retire.bin) contains the test
+authority identifier, public key and signature. Generate an independent
+fixture against the checked-in boot vectors with
+`python3 scripts/mldsa_retire.py --fixture build/new-retire.bin`.
+Only the simulation loads its expected authority from the fixture.
+Production hardware must never accept that identifier from the caller.
+
 ## Verification
 
 ```sh
@@ -127,9 +205,23 @@ make -j1 test-mldsa-boot SIM=verilator
 make -j1 test-mldsa-boot SIM=icarus
 make -j1 test-mldsa-recovery SIM=verilator
 make -j1 test-mldsa-recovery SIM=icarus
+make -j1 test-mldsa-rotation SIM=verilator
+make -j1 test-mldsa-rotation SIM=icarus
+make -j1 build/mldsa-rotation.json
 make -j1 timing-mldsa-boot
 make -j1 timing-mldsa-recovery
 ```
+
+The rotation test passed in Icarus and Verilator. It provisions the two
+public identifiers in reverse fixture order, interrupts after the first write, resumes, seals and
+checks that the factory path stays closed after cold reset. The backup
+authenticates a version-5 release and independent version-7 recovery.
+A valid QMR1 signature with a different challenge leaves the grant low.
+The matching challenge authorizes retirement on a fresh attempt.
+After primary retirement and cold reset, a version-6 release passes
+signature and role checks but fails signer authorization. The retained
+backup boots successfully. The mixed-key case in the recovery test
+checks that confirmation produces no retirement evidence.
 
 The [bench](../tb/tb_mldsa_boot.sv) models the protected banks and anchor
 sense interface. It checks instruction fetches on synthetic images of
@@ -170,4 +262,11 @@ CABGA381 speed grade 6 route with seed 2 and router1.
 This includes staging RAM, SHA-256, the ML-DSA verifier, anchor reader
 and RoT policy logic. It excludes the processor, physical anchor and
 policy media, flash controller and board I/O timing. No hardware was
-programmed. The dual-window configuration has no routing result yet.
+programmed.
+
+On 29 December 2026 the dual-window configuration with QMR1 enabled
+passed ECP5 synthesis and structural checks. Yosys reported 19,667 LUT4s,
+7,748 flip-flops, 24 DP16KD blocks and four MULT18X18D multipliers for
+`quarc_mldsa_boot`. This includes the shared verifier and two 16 KiB
+windows. The external interlock, maintenance supervisor and storage
+controller are separate. Routed timing remains unmeasured.

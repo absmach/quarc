@@ -1,8 +1,9 @@
 # Quarc IP release plan
 
 [Current work order](crypto-first.md) while hardware is unavailable
-is RoT, then Crypto, then software. RoT storage and boot integration
-are active. Track physical qualification separately for each product.
+is RoT, then Crypto, then software. Crypto is active against the
+[RoT draft.2 baseline](rot-package.md#board-independent-baseline-and-hardware-handoff).
+Track physical qualification separately for each product.
 
 These are proposed engineering milestones. A version here is a target,
 not a published release or a certification claim. Track delivered work

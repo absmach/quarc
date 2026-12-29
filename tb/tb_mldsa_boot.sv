@@ -3,6 +3,7 @@
 `default_nettype none
 module tb_mldsa_boot;
     localparam bit Internal = 0;
+    logic recovery_protected_i=0;
     `include "tb/mldsa_boot_fixture.svh"
     task automatic boot(input integer scenario,input logic success);
         test_id=scenario;

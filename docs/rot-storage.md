@@ -73,6 +73,70 @@ be needed before cold recovery. Cold reset clears local history. The
 adapter must guarantee durable, fresh state and drain stale replies,
 including replies that could coincide with a new request.
 
+## Retirement supervisor
+
+Add `-f rtl/rot/quarc_rot_maintenance.f` for the optional
+[retirement supervisor](../rtl/rot/quarc_rot_maintenance.sv). It transfers
+one confirmed boot decision across client isolation. Its inputs are
+private, synchronous hardware signals. The platform authenticates each
+job independently and supplies the grant, target and authorized attempt.
+The supervisor has no command decoder or authority to grant a job.
+
+The same list includes [quarc_rot_freeze](../rtl/rot/quarc_rot_freeze.sv).
+Route **all** slot A, slot B and selector mutation strobes through
+`write_i[2:0]` and drive the adapter only from `write_o`. Include erase,
+program, remap, repair, DMA and debug access in this arbitration.
+`media_idle_i` means no outstanding mutations. Read-only staging may
+continue. Keep the epoch and error indication independent of these outputs.
+
+After reset provide a quiet edge with freeze and verdict low. Pulse
+`freeze_i` after draining writes and **before** reading the images.
+Use `protected_o` for the verifier and supervisor lock inputs. A write
+request during freeze is suppressed. A changed epoch, busy writer, error
+or attempted mutation withdraws protection and halts the session. A
+trusted verifier supplies a single one-hot `verified_retire_i` pulse
+for this frozen pair. Only then can capture, grant and target reach the
+supervisor. Connect its completion and fault back to the interlock.
+Keep both modules on the same maintenance reset, separate from the boot
+client. Writes remain blocked through completion or failure until reset.
+Hold external writers in reset during platform recovery. An unmediated
+write path or an independently reset lock breaks this contract.
+
+Run `make formal-rot_freeze` to check exclusion, target retention, epoch
+continuity, and the requirement for a verified pulse before a held grant.
+
+1. Sample both grant and capture low after reset or abort. While both
+   images and their mapping are locked, pulse capture for one cycle.
+   Supply the confirmed floor, common verified signer, attempt and
+   recovery version from the boot verifier. Zero signer means ineligible.
+   Independently supply valid Locked policy, current floor and fresh
+   sealed anchors. The target must leave the verified signer active.
+2. Hold grant, target, attempt, policy, media protection and epoch
+   through completion. The epoch must cover both images and their
+   mapping, change on every modification and never wrap within a job.
+   Withdraw protection on any loss of integrity or continuity.
+3. On `isolate_o`, block execution, debug and other writers. Reset the boot
+   client separately. Acknowledge actual isolation on `isolated_i` and
+   drain sense validity. Maintain the independent policy and media lock.
+4. Use `enable_o` to select and release the storage retirement client
+   from reset, grant it ownership and qualify both signer decisions.
+   Keep the shared controller reset between owners. Connect `start_o`
+   to storage start, `signer_o` to both signer ports, the independent
+   floor to release version and `recovery_version_o` to recovery version.
+   Feed back ready, done, fault and the fresh adapter snapshot.
+5. The supervisor compares both identities before launch and throughout
+   programming. Success pulses for one cycle after verified readback.
+   Success and fault hold isolation until reset or abort. External reset
+   logic must keep execution blocked through fresh boot authorization.
+   A withdrawn request cannot undo a physical pulse already issued.
+   Drain the adapter and recover durable state before retrying.
+
+Run `make test-rot-maintenance` for the [storage integration cases](../tb/tb_rot_maintenance.sv)
+and `make formal-rot_maintenance` for the [supervisor proof](../formal/rot_maintenance.sby).
+The proof checks capture, isolation, held evidence and terminal states
+with arbitrary inputs after cold reset. It assumes no physical storage
+behavior and covers both retirement targets and a changed media epoch.
+
 ## Verification
 
 Run `make test-rot-storage` for lint and an [integration test](../tb/tb_rot_storage.sv)

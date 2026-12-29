@@ -230,6 +230,16 @@ module tb_quarc_rot;
         version=7; launch(2); respond(); expect_fail(6);
         bank0={~34'h3_0000_0008,34'h3_0000_0008}; reset_run(); expect_fail(2);
         if (!wipe || debug_en) $fatal(1,"FAIL: RMA");
+        // RMA persists in the selected bank. A pre-existing wipe reply is stale.
+        wiped=1; cold_n=0; tick(); cold_n=1; repeat(6) tick();
+        expect_fail(2);
+        if (!wipe || ready || lc!=3) $fatal(1,"FAIL: stale RMA acknowledgement");
+        wiped=0; tick(); wiped=1; tick();
+        expect_fail(2);
+        if (wipe || ready || |bank_we || selector_we) $fatal(1,"FAIL: RMA isolation");
+        reset_run(); expect_fail(2);
+        if (!wipe) $fatal(1,"FAIL: warm restart needs fresh wipe");
+        wiped=0;
 `ifdef ROT_MAPPED
         // Exercise every physical Q output while the application is authorized.
 `define CHECK_STATE_BIT(N, WRONG) \

@@ -33,10 +33,19 @@
     wire [1:0] lifecycle_o;
     wire [31:0] floor_o;
     wire [3:0] failure_o;
-    logic recovery_load_i=0, recovery_protected_i=0;
+    logic recovery_load_i=0;
     wire recovery_locked_o, recovery_auth_o, recovery_verified_o;
     wire fault_o;
-    quarc_mldsa_boot #(.AddrBits(5), .VerifyRecovery(Internal), .PrimarySources(3'b011)) dut (.*);
+    wire [255:0] pair_signer_o;
+    wire [31:0] pair_attempt_o, pair_recovery_version_o;
+    logic retire_start_i=0;
+    logic [255:0] authority_i=0;
+    logic [127:0] device_i=128'h000102030405060708090a0b0c0d0e0f;
+    logic [127:0] challenge_i=128'h101112131415161718191a1b1c1d1e1f;
+    logic [31:0] media_epoch_i=1;
+    wire retire_ready_o, retire_denied_o;
+    wire [1:0] verified_retire_o;
+    quarc_mldsa_boot #(.AddrBits(5), .VerifyRecovery(Internal), .VerifyRetirement(Internal), .PrimarySources(3'b011)) dut (.*);
     integer fd, cycles=0, writes=0, test_id=0;
     logic [7:0] auth[0:5260], image[0:67];
     logic [415:0] header;
@@ -44,6 +53,9 @@
     always #5 clk_i=!clk_i;
     always @(posedge clk_i) begin
         cycles <= cycles+1;
+        if ((!Internal || !confirmed_o || !app_enable_o || revoked_i!=0 || fault_o) &&
+            {pair_signer_o,pair_attempt_o,pair_recovery_version_o} !== 0)
+            $fatal(1,"ungated retirement evidence");
         if (cycles>12000000) $fatal(1,"timeout case %d phase %d",test_id,dut.phase);
         if (bank_we_o[0]) bank0_i <= bank_data_o;
         if (bank_we_o[1]) bank1_i <= bank_data_o;

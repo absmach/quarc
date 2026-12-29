@@ -1,8 +1,9 @@
 # Secure element roadmap
 
 [Current work order](crypto-first.md) while hardware is unavailable
-is RoT, then Crypto, then software. RoT storage and boot integration
-are active. Track physical qualification separately for each product.
+is RoT, then Crypto, then software. Crypto is active against the
+[RoT draft.2 baseline](rot-package.md#board-independent-baseline-and-hardware-handoff).
+Track physical qualification separately for each product.
 
 See the [IP release plan](release-plan.md) for milestones and exit criteria.
 
@@ -234,6 +235,18 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   and test rollback after confirmation.
 - [x] Authenticate recovery in a second locked QMB1 window and bind its
   signed version to the same attempt before committing a new floor.
+- [x] Connect [dual-image signer evidence](mldsa-boot.md#signing-key-retirement-evidence)
+  to the retirement controller in simulation. Resume interrupted factory
+  enrollment, seal the anchors and reject a valid signature from the
+  retired primary after cold reset. Confirm that the backup still boots.
+- [x] Bind verified retirement evidence to a held maintenance grant in
+  the [hardware supervisor](rot-storage.md#retirement-supervisor).
+  Check isolation, policy, media epoch and fresh anchors through readback.
+- [x] Authenticate a [QMR1 retirement job](mldsa-boot.md#qmr1-retirement-authorization)
+  with the existing ML-DSA verifier. Block writes to both slots and the
+  selector and reject a request signed for another challenge.
+- [ ] Qualify challenge freshness, immutable authority provisioning and
+  write exclusion on the platform adapter, including resets and DMA.
 - [ ] Validate signed boot and fallback with a physical storage adapter.
   Check persistent protection and power interruption during publication.
 - [x] Implement [ML-DSA-65 key generation](mldsa-keygen.md) with a

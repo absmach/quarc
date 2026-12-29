@@ -92,7 +92,9 @@ module quarc_mldsa_poly (
             // 2^23 = 8191 (mod q). Three folds leave a residue below 2q.
             Fold1, Fold2, Fold3: begin
                 product <= {10'b0,folded};
-                state <= state == Fold1 ? Fold2 : state == Fold2 ? Fold3 : Reduce;
+                if (state == Fold1) state <= Fold2;
+                else if (state == Fold2) state <= Fold3;
+                else state <= Reduce;
             end
             Reduce: begin
                 reduced <= canonical[22:0];

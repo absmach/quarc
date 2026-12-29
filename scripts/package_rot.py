@@ -4,7 +4,7 @@ import argparse
 
 from package_ip import finish, git, package, read_sources
 
-VERSION = "0.1.0-draft.1"
+VERSION = "0.1.0-draft.2"
 NAME = f"quarc-rot-{VERSION}"
 LISTS = {
     "quarc_rot_boot": "rtl/rot/quarc_rot_boot.f",
@@ -25,6 +25,7 @@ LISTS = {
     "quarc_policy_media": "rtl/rot/quarc_policy_media.f",
     "quarc_policy_nvm": "rtl/rot/quarc_policy_nvm.f",
     "quarc_rot_v1": "rtl/rot/quarc_rot_v1.f",
+    "quarc_rot_maintenance": "rtl/rot/quarc_rot_maintenance.f",
     "quarc_rot_storage": "rtl/rot/quarc_rot_storage.f",
 }
 # No directory scans. New design files and fixtures require explicit review.
@@ -51,6 +52,7 @@ rtl/rot/quarc_policy_nvm.sv tb/tb_policy_nvm.sv formal/policy_nvm.sby
 rtl/policy_store.sv rtl/lifecycle.sv rtl/rollback.sv rtl/rot/quarc_rot_v1.sv
 rtl/rot/quarc_rot_anchors.sv rtl/rot/quarc_rot_provision.sv
 rtl/rot/quarc_rot_retire.sv rtl/rot/quarc_rot_storage.sv
+rtl/rot/quarc_rot_freeze.sv rtl/rot/quarc_rot_maintenance.sv formal/rot_maintenance.sby formal/rot_freeze.sby tb/tb_rot_maintenance.sv
 tb/tb_quarc_rot.sv tb/vectors/rot-handoff.csv tb/tb_rot_anchors.sv
 tb/tb_rot_provision.sv tb/tb_rot_retire.sv tb/tb_rot_storage.sv
 tb/synth/rot_extended.sv scripts/rot_ecp5.py

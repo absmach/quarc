@@ -26,6 +26,31 @@ These lengths are experimental. A digest length does not establish
 the entropy of its input or the independence of the two batches.
 The KEM's own conditioning and masking stages remain in place.
 
+### Engineering budget for the 25 MHz configuration
+
+The [TRNG](../rtl/trng.sv) samples every 64 clocks. Its health-test
+design assumes 0.5 bit of min-entropy per sample. For budgeting only,
+assume this lower bound holds **conditionally on previous observations**
+for every retained sample, including after stalls and across restarts.
+
+| Phase | Retained raw samples | Assumed input budget | Conditioner output used |
+|---|---:|---:|---:|
+| Startup health tests | 0 of 1,024 | 0 bits | None |
+| Instantiation seed | 1,024 | 512 bits | 256 bits |
+| Instantiation nonce | 1,024 | 512 bits | 128 bits |
+| Each automatic reseed | 1,024 | 512 bits | 256 bits |
+
+At 25 MHz the nominal sample interval is 2.56 µs. A cold start needs at
+least 3,072 sample periods (7.86432 ms) and a fresh reseed batch takes
+1,024 periods (2.62144 ms) from empty. These figures exclude discarded
+samples, interface stalls and hash processing. Do not count samples
+taken while a full raw word waits for collection. Physical qualification
+must establish a conservative rate for the actual retained sequence,
+including repeated restarts and operating corners. Revisit batch sizes
+and health thresholds if the measured bound falls short.
+
+### Request and alarm behavior
+
 After each request the core updates its key and value before releasing
 the first output word. A stalled consumer retains the same word until
 acceptance. The next request waits for the entire 32-word block to drain.
@@ -83,7 +108,11 @@ absent) and returned bits. The outer archive SHA-256 is
 The [adapter bench](../tb/tb_crypto_random.sv) uses an independent
 [Python reference](../scripts/crypto_random_vectors.py) and a one-request
 interval to check automatic reseeding, input stalls, health failure,
-reset during hashing and clearing of private state. The integrated
+reset during hashing and clearing of private state. It injects an alarm
+on the exact cycle a full seed would transfer into the generator, both
+after the 64 startup words and after the next 32 reseed words. It checks
+immediate isolation, a sticky fault and cleared generator state.
+The integrated
 simulation uses simulated noise and the actual firmware and KEM datapath.
 The timing target covers the generator alone on ECP5-85K speed grade 6.
 

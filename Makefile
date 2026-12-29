@@ -96,16 +96,19 @@ test-mldsa-sign-openssl: test-mldsa-sign
 	python3 scripts/mldsa_sign.py --check build/mldsa-signatures.bin
 
 MLDSA_BOOT := $(shell cat rtl/crypto/quarc_mldsa_boot.f)
+SRC_mldsa-rotation := $(MLDSA_BOOT) $(filter-out $(MLDSA_BOOT),$(file <rtl/rot/quarc_rot_storage.f)) $(strip $(file <rtl/rot/quarc_rot_maintenance.f)) tb/tb_mldsa_rotation.sv
+test-mldsa-rotation sim-mldsa-rotation: tb/vectors/mldsa-retire.bin
+test-mldsa-rotation sim-mldsa-rotation test-mldsa-recovery sim-mldsa-recovery: tb/mldsa_pair_fixture.svh
 SRC_mldsa-boot := $(MLDSA_BOOT) tb/tb_mldsa_boot.sv
 SRC_mldsa-recovery := $(MLDSA_BOOT) tb/tb_mldsa_recovery.sv
-test-mldsa-boot sim-mldsa-boot test-mldsa-recovery sim-mldsa-recovery: tb/mldsa_boot_fixture.svh tb/vectors/mldsa-boot.bin rtl/crypto/mldsa_zetas.mem
+test-mldsa-rotation sim-mldsa-rotation test-mldsa-boot sim-mldsa-boot test-mldsa-recovery sim-mldsa-recovery: tb/mldsa_boot_fixture.svh tb/vectors/mldsa-boot.bin rtl/crypto/mldsa_zetas.mem
 SRC_mldsa-verify := rtl/keccak.v $(MLDSA_SV) tb/tb_mldsa_verify.sv
 test-mldsa-verify sim-mldsa-verify: tb/vectors/mldsa65.bin rtl/crypto/mldsa_zetas.mem
 SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -625,8 +628,8 @@ test-crypto-package:
 timing-mldsa-boot timing-mldsa-recovery: timing-%: build/%-route.json
 	python3 scripts/rot_ecp5.py --clock clk_i $<
 
-build/mldsa-boot.json build/mldsa-recovery.json: build/%.json: $(MLDSA_BOOT) rtl/crypto/quarc_mldsa_boot.f rtl/crypto/mldsa_zetas.mem | build
-	yosys -ql build/$*-synth.log -p "read_verilog -sv $(MLDSA_BOOT); chparam -set VerifyRecovery $(if $(filter mldsa-recovery,$*),1,0) quarc_mldsa_boot; synth_ecp5 -top quarc_mldsa_boot -json $@.tmp; check -assert"
+build/mldsa-boot.json build/mldsa-recovery.json build/mldsa-rotation.json: build/%.json: $(MLDSA_BOOT) rtl/crypto/quarc_mldsa_boot.f rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/$*-synth.log -p "read_verilog -sv $(MLDSA_BOOT); chparam -set VerifyRecovery $(if $(filter mldsa-boot,$*),0,1) -set VerifyRetirement $(if $(filter mldsa-rotation,$*),1,0) quarc_mldsa_boot; synth_ecp5 -top quarc_mldsa_boot -json $@.tmp; check -assert"
 	mv $@.tmp $@
 
 SIGN_PROFILES := managed-sign managed-sign-shared

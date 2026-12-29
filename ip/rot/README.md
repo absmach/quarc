@@ -40,6 +40,7 @@ CPU submodule or network access is required.
 | SPI F-RAM evaluation | Add `-f rtl/rot/quarc_policy_fram.f` behind the private NVM controller | [FM25V02A integration](docs/policy-fram.md) |
 | Private NVM controller | Add `-f rtl/rot/quarc_policy_media.f` behind the policy word port | [Media contract](docs/policy-nvm.md#private-media-controller) |
 | Policy plus protected word port | Add `-f rtl/rot/quarc_policy_nvm.f` and connect `quarc_policy_nvm` | `tb/tb_policy_nvm.sv` |
+| [Retirement supervisor](docs/rot-storage.md#retirement-supervisor) | Add `-f rtl/rot/quarc_rot_maintenance.f` to signing-anchor storage | `tb/tb_rot_maintenance.sv` |
 | Policy plus signing anchors | Add `-f rtl/rot/quarc_rot_storage.f` and instantiate `quarc_rot_storage` alongside the policy top | `tb/tb_rot_storage.sv` |
 
 Read `docs/rot.md` before connecting private controls. The storage controller

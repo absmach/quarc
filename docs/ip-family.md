@@ -272,8 +272,9 @@ that expands the trusted computing base or adds a privilege path explicitly.
 | F5 | Product qualification | Matched synthesis, operating corners, system regression, physical tests and documented residual risks |
 
 [Current work order](crypto-first.md) while hardware is unavailable
-is RoT, then Crypto, then software. RoT storage and boot integration
-are active. Track physical qualification separately for each product.
+is RoT, then Crypto, then software. Crypto is active against the
+[RoT draft.2 baseline](rot-package.md#board-independent-baseline-and-hardware-handoff).
+Track physical qualification separately for each product.
 
 Crypto continues with the [existing milestones](ip-block-plan.md#milestones)
 for the key enforcer, accelerator, mailbox and evidence. SE continues with

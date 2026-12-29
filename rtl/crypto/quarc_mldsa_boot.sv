@@ -4,7 +4,7 @@
 `default_nettype none
 module quarc_mldsa_boot #(
     parameter integer AddrBits = 12,
-    parameter bit VerifyRecovery = 0,
+    parameter bit VerifyRecovery = 0, VerifyRetirement = 0,
     parameter logic [31:0] Target = 1,
     parameter logic [2:0] PrimarySources = 3'b111, BackupSources = 3'b111
 ) (
@@ -45,7 +45,18 @@ module quarc_mldsa_boot #(
     output wire [1:0] lifecycle_o,
     output wire [31:0] floor_o,
     output wire [3:0] failure_o,
-    output wire fault_o
+    output wire fault_o,
+    // Private evidence for the maintenance supervisor. Zero outside a
+    // confirmed dual-window boot under one surviving signing authority.
+    output wire [255:0] pair_signer_o,
+    output wire [31:0] pair_attempt_o, pair_recovery_version_o,
+    // Optional QMR1 authorization. Authority and device are immutable roots.
+    input wire retire_start_i,
+    input wire [255:0] authority_i,
+    input wire [127:0] device_i, challenge_i,
+    input wire [31:0] media_epoch_i,
+    output wire retire_ready_o, retire_denied_o,
+    output wire [1:0] verified_retire_o
 );
     typedef enum logic [3:0] {WaitImage, Read, Capture, Pad, Launch, Compress,
         BeginVerify, Auth, Manifest, WaitVerdict, Issued, Failed, NextImage} phase_t;
@@ -130,7 +141,6 @@ module quarc_mldsa_boot #(
     wire accept_start = start_i && start_ready_o;
     assign start_ready_o = phase == WaitImage && protected_pair && policy_ready && verifier_idle && !fault_o;
     wire begin_verify = phase == BeginVerify && policy_ready && !fault_o;
-    assign auth_ready_o = phase == Auth && verifying && verifier_ready && !fault_o;
     wire feeding = phase == Manifest;
     wire bound, binding_fault, binding_ready;
     wire [31:0] bound_version;
@@ -138,18 +148,61 @@ module quarc_mldsa_boot #(
     assign recovery_auth_o = auth_ready_o && checking_rescue;
     assign recovery_verified_o = VerifyRecovery && bound && live && !fault_o;
 
-    quarc_mldsa_verify verifier (
-        .clk(clk_i), .rst_n(live), .abort_i(fault_o), .start(begin_verify || next_verify),
-        .message_bytes(32'd52), .context_bytes(8'd0),
-        .valid(verifying && (feeding || (phase == Auth && auth_valid_i))),
-        .last(feeding && count == 51), .octet(feeding ? header[415:408] : auth_byte_i),
-        .ready(verifier_ready), .idle(verifier_idle), .done(verifier_done),
-        .verified, .signer_o(signer)
-    );
     wire [1:0] role_source = checking_rescue ? rescue_source : source;
     wire role_ok = (signer == primary_i && PrimarySources[role_source]) ||
                    (signer == backup_i && BackupSources[role_source]);
     wire verdict = phase == WaitVerdict && verifying && verifier_done;
+    // The anchor reader pins the pair for the whole attempt. Capture the
+    // matching slot at each verdict before the verifier is reused.
+    logic [1:0] rescue_key, release_key;
+    wire [1:0] matched_key = {signer == backup_i, signer == primary_i};
+    always_ff @(posedge clk_i) begin
+        if (!live || accept_start) begin
+            rescue_key <= 0;
+            release_key <= 0;
+        end else if (verdict && verified && role_ok) begin
+            if (checking_rescue) rescue_key <= matched_key;
+            else release_key <= matched_key;
+        end
+    end
+    wire pair_ok = VerifyRecovery && trust && confirmed_o && app_enable_o &&
+                   recovery_verified_o && revoked_i == 0 && rescue_key == release_key &&
+                   (^release_key) &&
+                   floor_o == version && bound_version >= version;
+    assign pair_signer_o = pair_ok ? (release_key[0] ? primary_i : backup_i) : 0;
+    assign pair_attempt_o = pair_ok ? attempt : 0;
+    assign pair_recovery_version_o = pair_ok ? bound_version : 0;
+
+    // Reuse the idle verifier, byte counter and 52-byte shift register.
+    // Only the two boot phases can ever produce a policy verdict.
+    typedef enum logic [2:0] {JobIdle, Proof, Message, Result, Spent, Denied} job_t;
+    job_t job;
+    wire eligible = VerifyRetirement && pair_ok && phase == Issued &&
+                    authority_i != 0 && !(&authority_i) && authority_i != primary_i &&
+                    authority_i != backup_i && device_i != 0 && challenge_i != 0;
+    wire [1:0] retire = {release_key[0],release_key[1]};
+    assign retire_ready_o = eligible && job == JobIdle && verifier_idle;
+    wire begin_job = retire_ready_o && retire_start_i;
+    wire job_active = VerifyRetirement && (job == Proof || job == Message || job == Result);
+    wire job_feed = job == Message && job_active;
+    wire job_invalid = job_active && (!eligible || retire_start_i ||
+                       (job == Proof && auth_valid_i && verifier_ready && auth_last_i != (count == 5260)));
+    wire approved = eligible && job == Result && !retire_start_i &&
+                    verifier_done && verified && signer == authority_i;
+    assign verified_retire_o = approved ? retire : 0;
+    assign retire_denied_o = VerifyRetirement && live && job == Denied;
+    wire proof = (phase == Auth && verifying) || (job_active && job == Proof);
+    assign auth_ready_o = proof && verifier_ready && !fault_o;
+    quarc_mldsa_verify verifier (
+        .clk(clk_i), .rst_n(live), .abort_i(fault_o), .start(begin_verify || next_verify || begin_job),
+        .message_bytes(begin_job ? 32'd204 : 32'd52), .context_bytes(8'd0),
+        .valid((verifying && feeding) || job_feed || (proof && auth_valid_i)),
+        .last((feeding && count == 51) || (job_feed && count == 203)),
+        .octet(feeding || job_feed ? header[415:408] : auth_byte_i),
+        .ready(verifier_ready), .idle(verifier_idle), .done(verifier_done),
+        .verified, .signer_o(signer)
+    );
+
     if (VerifyRecovery) begin : gen_binding
         quarc_rot_recovery evidence (
             .clk_i, .cold_ni, .rst_ni, .abort_i, .start_i(begin_verify),
@@ -178,7 +231,7 @@ module quarc_mldsa_boot #(
     );
 
     always_ff @(posedge clk_i) begin
-        if (!live) phase <= WaitImage;
+        if (!live) begin phase <= WaitImage; job <= JobIdle; end
         else if (fault_o || binding_fault || (start_i && !start_ready_o) ||
                  (load_i && (rescue_ready || candidate_ready)) ||
                  (phase != WaitImage && phase != Issued &&
@@ -254,7 +307,35 @@ module quarc_mldsa_boot #(
                     else phase <= Failed;
                 end else phase <= Issued;
             end
-            Issued: ;
+            Issued: if (VerifyRetirement) begin
+                if (job_invalid) job <= Denied;
+                else case (job)
+                    JobIdle: if (begin_job) begin
+                        header <= {"QMR1",Target,attempt,media_epoch_i,30'b0,retire,device_i,challenge_i};
+                        count <= 0;
+                        job <= Proof;
+                    end
+                    Proof: if (auth_ready_o && auth_valid_i) begin
+                        if (auth_last_i) begin count <= 0; job <= Message; end
+                        else count <= count+1'b1;
+                    end
+                    Message: if (verifier_ready) begin
+                        case (count)
+                            51: header <= {primary_i,backup_i[255:96]};
+                            103: header <= {backup_i[95:0],30'b0,source,version,length,digest[255:32]};
+                            155: header <= {digest[31:0],30'b0,rescue_source,rescue_version,
+                                            rescue_length,rescue_digest,32'b0};
+                            default: header <= {header[407:0],8'b0};
+                        endcase
+                        count <= count+1'b1;
+                        if (count == 203) job <= Result;
+                    end
+                    Result: if (verifier_done) begin
+                        if (approved) job <= Spent; else job <= Denied;
+                    end
+                    default: ;
+                endcase
+            end
             default: phase <= Failed;
         endcase
     end

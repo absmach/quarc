@@ -15,7 +15,14 @@ and technology bindings from portable IP.
 
 ## Work without a board
 
-### 1. RoT — active
+### 1. RoT — portable evaluation baseline
+
+The [draft.2 handoff](rot-package.md#board-independent-baseline-and-hardware-handoff)
+records the board-independent baseline. Preserve this interface while
+developing Crypto. Keep correctness fixes in scope. Track the host PMP
+signal, processor-level confirmation proof and physical qualification
+separately. The optional [signed retirement profile](mldsa-boot.md#qmr1-retirement-authorization)
+uses the Crypto verifier alongside the generic RoT package.
 
 1. **Protected storage.** Verify the [OTP adapter](policy-counter.md#runtime-macro-adapter),
    monotonic counter, private NVM interface and retained media models.
@@ -35,11 +42,11 @@ and technology bindings from portable IP.
    inputs, fault coverage, port contracts, remaining assumptions and
    the physical test procedure. Track open items in the [roadmap](roadmap.md).
 
-### 2. Crypto
+### 2. Crypto — active
 
 1. Exercise TRNG health checks, conditioning, HMAC_DRBG instantiation,
    reseeding and failure isolation with deterministic sources, published
-   vectors and injected failures. Record the assumed entropy budget.
+   vectors and injected failures. Record the [assumed entropy budget](crypto-random.md#engineering-budget-for-the-25-mhz-configuration).
 2. Integrate durable encrypted key records with trusted authorization,
    modeled roots, rotation, revocation and interrupted-write recovery.
 3. Implement private session handles and derivation, general AES-256-GCM

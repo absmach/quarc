@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-otp test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-otp test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage test-rot-maintenance lint-rot-extended
+prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_maintenance formal-rot_freeze formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -57,6 +57,14 @@ test-rot-retire: | build
 	iverilog -g2012 -s tb_rot_retire -o build/rot-retire.vvp \
 		rtl/rot/quarc_rot_retire.sv rtl/rot/quarc_rot_anchors.sv tb/tb_rot_retire.sv
 	vvp build/rot-retire.vvp
+
+.PHONY: test-rot-maintenance
+test-rot-maintenance: | build
+	verilator --lint-only -Wall rtl/rot/quarc_rot_maintenance.sv
+	verilator --lint-only -Wall rtl/rot/quarc_rot_freeze.sv
+	iverilog -g2012 -s tb_rot_maintenance -o build/rot-maintenance.vvp \
+		-f rtl/rot/quarc_rot_storage.f -f rtl/rot/quarc_rot_maintenance.f tb/tb_rot_maintenance.sv
+	vvp build/rot-maintenance.vvp
 
 .PHONY: test-rot-storage
 test-rot-storage: | build
