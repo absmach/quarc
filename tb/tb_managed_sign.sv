@@ -28,8 +28,14 @@ module tb_managed_sign #(parameter bit SharedXof = 0);
             if (!dut.shared_engine.checking_owner && dut.verify_response !== 0)
                 $fatal(1,"inactive verifier");
             if (wiped || signature_valid || dut.phase == dut.FetchPk && dut.pos == 0)
+`ifdef QUARC_SIGN_LANE_XOF
+                if ({dut.shared_engine.xof.sponge, dut.shared_engine.xof.columns,
+                     dut.shared_engine.xof.row_start, dut.shared_engine.xof.partial} !== 0)
+                    $fatal(1,"lane SHAKE residue");
+`else
                 if (dut.shared_engine.xof.sponge !== 0 ||
                     dut.shared_engine.xof.permutation.state_r !== 0) $fatal(1,"SHAKE residue");
+`endif
         end
     end
     integer cycles=0, fd, checks=0, words=0;
@@ -110,8 +116,12 @@ module tb_managed_sign #(parameter bit SharedXof = 0);
         sign_grant_i=1; message_bytes=4097; tick();
         if (sign_ready) $fatal(1,"size");
         message_bytes=16;
+`ifdef QUARC_SIGN_LANE_XOF
+        fd=$fopen("build/managed-sign-lane.bin","wb");
+`else
         if (SharedXof) fd=$fopen("build/managed-sign-shared.bin","wb");
         else fd=$fopen("build/managed-sign.bin","wb");
+`endif
         if (!fd) $fatal(1,"file");
         for (integer n=0;n<1952;n++) begin
             public_addr=n[10:0];

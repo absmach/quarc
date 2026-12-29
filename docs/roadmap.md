@@ -240,7 +240,62 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   SHAKE configuration against the dedicated build and OpenSSL.
 - [x] Complete the [shared ECP5 route](managed-sign.md#routed-result)
   at 25 MHz. The standalone service reached 28.36 MHz and +4.74 ns slack.
-- [ ] Integrate platform authorization and measure the complete SoC.
+- [x] Bind the [optional Crypto signer](managed-sign.md#crypto-soc-integration)
+  to SoC boot confirmation, lifecycle and trusted fabric grants. Check
+  KEM coexistence, OpenSSL interoperability and RMA during message intake.
+- [x] Measure [combined FPGA resources](managed-sign.md#combined-fpga-capacity). The first build exceeded capacity by 2,070 logic cells.
+- [x] Compact both random generators and repeat packing. The combined
+  profile uses 79,512 of 83,640 logic cells with separate generator state.
+- [x] Save a [diagnostic placement](managed-sign.md#congestion-diagnostic)
+  and identify the estimated Ibex to boot ROM path. Unrefined placement
+  estimates 14.14 MHz. Routing was interrupted with congestion unresolved.
+- [x] Compare [lane-serial SHAKE](managed-sign.md#lane-serial-shake-experiment)
+  with the parallel signer. Combined use fell to 90.3% and the unrefined
+  estimate rose to 15.97 MHz. The Ibex to ROM path remains longest.
+- [x] Prove and simulate [registered instruction fetch](managed-sign.md#registered-instruction-fetch).
+  ROM RSTA improved to 21.332 ns. Ibex writeback now limits the estimate
+  to 15.36 MHz. Keep direct fetch as the default.
+- [x] Compare [Ibex placement locality](managed-sign.md#ibex-placement-locality)
+  across seeds with both fetch options. Best unrefined estimate was
+  16.45 MHz. Region effects varied by seed. Keep constraints opt-in.
+- [x] Reuse [polynomial arithmetic](managed-sign.md#polynomial-datapath-reuse)
+  within each ML-DSA engine. Standalone logic fell from 1,320 to 1,014
+  cells with the same cycle schedule and private memories.
+- [x] Reuse [digest registers](managed-sign.md#signing-digest-storage) and
+  [signature RAM](managed-sign.md#challenge-storage). The combined direct-fetch
+  build reached 85.5% of ECP5-85K logic.
+- [x] [Stream the key header](managed-sign.md#streaming-the-key-header) from
+  the existing slot. Combined logic fell to 69,392 cells and signing
+  saved 256 cycles per request.
+- [x] [Recheck placement after storage reuse](managed-sign.md#timing-after-storage-reuse).
+  nextpnr estimates 19.11 MHz. The SDF estimates 19.07 MHz and the
+  strict cross-check remains unresolved.
+- [x] Complete [refined direct fetch](managed-sign.md#refined-direct-fetch).
+  The estimate rose to 20.77 MHz. The independent SDF gives 20.48 MHz
+  and 412 late setup pins. The Ibex region slowed the quick trial.
+- [x] Compare [refined registered fetch](managed-sign.md#refined-registered-fetch).
+  The estimate rose to 21.85 MHz. The SDF gives 21.32 MHz with all
+  1,042 late pins tracing back to the policy-bank selector.
+- [x] Evaluate [parallel policy checks](managed-sign.md#parallel-policy-comparison-trial).
+  The bottleneck moved to the recovered policy register. Keep the
+  original RTL and the new live-key revocation and wipe tests.
+- [x] Simplify the [DRBG shift enable](managed-sign.md#drbg-shift-enable).
+  Both generators retain immediate revocation and next-clock erasure.
+  All result enable and clear pins met the unrefined 40 ns budget.
+- [x] Complete [parallel registered-fetch refinement](managed-sign.md#parallel-refinement-with-the-simplified-shift-enable).
+  The estimate reached 23.41 MHz with 17 late setup pins.
+- [x] Export delays during placement. The new SDF passes the strict
+  clock comparison. Re-exporting the same checkpoint changed timing.
+- [x] Locate the [routing hotspot and prove shared PMP comparisons](managed-sign.md#routing-congestion-and-pmp-comparator-sharing).
+  The isolated PMP pack saved 1,116 logic cells. The baseline route stalled.
+- [x] Compare shared TOR bounds in the registered-fetch SoC. Locked boot,
+  equivalence, map, lock and revocation tests passed. The integrated pack
+  saved 4,433 cells and pass 18 congestion fell from 1,132 wires to 212.
+- [x] Verify the [combined design at 25 MHz after routing](managed-sign.md#combined-routed-timing).
+  Seed 1 reached 25.09 MHz out of context with 0.148 ns of setup slack.
+- [ ] Check timing margin on the signer polynomial RAM to rejection path
+  with board constraints. Preserve immediate revocation and PMP checks.
+- [ ] Connect an authenticated supervisor and validate on hardware.
 
 ## 4. Physical validation
 

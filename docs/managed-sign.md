@@ -6,6 +6,9 @@ and HMAC_DRBG, and a separate [verification instance](mldsa-verify.md).
 The [file list](../rtl/crypto/quarc_managed_sign.f) builds a standalone
 SystemVerilog top. The SE and board images have no command path to it.
 
+The [combined Crypto reference SoC](#combined-routed-timing) met the 25 MHz
+target on one out-of-context ECP5-85K route with shared PMP comparisons.
+
 ## SHAKE configurations
 
 The default `SharedXof=0` keeps separate SHAKE engines in key generation,
@@ -105,7 +108,9 @@ exclusive ownership, inactive responses and sponge clearing.
 ## ECP5 capacity and timing
 
 Yosys 0.72+34 and nextpnr-ecp5 0.11.1-218 targeted ECP5-85K CABGA381,
-speed grade 6, seed 1 and 25 MHz. Both builds use the same RTL revision.
+speed grade 6, seed 1 and 25 MHz. These standalone measurements predate
+the [compact random generator](crypto-random.md#compact-implementation).
+The combined results below cover both generator revisions.
 The experiment excludes board I/O, the raw entropy source, the host
 interface, Ibex and the rest of the SoC.
 
@@ -168,3 +173,887 @@ received SIGTERM. A router2 trial reached 228 overused wires before
 conflicts rose to 618 at iteration 20. The `place-managed-sign-shared`
 and `timing-managed-sign-shared-quick` experiments keep their artifacts
 separate from the refined result.
+
+## Crypto SoC integration
+
+The repository's optional `QUARC_CRYPTO_SIGN` profile combines the
+shared SHAKE service with the Crypto reference SoC. It keeps Ibex,
+locked PMP and the existing ML-KEM APB mailbox. Both engines have
+their own raw source, conditioner and HMAC_DRBG. The signing ports
+are synchronous internal fabric signals. The packaged Crypto v1
+interface and board builds remain unchanged.
+
+The SoC supplies boot confirmation, policy and lifecycle state.
+A trusted controller supplies `sign_access`, `sign_owner`, the two
+operation grants and message framing as described above. It must
+authenticate the caller and authorize each message. The testbench
+plays this role. There is no host authentication or persistent signing
+key in this profile.
+
+The signer has a separate watchdog for generation and signing, including
+input and output stalls. After 2^25 pending clocks (about 1.34 s at
+25 MHz), it withdraws access and requests erasure. Drop `sign_access`
+to clear the timeout. A lifecycle transition blocks signing immediately.
+On entry to RMA the ROM's mailbox poll loses access and traps to halt.
+Hardware holds lifecycle completion until both engines finish erasing.
+
+```sh
+make -j1 test-crypto-sign-soc-openssl SIM=verilator
+make -j1 area-crypto-sign-soc
+```
+
+The [test](../tb/crypto_sign_soc.svh) provisions a KEM slot over APB,
+enters Locked and supplies deterministic raw words before signing key
+generation. The OpenSSL check derives the expected public key from the
+reference random stream and verifies the signature over bytes 0 through
+15. Use `test-crypto-sign-soc` for the RTL checks alone. This simulation
+does not qualify either physical entropy source.
+
+The combined simulation produced the same 1,952-byte public key and
+3,309-byte signature as the standalone shared service. It then started
+a second signing operation and requested RMA while waiting for message
+input. The test checked immediate output suppression, KEM slot retirement,
+signer wipe completion and all 4,032 bytes of expanded signing key RAM.
+
+| Measured interval | Original cycles | Compact cycles | Compact time at 25 MHz |
+|---|---:|---:|---:|
+| Generation request to key valid | 365,893 | 366,629 | 14.67 ms |
+| Signing request to first verified byte available | 1,588,724 | 1,588,724 | 63.55 ms |
+
+Both generator revisions produced byte-identical public keys and
+signatures. These figures cover one deterministic vector. Rejection sampling and
+client stalls can change latency. Signature transfer follows verification.
+
+### Combined FPGA capacity
+
+**The compact design passes the ECP5-85K packing check with 4,128
+logic cells free.** The original configuration exceeded capacity by
+2,070 cells. Both runs use Yosys synthesis and nextpnr out-of-context
+packing for CABGA381 speed 6. The area target writes utilization to
+`build/crypto-sign-soc-pack.log`. At 95.1% logic use, placement and
+routing remain a risk. Timing for this compact profile and board fit are open.
+
+| Resource | Original | Compact | Available |
+|---|---:|---:|---:|
+| TRELLIS_COMB | 85,710 | 79,512 | 83,640 |
+| TRELLIS_FF | 28,502 | 27,490 | 83,640 |
+| DP16KD | 94 | 94 | 208 |
+| MULT18X18D | 32 | 32 | 156 |
+
+The [compact generators](crypto-random.md#compact-implementation) save
+6,198 packed logic cells in the combined design. Both retain separate
+state, raw sources, reseeding and fault response. Reusing the SHA-256
+schedule and shifting results through a single word path preserved
+single-clock clearing without extra block RAM.
+
+Before packing, Yosys reports 66,156 LUT4s, down from 72,398. The
+area script includes preserved masked Keccak hierarchy and estimates
+attribution by cell name. The signing random subsystem went from 6,035
+to 3,001 LUT4s and the KEM random subsystem from 6,150 to 3,040.
+Packed logic also includes carry and distributed memory resources.
+
+### Combined placement and routing
+
+Run the following targets from the repository root. The timing target
+also builds the placement checkpoint if it is missing or out of date.
+
+```sh
+make -j1 place-crypto-sign-soc
+make -j1 timing-crypto-sign-soc
+```
+
+The flow uses one worker, seed 1, HeAP beta 0.55, placement refinement
+and router1. The raw noise sources require `--ignore-loops`. The timing
+run covers synchronous logic in the out-of-context SoC and excludes
+board I/O constraints and physical entropy qualification.
+
+Inspect `build/crypto-sign-soc-placement.log` for the placement estimate.
+The router starts from `build/crypto-sign-soc-placed.json` and writes
+the critical path to `build/crypto-sign-soc-route.log`. The final check
+requires exactly one timed clock, `clk_25mhz`, constrained to 25 MHz and
+meeting that frequency in `build/crypto-sign-soc-route.json`.
+
+### Congestion diagnostic
+
+The `-quick` targets skip placement refinement and use router2. Each
+flow has a separate checkpoint because nextpnr stores the router
+selection with the placement.
+
+```sh
+make -j1 place-crypto-sign-soc-quick
+make -j1 path-crypto-sign-soc-quick
+make -j1 timing-crypto-sign-soc-quick
+```
+
+The unrefined placement completed at 95.1% logic use. The seed-1
+estimate was **14.14 MHz** at both HeAP beta 0.55 and 0.97.
+[The path diagnostic](../scripts/placement_path.py) reads nextpnr's
+pre-route SDF and checks the computed delay against the reported
+single-clock estimate. It follows clocked launches through acyclic
+logic to setup checks. It omits asynchronous launches and loops.
+
+| Longest estimated path | Delay |
+|---|---:|
+| Ibex register-file address to boot ROM RSTA | 70.725 ns |
+| Interconnect portion | 62.880 ns |
+| Cell delays including launch and setup | 7.845 ns |
+| Slack at 25 MHz | −30.725 ns |
+
+The endpoints are `u_ibex.rf_raddr_b_TRELLIS_FF_Q_2/Q` and
+`u_bus.u_boot_rom.mem.0.11/RSTA`. That block RAM pin implements
+synchronous output clearing in the synthesized design. The estimate
+depends heavily on physical distances. Check the path again after
+refinement before changing the instruction interface. Two standard
+refinement runs received SIGTERM before checkpoint creation.
+
+An additional single-worker `--parallel-refine` trial received SIGTERM
+after iteration 30. Its wire length fell from 701,211 to 491,355, but
+there was no final placement or clock estimate. Router2 on the saved
+unrefined placement reported 109,798, 54,632 and 50,151 overused wires
+on its first three passes before SIGTERM. These are intermediate counts.
+No route completed. The next experiment should reduce placement pressure
+and compare both estimated path delay and congestion before a long route.
+
+### Lane-serial SHAKE experiment
+
+The optional `crypto-sign-soc-lane` build defines `QUARC_SIGN_LANE_XOF`
+and supplies [the lane-serial core](../rtl/crypto/quarc_mldsa_lane_xof.sv)
+to the shared signer. The default profile keeps the round-per-clock
+permutation. The boot guard uses its own masked SHA-3 peripheral.
+ML-KEM, the two random generators, Ibex, PMP, firmware and RAM sizes
+are unchanged.
+
+The new engine circulates 25 lanes through a 64-bit datapath. Each
+Keccak round spends 25 clocks accumulating column parities, 25 applying
+theta, one performing the fixed rho and pi wiring, and 25 computing
+chi and iota. The permutation takes 1,824 clocks. At the end of each
+rate block it also rotates past four capacity lanes for SHAKE128 or
+eight for SHAKE256. Clear overwrites the sponge, column parities, row
+buffer and partial input on the next clock. Both signing and verification
+still share the same permutation and its common fault risk.
+
+```sh
+make -j1 test-sign-lane-equivalence SIM=verilator
+make -j1 area-crypto-sign-soc-lane
+make -j1 place-crypto-sign-soc-lane-quick path-crypto-sign-soc-lane-quick
+```
+
+The [byte-stream test](../tb/tb_mldsa_lane_xof.sv) compares 400 output
+bytes per case with Python hashlib, covering both rates, stalled reads,
+empty input, exact multiples, padding boundaries and longer messages.
+It also clears a permutation in progress. The combined SoC test uses
+the same grants, deterministic entropy, 16-byte message and watchdog
+limits in both profiles.
+
+| Interval | Shared parallel cycles | Lane-serial cycles | Lane-serial time at 25 MHz |
+|---|---:|---:|---:|
+| Generation to key valid | 366,629 | 705,557 | 28.22 ms |
+| Signing to first verified byte | 1,588,724 | 2,565,776 | 102.63 ms |
+
+These times assume the target clock. They describe one deterministic
+simulation, including the signer's internal verification. The public
+key and signature matched byte for byte and passed OpenSSL verification.
+
+| Combined ECP5-85K resource | Shared parallel | Lane-serial |
+|---|---:|---:|
+| TRELLIS_COMB | 79,512 | 75,489 |
+| Logic utilization | 95.1% | 90.3% |
+| Free logic cells | 4,128 | 8,151 |
+| TRELLIS_FF | 27,490 | 26,399 |
+| DP16KD | 94 | 94 |
+| MULT18X18D | 32 | 32 |
+
+The lane-serial build saved 4,023 packed logic cells and 1,091
+flip-flops. This result includes both private random generators.
+Synthesis attributed 2,716 LUT4s to shared SHAKE by flattened name,
+down from 7,132. Synthesis can change mapping across module boundaries,
+so the packed totals are the basis for the comparison.
+
+| Unrefined placement, seed 1 | Shared parallel | Lane-serial |
+|---|---:|---:|
+| Estimated clock | 14.14 MHz | 15.97 MHz |
+| Estimated longest path | 70.725 ns | 62.627 ns |
+| Interconnect | 62.880 ns | 56.080 ns |
+| Cell delays and setup | 7.845 ns | 6.547 ns |
+| Slack at 25 MHz | −30.725 ns | −22.627 ns |
+
+Both placements used HeAP beta 0.55. The lane-serial path still runs
+from `u_ibex.rf_raddr_b_TRELLIS_FF_Q_2/Q` to a boot ROM reset pin,
+now `u_bus.u_boot_rom.mem.0.7/RSTA`. The two placements give a reason
+to investigate the instruction request path. Measure a registered
+fetch interface with explicit reset and grant cancellation checks
+before spending another long run on routing. The lane-serial option
+remains experimental. Its placement estimate misses the clock target
+and no routed frequency is available.
+
+### Registered instruction fetch
+
+The optional `crypto-sign-soc-fetch` profile adds
+[`quarc_fetch_stage`](../rtl/crypto/quarc_fetch_stage.sv) to the
+lane-serial build. The direct instruction path remains the default.
+Ibex still checks PMP and the boot guard still controls processor release.
+The data path, ROM image, memory map and signing hardware are unchanged.
+
+The stage accepts a request on each active clock. It registers the
+address independently of the late request signal, then forwards the
+request to the ROM bus on the next clock. The reply returns two clocks
+after acceptance. This relies on the existing bus accepting every
+instruction request and responding exactly one cycle later in order.
+A stalling or variable-latency target would require a different adapter.
+
+Loss of the boot guard's run signal immediately suppresses grant, ROM
+request, response and error. The instruction output then carries a NOP.
+The next rising edge clears both valid bits and the address. Ordinary
+branch redirects remain Ibex's responsibility.
+
+```sh
+make -j1 test-registered-fetch SIM=verilator
+make -j1 area-crypto-sign-soc-fetch
+make -j1 place-crypto-sign-soc-fetch-quick path-crypto-sign-soc-fetch-quick
+```
+
+The [formal harness](../formal/fetch_stage.sv) checks request timing,
+address preservation, cancellation and response ordering under the
+fixed-latency contract. It allows arbitrary response data and errors,
+including stale replies. The bus bench checks ROM reads and faults
+at 0x8000, data RAM and the key store. The [Ibex monitor](../tb/crypto_fetch.svh)
+checks every instruction against the ROM and exercises access withdrawal
+with a request pending and abort with a response present. The SoC then
+reboots, locks PMP, provisions a KEM slot, signs and enters RMA. The
+test compares the generated key and signature with the direct-fetch
+lane-serial profile and verifies both signatures with OpenSSL.
+
+The combined regression passed, including the formal proof and four
+cover traces. The following comparison uses seed 1, HeAP beta 0.55 and
+unrefined placement on ECP5-85K CABGA381 speed grade 6. Both profiles
+use lane-serial SHAKE.
+
+| Metric | Direct fetch | Registered fetch |
+|---|---:|---:|
+| Packed logic cells | 75,489 | 74,884 |
+| Flip-flops | 26,399 | 26,430 |
+| Block RAMs | 94 | 94 |
+| Multipliers | 32 | 32 |
+| Longest estimated boot ROM RSTA path | 62.627 ns | 21.332 ns |
+| Longest estimated writeback forwarding register path | 55.190 ns | 65.087 ns |
+| Estimated maximum clock | 15.97 MHz | 15.36 MHz |
+| Estimated slack at 25 MHz | −22.627 ns | −25.087 ns |
+
+The register shortened the path to the boot ROM. The longest path now
+runs from the Ibex instruction decode register to a writeback forwarding
+register. Estimated interconnect accounts for 58.960 ns of 65.087 ns.
+Synthesis and placement changed across the two builds, so the writeback
+difference cannot be attributed to the register alone. Keep direct fetch
+as the default. Neither placement demonstrates 25 MHz. The next comparison
+should test Ibex placement locality across seeds before committing to a
+full route.
+
+To reproduce the endpoint comparison, run the two quick placement and
+path targets first. These patterns select physical pins from the measured
+netlists. Recheck the names if the synthesis tool or design changes.
+
+```sh
+for profile in lane fetch; do
+    base=build/crypto-sign-soc-$profile-quick
+    python3 scripts/placement_path.py "$base-placed.sdf" "$base-placement.log" \
+        --endpoint 'u_bus\.u_boot_rom\.mem\.0\.[0-9]+/RSTA$' \
+        --endpoint 'u_ibex\.u_ibex_core\.wb_stage_i\.rf_wdata_fwd_wb_o_TRELLIS_FF_Q(_[0-9]+)?/'
+done
+```
+
+### Ibex placement locality
+
+The locality experiment changes physical constraints only. It uses
+the existing ECP5-85K lane-serial netlists with direct fetch (`lane`)
+and registered fetch (`fetch`). Each profile uses the same netlist
+for both seeds and both placement policies. The recorded nextpnr
+packing checksums are `0x60101642` and `0xe8518404`, respectively.
+The direct-fetch netlist predates the addition of the opt-in fetch
+stage. Regenerating a netlist can change mapping and cell names.
+
+```sh
+python3 tb/test_placement_path.py
+make -j1 locality-lane locality-fetch
+```
+
+The [selector](../scripts/ibex_locality.py) uses the seed-1 unconstrained
+placement of each profile. For each pin on an acyclic clocked path,
+it adds the longest arrival time to the longest remaining delay to a
+setup check. A cell receives the maximum score over its pins. It ranks
+combinational cells and flip-flops named under `u_ibex` or `fetch_stage`
+by this score, breaking ties by name. Flattened names approximate logical
+ownership. The experiment selects 2,200 cells and centers a 28 by 28 tile
+rectangle on their median coordinates, leaving room for carry chains
+and other logic. This is a placement experiment specific to ECP5-85K.
+
+The [nextpnr hook](../scripts/ibex_region.py) applies the same cell list
+and rectangle across seeds of a profile. A second seed tests whether a
+constraint chosen on seed 1 transfers to a different placement. The
+audit checks the final physical coordinates of every selected cell.
+The region permits other cells inside. It does not reserve routing
+resources. The commands retain checkpoints in `build/locality/` and
+skip refinement and routing.
+
+| Fetch | Seed | Unconstrained | Ibex region | Change |
+|---|---:|---:|---:|---:|
+| Direct | 1 | 15.97 MHz | 15.69 MHz | −0.28 MHz |
+| Direct | 2 | 15.75 MHz | Incomplete | — |
+| Direct | 3 | 14.65 MHz | 16.45 MHz | +1.80 MHz |
+| Registered | 1 | 15.36 MHz | 16.29 MHz | +0.93 MHz |
+| Registered | 2 | 15.15 MHz | 15.45 MHz | +0.30 MHz |
+
+All four completed constrained placements contained all 2,200 selected
+cells inside their assigned rectangles. The direct rectangle spans
+X81–108, Y55–82. The registered rectangle spans X79–106, Y57–84.
+Direct seed 2 stopped progressing after the first analytical iteration.
+The run and a retry with a lower per-cell attempt limit were stopped
+without a final placement. The direct target retains the seed-2 baseline
+and uses a matched seed-3 pair instead. For the seed-2 direct baseline
+the SDF estimate differed from nextpnr by about 0.10 MHz. The table
+uses nextpnr throughout.
+
+The best estimate came from direct fetch on seed 3. Its longest path
+ends at a boot ROM RSTA pin and takes 60.774 ns, including 53.840 ns
+of estimated interconnect. The registered region on seed 1 takes
+61.383 ns from Ibex decode to writeback, including 55.040 ns of
+interconnect. Both exceed the 40 ns clock budget. The registered
+configuration improved on both tested seeds, while direct fetch was
+sensitive to seed choice. These results do not establish a reliable
+winner or a routed frequency. Keep both the fetch stage and region
+optional. Prioritize a reduction in logic density before more seed
+sweeps or a full route.
+
+## Polynomial datapath reuse
+
+Key generation, signing and verification each keep their own polynomial
+memory and reset boundary. Within each engine, three successive reduction
+cycles reuse the product register and one fold circuit. The two coefficient
+writes share arithmetic because they already occur on separate cycles.
+This preserves the operation schedule and adds no profile or arbitration.
+
+| Standalone polynomial engine | Previous | Shared arithmetic |
+|---|---:|---:|
+| Packed logic cells | 1,320 | 1,014 |
+| Flip-flops | 301 | 214 |
+| Block RAMs | 4 | 4 |
+| Multipliers | 4 | 4 |
+| Routed clock estimate | 39.02 MHz | 37.03 MHz |
+
+These are out-of-context results for `quarc_mldsa_poly` with Yosys
+`synth_ecp5` and nextpnr on ECP5-85K CABGA381 speed grade 6, seed 1,
+at a 25 MHz target. The smaller circuit trades some standalone timing
+margin for 23.2% fewer logic cells. The placement comparisons above
+predate this change. This measurement covers only the polynomial block.
+
+Rebuilding `make -j1 area-crypto-sign-soc-lane` with direct fetch gave
+73,915 of 83,640 cells (88.4%) and 26,137 flip-flops, with 94 block
+RAMs and 32 multipliers. That leaves 9,725 logic cells free. The
+1,574-cell reduction from the earlier combined build includes changes
+in mapping elsewhere. The isolated saving was 306 cells per engine.
+
+The combined simulation produced the same public key and signature
+bytes as the previous build. OpenSSL verified the signature. The
+standalone key generation, signing and verification regressions passed,
+including ACVP cases 31–45, malformed inputs, abort, reset and erasure.
+
+## Signing digest storage
+
+An earlier revision reused the 512-bit shift register for the public key
+hash `tr` and the message representative `mu`. The current signer
+[streams the header](#streaming-the-key-header) directly from the slot
+and retains only `mu` in this register across rejection retries.
+
+Each 20-bit response coefficient starts at offset 0 or 4 because
+`PackZ` drains whole bytes between coefficients. The signer selects
+between those two offsets. The signing test checks the offset against
+coefficient parity and includes the digest register in its erasure
+check. Standalone and combined regression outputs matched the previous
+build byte for byte and verified with OpenSSL.
+
+Out-of-context ECP5-85K packing of `quarc_mldsa_sign_core` with
+`ExternalXof=1` (including key generation) fell from 13,407 to 12,794
+logic cells and from 4,348 to 3,836 flip-flops. Both builds used 19
+block RAMs and 8 multipliers. The combined area figures above predate
+this change.
+
+## Challenge storage
+
+The first 48 bytes of each candidate signature already contain the
+challenge seed. The signer rereads them through the existing synchronous
+signature RAM port, removing a separate 384-bit register and byte selector.
+The `Ball` job fetches byte zero in `Init` and requests the next byte
+only when SHAKE accepts the current one. The final byte needs no prefetch.
+The external interface still requires `Send`, a live service and a valid
+key. A wipe or entropy failure clears the read register at the next clock.
+
+The signing regression checks each internal byte against the signature
+RAM on every attempt. It also triggers an entropy failure during byte 23
+and checks that the read register and external byte clear. Both standalone
+signatures matched the prior build and passed OpenSSL verification.
+
+| Signer with external SHAKE | Separate challenge | RAM reuse |
+|---|---:|---:|
+| Packed logic cells | 12,794 | 11,543 |
+| Flip-flops | 3,836 | 3,435 |
+| Block RAMs | 19 | 19 |
+| Multipliers | 8 | 8 |
+
+With both digest and challenge reuse, `make -j1 area-crypto-sign-soc-lane`
+packed 71,534 of 83,640 cells (85.5%) and 25,224 flip-flops, down from
+73,915 cells and 26,137 flip-flops after polynomial reuse. Block RAMs
+and multipliers stayed at 94 and 32. The combined simulation matched
+the prior output and passed OpenSSL verification. Packing leaves 12,106
+cells free. Timing at 25 MHz still requires routing.
+
+## Streaming the key header
+
+Key generation stores the matrix seed `rho` at the start of public-key
+RAM. Each matrix expansion reads it there before appending the column
+and row bytes. The secret expansion seed stays in its private register.
+
+Signing uses the existing internal slot port for the following SHAKE
+inputs. The public read port remains independent.
+
+| Job | Slot bytes | Input |
+|---|---:|---|
+| Matrix | 0–31 | Matrix seed `rho` |
+| Prime | 32–63 | Secret signing seed `K` |
+| Mu | 64–127 | Public key hash `tr` |
+
+The signer requests byte zero of each field in `Init`. In `Feed`, it
+requests the next byte when SHAKE accepts the current one and repeats
+the address on stalls. After the last byte, the slot clears its read
+output. Secret polynomial decoding uses the same port in a separate
+state starting at byte 128. No header copy remains in the signer.
+
+This removes two 256-bit copies of `rho`, one 256-bit copy of `K`
+and two header-loading states. With external SHAKE, the signer and
+key generator together packed into 9,360 logic cells and 2,667
+flip-flops, down from 11,543 and 3,435. Both builds used 19 block
+RAMs and 8 multipliers.
+
+| Combined direct fetch, lane-serial SHAKE | Before | Streaming |
+|---|---:|---:|
+| Packed logic cells | 71,534 | 69,392 |
+| Flip-flops | 25,224 | 24,456 |
+| Block RAMs | 94 | 94 |
+| Multipliers | 32 | 32 |
+| Key generation cycles | 705,557 | 705,557 |
+| Cycles to first verified signature byte | 2,565,776 | 2,565,520 |
+
+The deterministic signing test saved 256 cycles by skipping two load
+states for each of 128 header bytes. Standalone and combined outputs
+matched their previous builds byte for byte and verified with OpenSSL.
+That combined ECP5-85K pack left 14,248 free logic cells.
+
+## Timing after storage reuse
+
+The direct-fetch lane-serial build was placed again on ECP5-85K
+CABGA381 speed grade 6 with seed 1, HeAP beta 0.55 and no refinement
+or routing. The new packing checksum was `0xa39cf268`. The comparison
+covers all changes since the original lane-serial build, including
+synthesis remapping.
+
+| Pre-route measurement | Original lane | After storage reuse |
+|---|---:|---:|
+| Packed logic cells | 75,489 | 69,392 |
+| nextpnr estimated clock | 15.97 MHz | 19.11 MHz |
+| Independent SDF longest path | 62.627 ns | 52.446 ns |
+| SDF interconnect | 56.080 ns | 46.080 ns |
+| SDF cell delays and setup | 6.547 ns | 6.366 ns |
+| SDF slack at 25 MHz | −22.627 ns | −12.446 ns |
+| Clocked setup pins over 40 ns | 4,503 / 74,278 | 2,800 / 71,801 |
+
+The new SDF implies 19.07 MHz. It differs from nextpnr by about
+0.12 ns per cycle. The cause remains unresolved. The strict
+`path-crypto-sign-soc-lane-quick` check therefore exits with an error
+after exporting the SDF. Both estimates miss the target. For an
+independent diagnostic on the exported file, run
+
+```sh
+python3 scripts/placement_path.py build/crypto-sign-soc-lane-quick-placed.sdf \
+    --budget-ps 40000 --endpoint 'u_ibex[.]' --endpoint 'u_bus[.]u_boot_rom[.]' \
+    --endpoint 'u_bus[.]signing_service[.]' --endpoint 'u_bus[.]u_kem[.]'
+```
+
+Each reachable clocked setup pin is counted once, attributed to its
+longest arriving path. Asynchronous launches and loops are excluded.
+The SDF traces 2,238 of 2,800 late pins to
+`u_ibex.rf_raddr_b_TRELLIS_FF_Q_1/Q`. The longest ends at a flip-flop
+M input with a flattened `u_bus.boot_err` prefix. The placed JSON maps
+its source to the Ibex load/store unit state and error registers
+(`build/ibex.v` lines 7831–7843 in this build). The launch register
+comes from the Ibex instruction fetch stage. Cell names alone can
+misidentify both ends of a path.
+
+## Ibex source locations and refinement
+
+Pass `--placed` with the matching nextpnr JSON to print physical sites
+and source attributes for both ends of the longest SDF path. For example,
+
+```sh
+base=build/crypto-sign-soc-lane-quick
+python3 scripts/placement_path.py "$base-placed.sdf" --placed "$base-placed.json" --budget-ps 40000
+```
+
+The optional region selector now also recognizes flip-flops with
+`build/ibex.v` in their source attributes. Four of the 2,200 selected
+cells were missed by the name filter, including the previous capture
+register. The seed-1 region covered X97–124 and Y60–87. It contained
+1,097 selected cells before applying constraints and all 2,200 after.
+Both placements used packing checksum `0xa39cf268`.
+
+The constrained estimate fell to 18.03 MHz. Its longest path went from
+the same launch register at X97/Y64 to boot ROM RSTA at X28/Y70. Of
+55.451 ns, 48.400 ns came from estimated interconnect. The number of
+late setup pins rose from 2,800 to 2,938. Keep the region disabled by
+default. This single comparison uses the independently exported SDF
+for region selection because the quick baseline failed the strict
+clock comparison above.
+
+### Refined direct fetch
+
+The unconstrained seed-1 run completed 41 refinement iterations.
+Estimated wire length fell from 486,090 to 396,420 in nextpnr units.
+The placement checkpoint is `build/crypto-sign-soc-lane-placed.json`.
+Both profiles use the same synthesized lane-serial netlist. The quick
+profile selects router2 and skips refinement. The refined profile
+selects router1. Neither result includes routing.
+
+| Timing diagnostic | Quick | Refined |
+|---|---:|---:|
+| nextpnr estimate | 19.11 MHz | 20.77 MHz |
+| Independent SDF estimate | 19.07 MHz | 20.48 MHz |
+| Longest SDF path | 52.446 ns | 48.836 ns |
+| Estimated interconnect | 46.080 ns | 40.160 ns |
+| Cell delays and setup | 6.366 ns | 8.676 ns |
+| SDF slack at 25 MHz | −12.446 ns | −8.836 ns |
+| Late setup pins out of 71,801 | 2,800 | 412 |
+
+The refined SDF attributes 390 late pins to the Ibex instruction
+register `instr_rdata_i_TRELLIS_FF_Q_16` and 22 to the selector.
+The longest path starts at X92/Y54 and ends at the boot ROM block RAM
+`mem.0.5/RSTA` at X89/Y46. The final connection contributes only
+3.360 ns. Moving the ROM closer cannot recover the entire deficit.
+The longest paths ending at Ibex, signing and KEM pins take 44.094,
+41.412 and 38.828 ns respectively. Check the existing registered-fetch
+option on this smaller design, including the Ibex writeback path and
+the signing reset path, before selecting a configuration for routing.
+
+Reproduce placement with `make -j1 place-crypto-sign-soc-lane`.
+The strict `make -j1 path-crypto-sign-soc-lane` target exports the SDF
+and fails its frequency comparison by 0.29 MHz. The cause remains open.
+To inspect that independent estimate after export, run
+
+```sh
+base=build/crypto-sign-soc-lane
+python3 scripts/placement_path.py "$base-placed.sdf" --placed "$base-placed.json" \
+    --budget-ps 40000 --endpoint 'u_ibex[.]' --endpoint 'u_bus[.]u_boot_rom[.]' \
+    --endpoint 'u_bus[.]signing_service[.]' --endpoint 'u_bus[.]u_kem[.]'
+```
+
+### Refined registered fetch
+
+The optimized registered-fetch configuration completed 40 refinement
+iterations using the same ECP5-85K, seed 1, HeAP beta 0.55 and router1
+settings as refined direct fetch. Both checkpoints are unrouted.
+
+| Metric | Direct | Registered |
+|---|---:|---:|
+| Packed logic cells | 69,392 | 69,572 |
+| Flip-flops | 24,456 | 24,490 |
+| Block RAMs / multipliers | 94 / 32 | 94 / 32 |
+| nextpnr estimated clock | 20.77 MHz | 21.85 MHz |
+| Independent SDF estimate | 20.48 MHz | 21.32 MHz |
+| Longest SDF path | 48.836 ns | 46.904 ns |
+| SDF slack at 25 MHz | −8.836 ns | −6.904 ns |
+| Boot ROM RSTA | 48.836 ns | 18.132 ns |
+| Ibex writeback forwarding | 44.094 ns | 38.203 ns |
+| Late clocked setup pins | 412 / 71,801 | 1,042 / 71,867 |
+
+In this registered placement the SDF shows no late pins under Ibex or
+boot ROM. All 1,042 late pins share the same worst launch at
+`selector_TRELLIS_FF_Q_1/Q`, the FPGA policy-bank selector in
+`rtl/top.sv`. Of those, 1,002 end in signing and 40 in private KEM.
+The longest path reaches the signing HMAC-DRBG result register's clock
+enable. Estimated wiring accounts for 39.040 ns of 46.904 ns, including
+8.720 ns on the last connection. Mapping and placement changed across
+the builds, so this comparison cannot isolate the effect of the stage.
+
+Keep direct fetch as the default. Use registered fetch for the next
+timing experiment. Evaluate bank integrity checks in parallel before
+selection and measure the resulting control fanout. Preserve same-cycle
+revocation, invalid-selector rejection and wipe behavior. Prove policy
+equivalence before accepting a change. Neither configuration meets
+25 MHz in these estimates.
+
+`make -j1 SIM=verilator test-registered-fetch` passed the fetch proof,
+four cover traces, bus and combined simulations, OpenSSL checks and
+byte comparison. Both profiles took 2,565,520 cycles from signing request
+to first verified byte in this test. The registered run also checks
+cancellation, reboot and consecutive fetches.
+
+Rebuild using `make -j1 area-crypto-sign-soc-fetch place-crypto-sign-soc-fetch`.
+The strict `make -j1 path-crypto-sign-soc-fetch` check exported the SDF
+but failed on a 0.53 MHz disagreement. The cause remains open. For an
+independent diagnostic on each exported checkpoint, run
+
+```sh
+for profile in lane fetch; do
+    base=build/crypto-sign-soc-$profile
+    python3 scripts/placement_path.py "$base-placed.sdf" --placed "$base-placed.json" \
+        --budget-ps 40000 --endpoint 'u_ibex[.]' --endpoint 'u_bus[.]u_boot_rom[.]' \
+        --endpoint 'u_bus[.]signing_service[.]' --endpoint 'u_bus[.]u_kem[.]' \
+        --endpoint 'u_bus[.]u_boot_rom[.]mem[.]0[.][0-9]+/RSTA$' \
+        --endpoint 'u_ibex[.]u_ibex_core[.]wb_stage_i[.]rf_wdata_fwd_wb_o_TRELLIS_FF_Q(_[0-9]+)?/'
+done
+```
+
+### Parallel policy comparison trial
+
+We tested comparing both policy banks against the recovered record
+and its complement before selecting the result. A combinational SAT
+check found the same consistency decision for arbitrary banks, selector,
+recovered state and minimum version. The policy-store and boot-policy
+proofs and the combined signing simulation passed. The trial used the
+same refined registered-fetch settings as above.
+
+| Pre-route measurement | Original | Parallel trial |
+|---|---:|---:|
+| Packed logic cells | 69,572 | 69,894 |
+| Flip-flops | 24,490 | 24,488 |
+| nextpnr estimate | 21.85 MHz | 21.77 MHz |
+| Independent SDF estimate | 21.32 MHz | 21.77 MHz |
+| Longest SDF path from selector | 46.904 ns | 40.161 ns |
+| Late setup pins from selector | 1,042 | 13 |
+| Late setup pins from any launch | 1,042 | 1,156 |
+| Longest SDF path overall | 46.904 ns | 45.925 ns |
+
+The recovered policy register became the worst launch for 998 late
+pins, and Ibex accounted for the other 158. The 13 late selector paths
+overlap these endpoints. The final connection to the signing DRBG
+result clock enable alone took 8.480 ns. Both designs missed 25 MHz.
+The whole-design clock estimates give opposite rankings, and the trial
+used 322 more cells with more late endpoints. We retained the original
+RTL and kept the fault regressions. The next experiment should reduce
+fanout at the DRBG result register while preserving immediate output
+suppression and erasure. No routing result is implied.
+
+To isolate paths from the selector even when another launch dominates
+the same endpoint, use the matching placement's exported SDF.
+
+```sh
+python3 scripts/placement_path.py build/crypto-sign-soc-fetch-placed.sdf \
+    --launch 'selector_TRELLIS_FF_Q(_[0-9]+)?/Q$' --budget-ps 40000
+make -j1 SIM=verilator test-policy-store formal-policy_store formal-boot_policy test-sign-policy-fault
+```
+
+The live-key test forces an invalid selector with both signing and KEM
+keys present. It checks access before the next rising edge, the latched
+fault, KEM slot invalidation and all 4,032 signing secret bytes after
+cleanup. The policy-store test also exercises both banks, damaged
+complements and switching to an identical record without authorization.
+
+### DRBG shift enable
+
+The [result buffer control change](crypto-random.md#result-buffer-control)
+removes a redundant reset condition from the shift enable. The registered
+fetch build packed into 69,935 logic cells and 24,488 flip-flops, up 363
+cells and down two flip-flops from the original registered build. The
+live policy fault test passed. The combined output matched the old
+build byte for byte and verified with OpenSSL.
+
+Two refinement runs received SIGTERM before saving a checkpoint.
+The following results use `make -j1 place-crypto-sign-soc-fetch-quick`
+with seed 1 and no refinement or routing. They cannot establish a
+frequency improvement over the refined baseline. The strict path
+check failed because nextpnr reported 20.53 MHz and the independent
+SDF estimate was 20.28 MHz.
+
+| Longest estimated result-buffer path | Signing | KEM |
+|---|---:|---:|
+| Clock enable | 30.585 ns | 17.474 ns |
+| Synchronous clear | 37.487 ns | 30.843 ns |
+
+Each group includes 1,024 pins. None exceeded 40 ns. Of 71,863
+clocked setup pins overall, 902 exceeded the budget. The longest
+estimated path ran from the Ibex instruction register to the data
+request capture register at 49.316 ns. The selector still reached
+74 late pins, with a longest path of 47.071 ns to a key-generation
+state register's clear input. Preserve the existing direct-fetch
+default pending a matched refined comparison.
+
+### Parallel refinement with the simplified shift enable
+
+After a third interrupted single-worker attempt, nextpnr completed
+52 iterations with `--parallel-refine --threads 2` on the same
+69,935-cell registered-fetch netlist. The run used ECP5-85K CABGA381
+speed grade 6, seed 1 and HeAP beta 0.55. It produced a reusable
+checkpoint. The different refinement algorithm precludes attributing
+the change from the earlier 21.85 MHz build solely to the RTL edit.
+
+| Pre-route measurement | Unrefined | Parallel refinement |
+|---|---:|---:|
+| nextpnr clock estimate | 20.53 MHz | 23.41 MHz |
+| Clocked setup pins over 40 ns in SDF | 902 | 17 |
+| Ibex data request capture | 49.316 ns | 42.721 ns |
+| Signing key generation state clear | 47.071 ns | 40.669 ns |
+| Ibex writeback forwarding | 44.290 ns | 39.437 ns |
+| Boot ROM RSTA | 17.572 ns | 15.252 ns |
+| Signing DRBG result enable or clear | 37.487 ns | 33.405 ns |
+| KEM DRBG result enable or clear | 30.843 ns | 25.801 ns |
+
+The worst path leaves the Ibex instruction-valid register group and
+ends at `capture` in `rtl/top.sv`. Estimated interconnect accounts for
+34.720 ns of 42.721 ns. That launch accounts for two late pins. The
+policy selector accounts for the other 15, including six signer and
+six key generator state clears. The longest signer clear is 41.465 ns.
+The 25 MHz target remains open with a 2.721 ns estimated deficit.
+Preserve PMP checks, grant ordering and wipe priority during tuning.
+
+The SDF exported in the placement process reproduced 23.41 MHz.
+Reloading the same JSON and exporting again gave 23.39 MHz and 26 late
+pins. This demonstrates that re-export can change estimates. Earlier
+mismatches were observed on other checkpoints and remain historical
+measurements. The combined build now writes JSON, SDF and log together.
+The strict comparison still rejects a mismatch. Regenerate older
+placements if their existing SDF was exported after reload.
+
+```sh
+make -j1 place-crypto-sign-soc-fetch-parallel path-crypto-sign-soc-fetch-parallel
+base=build/crypto-sign-soc-fetch-parallel
+python3 scripts/placement_path.py "$base-placed.sdf" "$base-placement.log" \
+    --placed "$base-placed.json" --budget-ps 40000 \
+    --endpoint 'capture_TRELLIS_FF_Q/' \
+    --endpoint 'u_bus[.]signing_service[.]signer[.]phase_TRELLIS_FF_Q(_[0-9]+)?/LSR$' \
+    --endpoint 'u_bus[.]signing_service[.]signer[.]slot[.]phase_TRELLIS_FF_Q(_[0-9]+)?/LSR$'
+```
+
+The opt-in `timing-crypto-sign-soc-fetch-parallel` target routes this
+checkpoint and requires a 25 MHz routed report.
+
+### Routing congestion and PMP comparator sharing
+
+Router1 was interrupted with 187,295 connections queued. On the same
+placement, router2 reached 1,634 overused wires on pass 8 and rose to
+4,246 on pass 18. Alternate weights reached 1,132 on pass 18 and rose
+to 1,426 on pass 22. We stopped both runs after repeated increases.
+No routed clock or timing result is available.
+
+To reproduce the diagnostic, change only the saved router in a scratch
+copy. Run the analyzer on a completed pass from the router log.
+
+```sh
+base=build/crypto-sign-soc-fetch-parallel
+dir=build/route2/alt
+mkdir -p "$dir"
+sed '1,50s/"router": "router1"/"router": "router2"/' "$base-placed.json" >"$dir/input.json"
+nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 2 \
+    --router router2 --router2-alt-weights --router2-heatmap "$dir/map" \
+    --freq 25 --seed 1 --ignore-loops --no-pack --no-place \
+    --json "$dir/input.json" --report "$dir/report.json" >"$dir/route.log" 2>&1
+python3 scripts/route_hotspot.py "$base-placed.json" "$dir/map_congestion_by_coordinate_18.csv"
+```
+
+On alternate pass 18, X96–115 Y59–78 contained 1,798 of 2,265 coordinate
+counts (79%). The map can count several users of a wire. The window
+held 3,040 TRELLIS_COMB cells and 787 flip-flops. Source attributes
+linked 764 cells to the two Ibex PMP range comparisons. This identifies
+a candidate for reducing local density. Only a fresh route can show the
+effect on congestion.
+
+The [optional SystemVerilog patch](../patches/ibex-pmp-tor.patch) uses
+the previous region's upper comparison to test the inclusive lower
+bound of a top-of-range (TOR) entry. Entry zero always passes its lower
+bound. NA4 and NAPOT still use the current address and mask. All 16
+regions, three channels and four-byte granularity remain in place.
+The patch applies to a build copy. Default SoC and board builds still
+use the pinned Ibex submodule.
+
+Run `make -j1 area-pmp-tor` to prove combinational equivalence and pack
+both standalone blocks. `make -j1 formal-pmp-tor` runs only the proof.
+Yosys proved all 709 equivalence points, including the three fault
+outputs. The standalone ECP5-85K pack used 10,920 TRELLIS_COMB cells
+upstream and 9,804 with shared comparisons, saving 1,116 (10.2%).
+Full-SoC synthesis can remove more logic through constant propagation.
+Measure the integrated design before projecting any savings or adopting
+the patch. Recheck locked PMP boot, grant ordering and clock timing.
+
+### Shared TOR bounds in the combined Crypto SoC
+
+The opt-in `crypto-sign-soc-tor-fetch` profile replaces only the PMP
+source in the Ibex conversion. Its generated core lives in
+`build/pmp/ibex.v`. The lane-serial signer, registered instruction fetch,
+Ibex configuration, firmware, 32 KiB data RAM and both private random
+generators match `crypto-sign-soc-fetch`. The board build remains unchanged.
+
+```sh
+make -j1 test-tor-fetch
+make -j1 area-crypto-sign-soc-tor-fetch
+for run in quick parallel; do
+    profile=crypto-sign-soc-tor-fetch-$run
+    make -j1 place-$profile path-$profile
+done
+```
+
+The test reruns the PMP equivalence proof, memory map proof, lock proof
+and lock coverage against the experimental sources. The integrated
+simulation checks locked boot, canceled and consecutive fetches, APB
+key provisioning, signing and RMA wipe. Both profiles passed OpenSSL
+verification and produced identical 5,261-byte public key and signature
+packets. A second experimental run revoked policy with a live key and
+confirmed slot erasure.
+
+| ECP5-85K resource | Registered fetch | Shared TOR bounds |
+|---|---:|---:|
+| LUT4 before packing | 57,519 | 54,740 |
+| CCU2C before packing | 4,466 | 3,731 |
+| Packed TRELLIS_COMB | 69,935 | 65,502 |
+| Logic utilization | 83.6% | 78.3% |
+| Flip-flops | 24,488 | 24,488 |
+| DP16KD | 94 | 94 |
+| MULT18X18D | 32 | 32 |
+
+The integrated pack saved 4,433 cells (6.34%). Flattening and mapping
+optimize across block boundaries, so this difference applies to the
+entire build. The standalone PMP measurement remains separate.
+
+| Seed 1 placement estimate | Registered fetch | Shared TOR bounds |
+|---|---:|---:|
+| Unrefined | 20.53 MHz | 19.58 MHz |
+| Parallel refinement | 23.41 MHz | 23.63 MHz |
+| Refined setup pins over 40 ns | 17 | 119 |
+| Refined Ibex data request capture | 42.721 ns | 42.242 ns |
+| Refined key generation state clear | 40.669 ns | 39.318 ns |
+
+The shared design's longest refined path took 42.322 ns, including
+34.240 ns of interconnect. The placed source attributes map the launch
+to the Ibex instruction stage register bank and the destination to the
+load/store control register bank. Of 71,863 clocked setup pins, 113
+late pins shared one Ibex launch and six came from the policy selector.
+The signer state clear still took 40.718 ns. The higher peak estimate
+therefore comes with more late endpoints. Treat the result as a single
+placement sample. Keep policy revocation immediate.
+
+### Combined routed timing
+
+`make -j1 timing-tor-fetch` uses the parallel-refined checkpoint and
+router2 with alternate weights. It checks the sole timed clock
+`clk_25mhz` against 25 MHz. The plain `timing-crypto-sign-soc-tor-fetch-parallel`
+target uses router1 and has separate artifacts.
+
+On nextpnr 0.11.1-218-g0989c9d4, ECP5-85K CABGA381 speed grade 6,
+two threads and seed 1, pass 18 had 212 overused wires versus 1,132
+on the baseline. Pass 113 finished with zero overused wires and zero
+architecture failures. The routed report gave **25.09 MHz** with
+**0.148 ns setup slack** against 40 ns. See `build/route2/tor/report.json`
+and `build/route2/tor/route.log` after running the target.
+
+The critical path ran from signer polynomial RAM output DOB6 to the
+signer's rejection flag. Its 39.852 ns comprised 5.830 ns of RAM
+clock-to-output, 13.258 ns of logic and 20.764 ns of routing. The
+pre-route Ibex path did not determine the routed maximum.
+
+This is a single out-of-context result. It excludes board I/O timing
+and the future authenticated supervisor. The narrow margin warrants
+a fresh check with the board wrapper and constraints before deployment.

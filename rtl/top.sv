@@ -27,6 +27,23 @@ module quarc_top #(
 `endif
     input wire warm_reset_i,
 `endif
+`ifdef QUARC_CRYPTO_SIGN
+    // Trusted fabric client. Independent of the KEM APB mailbox.
+    input wire sign_access, sign_generate_grant, sign_grant, sign_wipe,
+    input wire [31:0] sign_owner,
+    input wire sign_generate, sign_request,
+    output wire sign_generate_ready, sign_ready, sign_key_valid,
+    output wire sign_fault, sign_timeout, sign_wiped,
+    input wire [10:0] sign_pk_addr,
+    output wire [7:0] sign_pk_byte,
+    input wire [31:0] sign_length,
+    input wire [7:0] sign_message,
+    input wire sign_message_valid, sign_message_last,
+    output wire sign_message_ready,
+    output wire [7:0] sign_byte,
+    output wire sign_valid, sign_last,
+    input wire sign_accept,
+`endif
     input wire access_i, abort_i,
     output wire timeout_o,
     input wire lc_transition, lc_authorized, lc_root_valid,
@@ -325,6 +342,17 @@ module quarc_top #(
     );
     assign data_gnt = rst_n && bus_gnt;
 
+`ifdef QUARC_REGISTER_FETCH
+    wire fetch_req, fetch_valid, fetch_err;
+    wire [31:0] fetch_addr, fetch_data;
+    quarc_fetch_stage fetch_stage (
+        .clk, .live(rst_n), .req(instr_req), .addr(instr_addr),
+        .gnt(instr_gnt), .valid(instr_rvalid), .err(instr_err), .data(instr_rdata),
+        .rom_req(fetch_req), .rom_addr(fetch_addr), .rom_valid(fetch_valid),
+        .rom_err(fetch_err), .rom_data(fetch_data)
+    );
+`endif
+
     // System bus + peripherals
     quarc_bus #(.BOOT_ROM_FILE(BOOT_ROM_FILE), .CLK_FREQ(CLK_FREQ), .Compact(Compact),
                 .OmitSlotZero(OmitSlotZero)) u_bus (
@@ -336,6 +364,15 @@ module quarc_top #(
         .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .storage_fault,
 `endif
         .retention_cold_n(locked_q[1]), .retention_wipe(!grant_live || timeout_o),
+`endif
+`ifdef QUARC_CRYPTO_SIGN
+        .sign_cold_n(locked_q[1]), .sign_access(sign_access && !timeout_o),
+        .sign_generate_grant, .sign_grant, .sign_wipe, .sign_owner,
+        .sign_generate, .sign_request, .sign_generate_ready, .sign_ready,
+        .sign_key_valid, .sign_fault, .sign_timeout, .sign_wiped,
+        .sign_pk_addr, .sign_pk_byte, .sign_length, .sign_message,
+        .sign_message_valid, .sign_message_last, .sign_message_ready,
+        .sign_byte, .sign_valid, .sign_last, .sign_accept,
 `endif
         .service_pending(service_pending),
         .slot_mask(slot_mask), .psel(psel && !timeout_o), .penable(penable), .pwrite(pwrite),
@@ -355,12 +392,21 @@ module quarc_top #(
         .lc_target(lc_target), .lc_root_valid(lc_root_valid),
         .lc_done(), .lc_error(),
         // Ibex instruction port
+`ifdef QUARC_REGISTER_FETCH
+        .instr_req    (fetch_req),
+        .instr_addr   (fetch_addr),
+        .instr_gnt    (),
+        .instr_rvalid (fetch_valid),
+        .instr_rdata  (fetch_data),
+        .instr_err    (fetch_err),
+`else
         .instr_req    (rst_n && instr_req),
         .instr_addr   (instr_addr),
         .instr_gnt    (instr_gnt),
         .instr_rvalid (instr_rvalid),
         .instr_rdata  (instr_rdata),
         .instr_err    (instr_err),
+`endif
         // Ibex data port
         .data_req     (rst_n ? data_req : boot_req),
         .data_we      (rst_n ? data_we : boot_we),

@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 6
+cover: mode cover
+cover: depth 8
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_fetch_stage.sv fetch_stage.sv
+prep -top fetch_stage_proof
+select -assert-any fetch_stage_proof/t:$check
+
+[files]
+rtl/crypto/quarc_fetch_stage.sv
+formal/fetch_stage.sv

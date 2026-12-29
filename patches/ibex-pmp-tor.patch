@@ -1,0 +1,67 @@
+--- a/ibex_pmp.sv
++++ b/ibex_pmp.sv
+@@ -30,9 +30,8 @@
+
+   // Access Checking Signals
+-  logic [33:0]                                region_start_addr [PMPNumRegions];
+   logic [33:PMPGranularity+2]                 region_addr_mask  [PMPNumRegions];
+-  logic [PMPNumChan-1:0][PMPNumRegions-1:0]   region_match_gt;
++  logic [PMPNumChan-1:0][PMPNumRegions-1:0]   tor_lower_ok;
+   logic [PMPNumChan-1:0][PMPNumRegions-1:0]   region_match_lt;
+-  logic [PMPNumChan-1:0][PMPNumRegions-1:0]   region_match_eq;
++  logic [PMPNumChan-1:0][PMPNumRegions-1:0]   na_match;
+   logic [PMPNumChan-1:0][PMPNumRegions-1:0]   region_match_all;
+   logic [PMPNumChan-1:0][PMPNumRegions-1:0]   region_basic_perm_check;
+@@ -151,12 +150,4 @@
+
+   for (genvar r = 0; r < PMPNumRegions; r++) begin : g_addr_exp
+-    // Start address for TOR matching
+-    if (r == 0) begin : g_entry0
+-      assign region_start_addr[r] = (csr_pmp_cfg_i[r].mode == PMP_MODE_TOR) ? 34'h000000000 :
+-                                                                              csr_pmp_addr_i[r];
+-    end else begin : g_oth
+-      assign region_start_addr[r] = (csr_pmp_cfg_i[r].mode == PMP_MODE_TOR) ? csr_pmp_addr_i[r-1] :
+-                                                                              csr_pmp_addr_i[r];
+-    end
+     // Address mask for NA matching
+     for (genvar b = PMPGranularity + 2; b < 34; b++) begin : g_bitmask
+@@ -184,10 +175,15 @@
+     for (genvar r = 0; r < PMPNumRegions; r++) begin : g_regions
+       // Comparators are sized according to granularity
+-      assign region_match_eq[c][r] = (pmp_req_addr_i[c][33:PMPGranularity+2] &
++      assign na_match[c][r] = (pmp_req_addr_i[c][33:PMPGranularity+2] &
+                                       region_addr_mask[r]) ==
+-                                     (region_start_addr[r][33:PMPGranularity+2] &
++                                     (csr_pmp_addr_i[r][33:PMPGranularity+2] &
+                                       region_addr_mask[r]);
+-      assign region_match_gt[c][r] = pmp_req_addr_i[c][33:PMPGranularity+2] >
+-                                     region_start_addr[r][33:PMPGranularity+2];
++      // TOR's inclusive lower bound is the previous exclusive upper
++      // bound inverted. Region zero starts at address zero.
++      if (r == 0) begin : g_first
++        assign tor_lower_ok[c][r] = 1'b1;
++      end else begin : g_next
++        assign tor_lower_ok[c][r] = ~region_match_lt[c][r-1];
++      end
+       assign region_match_lt[c][r] = pmp_req_addr_i[c][33:PMPGranularity+2] <
+                                      csr_pmp_addr_i[r][33:PMPGranularity+2];
+@@ -197,9 +193,8 @@
+         unique case (csr_pmp_cfg_i[r].mode)
+           PMP_MODE_OFF:   region_match_all[c][r] = 1'b0;
+-          PMP_MODE_NA4:   region_match_all[c][r] = region_match_eq[c][r];
+-          PMP_MODE_NAPOT: region_match_all[c][r] = region_match_eq[c][r];
++          PMP_MODE_NA4:   region_match_all[c][r] = na_match[c][r];
++          PMP_MODE_NAPOT: region_match_all[c][r] = na_match[c][r];
+           PMP_MODE_TOR: begin
+-            region_match_all[c][r] = (region_match_eq[c][r] | region_match_gt[c][r]) &
+-                                     region_match_lt[c][r];
++            region_match_all[c][r] = tor_lower_ok[c][r] & region_match_lt[c][r];
+           end
+           default:        region_match_all[c][r] = 1'b0;
+@@ -223,5 +218,5 @@
+       // Address bits below PMP granularity (which starts at 4 byte) are deliberately unused.
+       logic unused_sigs;
+-      assign unused_sigs = ^{region_start_addr[r][PMPGranularity+2-1:0],
++      assign unused_sigs = ^{csr_pmp_addr_i[r][PMPGranularity+2-1:0],
+                              pmp_req_addr_i[c][PMPGranularity+2-1:0]};
+     end

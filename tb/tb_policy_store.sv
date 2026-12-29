@@ -54,7 +54,36 @@ module tb_policy_store;
                 $fatal(1,"FAIL: storage fault ignored");
         end
     endtask
+    task automatic expect_revocation;
+        // Observe the combinational response before the next rising edge.
+        #1;
+        if ({ready,bank_we,selector_we} !== 4'b0 || {state,version_floor} !== '1)
+            $fatal(1,"FAIL: delayed policy revocation");
+        expect_halt();
+    endtask
     initial begin
+        for (int i=0; i<2; i++) begin
+            factory();
+            if (i != 0) commit_policy(1,1,1);
+            // Even a well-formed replacement cannot override the recovered policy.
+            if (i != 0) bank1 = {~34'd2,34'd2};
+            else bank0 = {~34'd2,34'd2};
+            expect_revocation();
+            factory();
+            if (i != 0) commit_policy(1,1,1);
+            if (i != 0) bank1[67] = !bank1[67];
+            else bank0[67] = !bank0[67];
+            expect_revocation();
+        end
+        for (int i=0; i<3; i++) begin
+            factory();
+            bank1 = bank0;
+            tick();
+            expect_policy(0,1);
+            // Reject invalid encodings and a switch to an identical record.
+            selector = i == 0 ? 2'b00 : i == 1 ? 2'b11 : 2'b01;
+            expect_revocation();
+        end
         // Reset before programming, during validation, before and after
         // publishing, and after the acknowledgement. Exercise both banks.
         for (int i=0; i<=4; i++) begin

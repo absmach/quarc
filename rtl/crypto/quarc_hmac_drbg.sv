@@ -14,12 +14,12 @@ module quarc_hmac_drbg #(
     input wire ready,
     output wire valid,
     output wire [31:0] word_out,
-    output wire start, first,
-    output logic [511:0] block_out,
+    output wire start, first, load,
+    output logic [31:0] block_out,
     input wire done,
     input wire [255:0] digest
 );
-    typedef enum logic [2:0] {Idle, Launch, WaitHash, Deliver} state_t;
+    typedef enum logic [2:0] {Idle, Fill, Launch, WaitHash, Store, Deliver} state_t;
     typedef enum logic [2:0] {Key0, Value0, Key1, Value1, Generate} op_t;
     typedef enum logic [2:0] {IPad, Message, Tail, OPad, Outer} part_t;
     state_t state;
@@ -42,27 +42,51 @@ module quarc_hmac_drbg #(
     assign start = state == Launch;
     assign first = part == IPad || part == OPad;
 
-    // Bit lengths include the 512-bit HMAC prefix. Seeded key updates
-    // span two message blocks. The first takes 31 bytes of entropy.
+    // Build the HMAC prefix, payload and padding one word at a time.
+    // Seeded key updates use the first 31 bytes here and the rest in Tail.
+    logic [3:0] pos;
+    wire [2:0] lane = pos[2:0];
+    wire [255:0] seed_prefix = {separator,material[383:136]};
+    wire [159:0] seed_tail = initialized ?
+        {material[135:128],8'h80,144'b0} : {material[135:0],8'h80,16'b0};
+    assign load = state == Fill;
     always @* begin
+        block_out = 0;
         case (part)
-            IPad: block_out = {key,256'b0} ^ {64{8'h36}};
-            Message: begin
-                if (!key_step) block_out = {value,8'h80,184'b0,64'd768};
-                else if (seeding) block_out = {value,separator,material[383:136]};
-                else block_out = {value,separator,8'h80,176'b0,64'd776};
+            IPad, OPad: block_out = (pos[3] ? 32'b0 : key[255-32*lane-:32]) ^
+                                   (part == IPad ? 32'h36363636 : 32'h5c5c5c5c);
+            Message, Outer: begin
+                if (!pos[3])
+                    block_out = part == Outer ? inner[255-32*lane-:32] : value[255-32*lane-:32];
+                else if (part == Message && key_step && seeding)
+                    block_out = seed_prefix[255-32*lane-:32];
+                else if (pos == 8)
+                    block_out = part == Message && key_step ? {separator,8'h80,16'b0} : 32'h80000000;
+                else if (&pos)
+                    block_out = part == Message && key_step ? 776 : 768;
             end
-            Tail: block_out = initialized ?
-                {material[135:128],8'h80,432'b0,64'd1032} :
-                {material[135:0],8'h80,304'b0,64'd1160};
-            OPad: block_out = {key,256'b0} ^ {64{8'h5c}};
-            default: block_out = {inner,8'h80,184'b0,64'd768};
+            Tail: begin
+                if (pos < 5) block_out = seed_tail[159-32*lane-:32];
+                else if (&pos) block_out = initialized ? 1032 : 1160;
+            end
+            default: ;
         endcase
+    end
+
+    wire hash_complete = state == WaitHash && done;
+    wire outer_complete = hash_complete && part == Outer;
+    always_ff @(posedge clk) begin
+        if (!rst_n || (outer_complete && op == Value1)) material <= 0;
+        else if (state == Idle && seed_valid) material <= seed;
+        if (!rst_n || outer_complete) inner <= 0;
+        else if (hash_complete && (part == Tail ||
+                 (part == Message && !(key_step && seeding)))) inner <= digest;
     end
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             state <= Idle;
+            pos <= 0;
             op <= Key0;
             part <= IPad;
             initialized <= 0;
@@ -70,74 +94,83 @@ module quarc_hmac_drbg #(
             requests <= 0;
             key <= 0;
             value <= {32{8'h01}};
-            material <= 0;
-            inner <= 0;
             result <= 0;
             chunk <= 0;
             index <= 0;
-        end else case (state)
-            Idle: if (seed_valid) begin
-                material <= seed;
-                seeding <= 1;
-                op <= Key0;
-                state <= Launch;
-            end else if (ready && !need_seed) begin
-                chunk <= 0;
-                op <= Generate;
-                state <= Launch;
-            end
-            Launch: state <= WaitHash;
-            WaitHash: if (done) begin
-                state <= Launch;
-                case (part)
-                    IPad: part <= Message;
-                    Message, Tail: if (part == Message && key_step && seeding)
-                        part <= Tail;
-                    else begin
-                        inner <= digest;
-                        part <= OPad;
-                    end
-                    OPad: part <= Outer;
-                    Outer: begin
-                        part <= IPad;
-                        inner <= 0;
-                        if (key_step) key <= digest;
-                        else value <= digest;
-                        case (op)
-                            Key0: op <= Value0;
-                            Value0: if (seeding) op <= Key1;
-                            else begin
-                                // Release only after the post-generation update.
-                                requests <= requests + 1'b1;
-                                index <= 0;
-                                state <= Deliver;
-                            end
-                            Key1: op <= Value1;
-                            Value1: begin
-                                initialized <= 1;
-                                material <= 0;
-                                requests <= 0;
-                                seeding <= 0;
-                                state <= Idle;
-                            end
-                            Generate: begin
-                                result <= {result[767:0],digest};
-                                chunk <= chunk + 1'b1;
-                                if (&chunk) op <= Key0;
-                            end
-                            default: ;
-                        endcase
-                    end
-                    default: ;
-                endcase
-            end
-            Deliver: if (ready) begin
-                result <= result << 32;
-                index <= index + 1'b1;
-                if (&index) state <= Idle;
-            end
-            default: state <= Idle;
-        endcase
+        end else begin
+            // Reset already wins above. Keep its policy and alarm inputs
+            // off the 1024-bit shift enable while gating valid immediately.
+            if (state == Store || (state == Deliver && ready))
+                result <= {result[991:0], state == Store ?
+                           digest[255-32*index[2:0]-:32] : 32'b0};
+            case (state)
+                Idle: if (seed_valid) begin
+                    seeding <= 1;
+                    op <= Key0;
+                    state <= Fill;
+                end else if (ready && !need_seed) begin
+                    chunk <= 0;
+                    op <= Generate;
+                    state <= Fill;
+                end
+                Fill: begin
+                    pos <= pos + 1'b1;
+                    if (&pos) state <= Launch;
+                end
+                Launch: state <= WaitHash;
+                WaitHash: if (done) begin
+                    state <= Fill;
+                    case (part)
+                        IPad: part <= Message;
+                        Message, Tail: if (part == Message && key_step && seeding)
+                            part <= Tail;
+                        else begin
+                            part <= OPad;
+                        end
+                        OPad: part <= Outer;
+                        Outer: begin
+                            part <= IPad;
+                            if (key_step) key <= digest;
+                            else value <= digest;
+                            case (op)
+                                Key0: op <= Value0;
+                                Value0: if (seeding) op <= Key1;
+                                else begin
+                                    // Release only after the post-generation update.
+                                    requests <= requests + 1'b1;
+                                    index <= 0;
+                                    state <= Deliver;
+                                end
+                                Key1: op <= Value1;
+                                Value1: begin
+                                    initialized <= 1;
+                                    requests <= 0;
+                                    seeding <= 0;
+                                    state <= Idle;
+                                end
+                                Generate: begin
+                                    index <= 0;
+                                    state <= Store;
+                                    chunk <= chunk + 1'b1;
+                                    if (&chunk) op <= Key0;
+                                end
+                                default: ;
+                            endcase
+                        end
+                        default: ;
+                    endcase
+                end
+                Store: begin
+                    index <= index + 1'b1;
+                    if (&index[2:0]) state <= Fill;
+                end
+                Deliver: if (ready) begin
+                    index <= index + 1'b1;
+                    if (&index) state <= Idle;
+                end
+                default: state <= Idle;
+            endcase
+        end
     end
 endmodule
 `default_nettype wire

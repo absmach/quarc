@@ -18,7 +18,8 @@ module tb_crypto_reseed;
     logic [31:0] held;
     always @(posedge clk) begin
         cycles <= cycles + 1;
-        if (cycles > 2200000) $fatal(1,"reseed timeout");
+        // Include 16 word loads per hash and eight stores per output digest.
+        if (cycles > 2600000) $fatal(1,"reseed timeout");
         if (!valid && word_out !== 0) $fatal(1,"invalid output visible");
         if (fail && !inject) $fatal(1,"unexpected health alarm");
         if (stalled && !fail && (!valid || word_out !== held))
@@ -42,7 +43,7 @@ module tb_crypto_reseed;
         if (!fail || raw_ready || valid || word_out !== 0 || dut.instantiated ||
             dut.drbg.key !== 0 || dut.drbg.value !== {32{8'h01}} ||
             dut.drbg.material !== 0 || dut.drbg.inner !== 0 || dut.drbg.result !== 0 ||
-            dut.drbg.requests !== 0 || dut.samples !== 0 || dut.material !== 0 ||
+            dut.drbg.requests !== 0 || dut.material !== 0 ||
             dut.digest !== 0 || dut.hash.busy ||
             {dut.hash.a,dut.hash.b,dut.hash.c,dut.hash.d,
              dut.hash.e,dut.hash.f,dut.hash.g,dut.hash.h} !== 0)

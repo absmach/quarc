@@ -30,6 +30,24 @@ module quarc_bus #(
 `endif
     input wire retention_cold_n, retention_wipe,
 `endif
+`ifdef QUARC_CRYPTO_SIGN
+    input wire sign_cold_n,
+    // Trusted fabric client. Independent of the KEM APB mailbox.
+    input wire sign_access, sign_generate_grant, sign_grant, sign_wipe,
+    input wire [31:0] sign_owner,
+    input wire sign_generate, sign_request,
+    output wire sign_generate_ready, sign_ready, sign_key_valid,
+    output wire sign_fault, sign_timeout, sign_wiped,
+    input wire [10:0] sign_pk_addr,
+    output wire [7:0] sign_pk_byte,
+    input wire [31:0] sign_length,
+    input wire [7:0] sign_message,
+    input wire sign_message_valid, sign_message_last,
+    output wire sign_message_ready,
+    output wire [7:0] sign_byte,
+    output wire sign_valid, sign_last,
+    input wire sign_accept,
+`endif
     output wire service_pending,
     input wire [7:0] slot_mask,
     input wire psel, penable, pwrite,
@@ -309,6 +327,11 @@ module quarc_bus #(
 
     // Pulse private reset once per wipe, then let the existing boot scrub
     // overwrite both banks and clear engine scratch before acknowledging.
+`ifdef QUARC_CRYPTO_SIGN
+    wire signing_clean = sign_wiped;
+`else
+    wire signing_clean = 1'b1;
+`endif
     logic wiping;
     always_ff @(posedge clk) wiping <= rst_n && lc_wipe;
 `ifdef QUARC_CRYPTO_RETAIN
@@ -344,9 +367,61 @@ module quarc_bus #(
         .transition(lc_transition), .authorized(lc_authorized && policy_match && boot_confirmed && !lc_pending), .target(lc_target),
         .root_valid(lc_root_valid), .slot_valid(slot_valid), .clients_idle(kem_idle && !service_busy),
         .transition_done(), .transition_err(lc_error),
-        .wipe_req(lc_wipe), .wipe_done(wipe_complete),
+        .wipe_req(lc_wipe), .wipe_done(wipe_complete && signing_clean),
         .state(lc_state), .fault(lc_fault)
     );
+
+`ifdef QUARC_CRYPTO_SIGN
+    // The slot and verifier must be able to finish overwriting RAM even
+    // when the CPU and mailbox remain in reset after a lost grant.
+    wire signing_epoch = rst_n && sign_access && !blocked && lc_state == 2 &&
+                         !lc_pending && !lc_transition && !lc_wipe && !sign_wipe;
+    wire signing_raw_ready, signing_raw_valid, signing_raw_fail;
+    wire [31:0] signing_raw_word;
+    kem_entropy signing_entropy (
+        .clk, .rst_n(rst_n), .ready(signing_raw_ready), .valid(signing_raw_valid),
+        .fail(signing_raw_fail), .word_out(signing_raw_word)
+    );
+
+    // Signing can require several rejection attempts. Keep its deadline
+    // independent of the shorter firmware mailbox watchdog.
+    logic generating, signing;
+    wire signer_fault;
+    always_ff @(posedge clk) begin
+        if (!signing_epoch || signer_fault || sign_timeout) begin
+            generating <= 0;
+            signing <= 0;
+        end else begin
+            if (sign_generate && sign_generate_ready) generating <= 1;
+            else if (sign_key_valid) generating <= 0;
+            if (sign_request && sign_ready) signing <= 1;
+            else if (sign_last && sign_accept) signing <= 0;
+        end
+    end
+    quarc_crypto_watchdog #(.CounterBits(25)) signing_watchdog (
+        .clk_i(clk), .grant_i(signing_epoch), .pending_i(generating || signing),
+        .timeout_o(sign_timeout), .restart_o()
+    );
+    assign sign_fault = sign_timeout || signer_fault;
+    quarc_managed_sign #(.SharedXof(1)) signing_service (
+        .clk, .rst_n(sign_cold_n), .wipe_i(!rst_n || lc_wipe || sign_wipe || sign_timeout),
+        .policy_valid_i(policy_ready), .policy_fault_i(!policy_match),
+        .lifecycle_fault_i(lc_fault), .policy_state_i(policy_state), .lifecycle_i(lc_state),
+        .boot_confirmed_i(boot_confirmed), .transition_i(lc_transition || lc_pending),
+        .grant_i(signing_epoch), .owner_i(sign_owner),
+        .generate_grant_i(sign_generate_grant), .sign_grant_i(sign_grant),
+        .raw_ready(signing_raw_ready), .raw_valid(signing_raw_valid),
+        .raw_fail(signing_raw_fail), .raw_word(signing_raw_word),
+        .generate_i(sign_generate), .sign_i(sign_request),
+        .generate_ready(sign_generate_ready), .sign_ready, .key_valid(sign_key_valid),
+        .fault(signer_fault), .wiped(sign_wiped),
+        .public_addr(sign_pk_addr), .public_byte(sign_pk_byte),
+        .message_bytes(sign_length), .message_byte(sign_message),
+        .message_valid(sign_message_valid), .message_last(sign_message_last),
+        .message_ready(sign_message_ready), .signature_byte(sign_byte),
+        .signature_valid(sign_valid), .signature_last(sign_last), .signature_ready(sign_accept)
+    );
+`endif
 
     // Private ML-KEM engine. The shared secret terminates at the private
     // session registers until a channel engine consumes it. No CPU readback.

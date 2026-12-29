@@ -26,6 +26,9 @@ module tb_mldsa_keygen;
     always @(posedge clk) begin
         cycles <= cycles+1;
         if (cycles>1000000) $fatal(1,"timeout %d",dut.impl.phase);
+        if (dut.impl.phase==dut.impl.FeedMatrix && dut.impl.pos < 32 &&
+            dut.impl.incoming !== dut.impl.pk[dut.impl.pos[10:0]])
+            $fatal(1,"matrix seed byte %d",dut.impl.pos);
         if (!key_valid && (public_byte!==0 || signer_byte!==0)) $fatal(1,"early output");
     end
     task automatic tick;

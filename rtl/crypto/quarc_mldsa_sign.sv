@@ -43,7 +43,7 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     output wire [12:0] xof_request,
     input wire [9:0] xof_response
 );
-    typedef enum logic [5:0] {Erase, Idle, Random, HeaderRead, HeaderGet,
+    typedef enum logic [5:0] {Erase, Idle, Random,
         Init, Feed, Message, Close, Digest, MaskBytes, MaskWrite, Transform,
         WaitTransform, ZeroRow, Sample, Multiply, WaitMultiply, ReadW, SaveW,
         ReadHigh, SaveHigh, FeedHigh, ClearC, Signs, Draw, Swap, SetSign,
@@ -63,9 +63,9 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     logic [4:0] bits;
     logic [27:0] buffer;
     logic [63:0] signs;
-    logic [255:0] rho, key, rnd;
-    logic [511:0] tr, mu, prime;
-    logic [383:0] challenge;
+    logic [255:0] rnd;
+    logic [511:0] mu, prime;
+    logic [7:0] sig_q;
     logic [7:0] high_pair;
     logic rejected;
     wire live = rst_n && !wipe_i && !random_fail;
@@ -76,17 +76,25 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     assign generate_ready = live && phase == Idle && kg_idle;
     assign sign_ready = live && phase == Idle && key_valid;
     assign random_ready = live && (kg_request || phase == Random);
+    // The slot already holds rho, K and tr at byte offsets 0, 32 and 64.
+    // Read the first byte in Init. Reissue the current address on stalls
+    // because the slot clears its output when no read is requested.
+    wire ready, valid;
+    wire [11:0] offset = phase == Init ? 0 : pos + {11'b0,ready};
+    wire [11:0] header_addr = job == Mu ? {6'd1,offset[5:0]} :
+                               {6'd0,job == Prime,offset[4:0]};
+    wire header_read = (job == Mu || job == Prime || job == Matrix) &&
+                       (phase == Init || phase == Feed) && offset < (job == Mu ? 64 : 32);
     wire [12:0] kg_xof;
     quarc_mldsa_keygen_core #(.ExternalXof(ExternalXof)) slot (
         .xof_request(kg_xof), .xof_response(!key_valid ? xof_response : 10'b0),
         .clk, .rst_n, .wipe_i(wipe_i || phase == Halt),
         .random_fail, .random_valid, .random_word, .random_ready(kg_request),
         .start(generate_i && generate_ready), .idle(kg_idle), .key_valid,
-        .public_addr, .public_byte, .signer_byte(sk), .signer_addr(source),
-        .signer_read(phase == HeaderRead || phase == SecretRead));
+        .public_addr, .public_byte, .signer_byte(sk), .signer_addr(header_read ? header_addr : source),
+        .signer_read(header_read || phase == SecretRead));
 
     // The XOF absorbs one domain-specific prefix per job.
-    wire ready, valid;
     wire [7:0] octet;
     wire [15:0] counter = nonce + {13'b0,col};
     logic [7:0] prefix;
@@ -94,11 +102,11 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     always_comb begin
         case (job)
             Mu: begin
-                prefix = pos < 64 ? tr[pos[5:0]*8+:8] : 0;
+                prefix = pos < 64 ? sk : 0;
                 last_pos = 65;
             end
             Prime: begin
-                prefix = pos < 32 ? key[pos[4:0]*8+:8] :
+                prefix = pos < 32 ? sk :
                          pos < 64 ? rnd[pos[4:0]*8+:8] : mu[pos[5:0]*8+:8];
                 last_pos = 127;
             end
@@ -108,12 +116,12 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
                 last_pos = 65;
             end
             Matrix: begin
-                prefix = pos < 32 ? rho[pos[4:0]*8+:8] :
+                prefix = pos < 32 ? sk :
                          pos == 32 ? {5'b0,col} : {5'b0,row};
                 last_pos = 33;
             end
             Commitment: begin prefix = mu[pos[5:0]*8+:8]; last_pos = 63; end
-            default: begin prefix = challenge[pos[5:0]*8+:8]; last_pos = 47; end
+            default: begin prefix = sig_q; last_pos = 47; end
         endcase
     end
     assign message_ready = live && phase == Message && ready;
@@ -214,7 +222,12 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     end
 
     // Quarantine partial and rejected signatures until all checks pass.
-    logic [7:0] signature [0:3308], sig_q;
+    logic [7:0] signature [0:3308];
+    // The first 48 signature bytes already hold the challenge. Prime
+    // the synchronous read in Init and advance only on an accepted byte.
+    wire first_c = job == Ball && phase == Init;
+    wire next_c = job == Ball && phase == Feed && ready && pos < 47;
+    wire [11:0] read_addr = first_c ? 12'd0 : next_c ? pos+1'b1 : pos;
     wire write_c = phase == Digest && job == Commitment && valid;
     wire write_z = phase == PackZ && bits >= 8;
     wire write_hint = phase == Calculate && part == T0 && hint && hints < 55;
@@ -226,8 +239,8 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
             write_c || write_z || write_hint || write_end)
             signature[sig_addr] <= write_c ? octet : write_z ? buffer[7:0] :
                                    write_hint ? idx : write_end ? {2'b0,hints} : 0;
-        if (phase == Fetch) sig_q <= signature[pos];
-        else if (clearing) sig_q <= 0;
+        if (!live || clearing) sig_q <= 0;
+        else if (phase == Fetch || first_c || next_c) sig_q <= signature[read_addr];
     end
     assign signature_valid = live && key_valid && phase == Send;
     assign signature_last = signature_valid && pos == 3308;
@@ -235,8 +248,8 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
 
     always_ff @(posedge clk) begin
         if (!live || clearing) begin
-            key <= 0; rnd <= 0; tr <= 0; rho <= 0; mu <= 0; prime <= 0;
-            challenge <= 0; buffer <= 0; high_pair <= 0; signs <= 0;
+            rnd <= 0; mu <= 0; prime <= 0;
+            buffer <= 0; high_pair <= 0; signs <= 0;
             pick <= 0; hints <= 0; nonce <= 0; rejected <= 0;
         end
         if (!live) begin phase <= Erase; pos <= 0; end
@@ -256,16 +269,7 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
             Random: if (random_valid) begin
                 rnd <= {random_word,rnd[255:32]};
                 pos <= pos+1'b1;
-                if (pos == 7) begin source <= 0; phase <= HeaderRead; end
-            end
-            HeaderRead: phase <= HeaderGet;
-            HeaderGet: begin
-                if (source < 32) rho <= {sk,rho[255:8]};
-                else if (source < 64) key <= {sk,key[255:8]};
-                else tr <= {sk,tr[511:8]};
-                source <= source+1'b1;
-                if (source == 127) begin job <= Mu; phase <= Init; end
-                else phase <= HeaderRead;
+                if (pos == 7) begin job <= Mu; phase <= Init; end
             end
             Init: begin pos <= 0; phase <= Feed; end
             Feed: if (ready) begin
@@ -300,14 +304,11 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
                     Prime: begin
                         prime <= {octet,prime[511:8]};
                         if (pos == 63) begin
-                            key <= 0; rnd <= 0; tr <= 0;
+                            rnd <= 0;
                             nonce <= 0; pos <= 3248; phase <= ClearHints;
                         end
                     end
-                    default: begin
-                        challenge <= {octet,challenge[383:8]};
-                        if (pos == 47) phase <= ClearC;
-                    end
+                    default: if (pos == 47) phase <= ClearC;
                 endcase
             end
             ClearHints: begin
@@ -418,7 +419,8 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
                 case (part)
                     S1: begin
                         if (outside_norm(difference,23'd524092)) rejected <= 1;
-                        buffer <= buffer | ({8'b0,encoded[19:0]} << bits);
+                        // PackZ drains whole bytes, leaving zero or four bits.
+                        buffer <= buffer | ({8'b0,encoded[19:0]} << {bits[2],2'b0});
                         bits <= bits+20; phase <= PackZ;
                     end
                     S2: if (outside_norm(low,23'd261692)) rejected <= 1;

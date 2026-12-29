@@ -92,14 +92,60 @@ The opt-in SoC simulation completed a private ML-KEM round trip and
 then forced a stuck noise source with a live session. It checked
 immediate isolation, clearing of the generator key and both session
 shares on the next clock, denial until reset and successful reboot.
-The standalone generator routed at 64.08 MHz against 25 MHz on ECP5-85K
-(CABGA381, speed grade 6, seed 1, router1), with 6,465 TRELLIS_COMB
-and 4,151 TRELLIS_FF. The ring source and SoC are outside this run.
-
-The separate ULX3S Crypto loopback with this generator routed at
+The earlier ULX3S Crypto loopback with the parallel generator routed at
 28.89 MHz (+5.38 ns at 25 MHz) for seed 1.
+
+## Compact implementation
+
+Each generator still has its own conditioner, HMAC state and output
+buffer. The SHA-256 schedule accepts 16 successive words in big-endian
+order and doubles as the raw sample buffer. HMAC supplies its prefix,
+payload and padding through the same 32-bit port. Signed boot retains
+the parallel block interface. The digest stays stable for eight clocks
+while the generator shifts it into the private result buffer. Output
+remains gated until all four digests and the post-generation update
+are complete.
+
+A 1,024-bit request adds 416 clocks (16 per compression across 24
+compressions and eight per generated digest). This costs 16.64 µs at
+25 MHz before any client stalls. The request size and reseed interval
+are unchanged. Reset and health failure clear partially collected
+samples and partially buffered results on the next clock. Keeping
+these buffers in registers preserves that erase behavior.
+
+| Standalone generator | TRELLIS_COMB | TRELLIS_FF | DP16KD | Routed Fmax |
+|---|---:|---:|---:|---:|
+| Original | 6,465 | 4,151 | 0 | 64.08 MHz |
+| Compact | 3,465 | 3,645 | 0 | 64.96 MHz |
+
+The compact design saves 46.4% of packed logic. Both runs target
+ECP5-85K CABGA381 speed grade 6 at 25 MHz with seed 1 and router1.
+The ring source and SoC are outside these runs.
 
 Physical noise measurements,
 review of the entropy budget and conditioning, source independence,
 side-channel and fault evaluation and physical
 board tests remain open. No validation certificate is claimed.
+
+## Result buffer control
+
+The 1,024-bit output register shifts for each stored word and each
+accepted delivery. The delivery condition inside the clocked process
+uses `state == Deliver && ready`. Reset already takes priority over
+both operations. Using the externally qualified `valid` signal there
+also routed policy and health qualification logic to the shift enable.
+External `valid` and `word_out` still suppress delivery immediately on
+revocation, and the next clock clears every buffered bit.
+
+Yosys proved all 2,450 equivalence points against the prior generator.
+In standalone ECP5 synthesis, the enable depends only on the two
+state decode bits and `ready`. Reset, raw failure and the sticky fault
+still reach the clear input. Packing used 3,464 logic cells and 3,645
+flip-flops. In the combined registered-fetch netlist neither generator's
+shift enable depends on the policy selector. Both clear inputs still do.
+Each enable still drives 1,024 registers.
+
+`make -j1 SIM=verilator test-crypto-random` checks the 30 CAVP vectors,
+the 32,800-word reseed trace and the conditioner. The DRBG test also
+revokes a transfer with `ready` held high, checking output suppression
+before the edge and erasure of the remaining buffer on the edge.

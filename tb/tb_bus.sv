@@ -29,15 +29,32 @@ module tb_bus;
     reg [31:0] pc = 0;
     wire instr_valid, instr_err;
 
+`ifdef QUARC_REGISTER_FETCH
+    localparam RomFile = "fw/boot_crypto.hex";
+    wire rom_req, rom_valid, rom_err, fetch_gnt, rom_gnt;
+    wire [31:0] rom_addr, rom_data;
+    quarc_fetch_stage stage (
+        .clk, .live(rst_n), .req(instr_req), .addr(pc), .gnt(fetch_gnt),
+        .valid(instr_valid), .err(instr_err), .data(instr_data),
+        .rom_req, .rom_addr, .rom_valid, .rom_err, .rom_data
+    );
+`else
+    localparam RomFile = "kat/sha3/sha3_256.txt";
+`endif
     localparam integer Words = Compact ? 4096 : 8192;
-    quarc_bus #(.Compact(Compact), .OmitSlotZero(OmitSlotZero), .BOOT_ROM_FILE("kat/sha3/sha3_256.txt")) dut (
+    quarc_bus #(.Compact(Compact), .OmitSlotZero(OmitSlotZero), .BOOT_ROM_FILE(RomFile)) dut (
         .clk(clk), .rst_n(rst_n),
         .version_floor(32'd3), .image_version(32'd5), .boot_confirmed(1'b0), .boot_confirm(),
         .policy_ready(1'b1), .policy_done(1'b0), .policy_state(2'b0), .lc_advance(),
         .lc_transition(1'b0), .lc_authorized(1'b0), .lc_root_valid(1'b0),
         .lc_target(2'b0), .lc_done(), .lc_error(),
+`ifdef QUARC_REGISTER_FETCH
+        .instr_req(rom_req), .instr_addr(rom_addr), .instr_gnt(rom_gnt),
+        .instr_rvalid(rom_valid), .instr_rdata(rom_data), .instr_err(rom_err),
+`else
         .instr_req(instr_req), .instr_addr(pc), .instr_gnt(), .instr_rvalid(instr_valid),
         .instr_rdata(instr_data), .instr_err(instr_err),
+`endif
         .data_req(req), .data_we(we), .data_be(be), .data_addr(addr), .data_wdata(wdata),
         .data_gnt(gnt), .data_rvalid(rvalid), .data_rdata(rdata), .data_err(err),
         .irq_timer(), .irq_external(), .uart_tx(), .uart_rx(1'b1),
@@ -84,10 +101,23 @@ module tb_bus;
     task fetch(input [31:0] a, input fault);
         begin
             instr_req = 1; pc = a;
+`ifdef QUARC_REGISTER_FETCH
+            #1;
+            if (!fetch_gnt) $fatal(1,"missing fetch grant");
+            @(negedge clk);
+            instr_req = 0;
+            pc = ~a;
+            #1;
+            if (instr_valid || !rom_gnt || rom_addr !== a) $fatal(1,"fetch staging");
+`endif
             @(negedge clk);
             if (instr_valid !== 1 || instr_err !== fault ||
                 (fault && instr_data !== 32'h0000_0013))
                 $fatal(1, "FAIL: fetch %h", a);
+`ifdef QUARC_REGISTER_FETCH
+            if (!fault && instr_data !== dut.u_boot_rom.mem[a[14:2]])
+                $fatal(1,"wrong instruction at %h",a);
+`endif
             instr_req = 0;
         end
     endtask

@@ -46,7 +46,6 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
     logic [7:0] idx;
     logic [2:0] row, col;
     logic [31:0] seed_word;
-    logic [255:0] rho;
     logic [511:0] prime;
     logic [7:0] pair;
     logic upper;
@@ -74,7 +73,7 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
         Seed: incoming = seed_word[7:0];
         Domain: incoming = pos == 32 ? 6 : 5;
         FeedSecret: incoming = pos < 64 ? prime[8*pos[5:0]+:8] : pos == 64 ? nonce : 0;
-        FeedMatrix: incoming = pos < 32 ? rho[8*pos[4:0]+:8] :
+        FeedMatrix: incoming = pos < 32 ? pk_q :
                                pos == 32 ? {5'b0,col} : {5'b0,row};
         default: incoming = pk_q;
     endcase
@@ -123,13 +122,19 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
     wire [11:0] sk_addr = write_key ? pos-64 : write_tr ? pos+64 :
                            write_small ? secret_addr : write_low ? low_addr : pos;
     wire [10:0] pk_addr = write_high ? high_addr : pos[10:0];
+    // Matrix expansion rereads rho from the first 32 public key bytes.
+    // Prefetch byte zero in NewMatrix and hold the address on stalls.
+    wire [10:0] pk_read_addr = phase == NewMatrix ? 0 :
+        phase == FeedMatrix ? {6'b0,pos[4:0] + {4'b0,ready}} :
+        phase == ReadPk || phase == FeedPk ? pos[10:0] :
+        public_addr < 1952 ? public_addr : 0;
     always_ff @(posedge clk) begin
         if (phase == Erase || write_rho || write_key || write_tr || write_small || write_low)
             sk[sk_addr] <= phase == Erase ? 0 : write_small ? {nibble,previous} :
                            write_low ? low_buf[7:0] : octet;
         if ((phase == Erase && pos < 1952) || write_rho || write_high)
             pk[pk_addr] <= phase == Erase ? 0 : write_high ? high_buf[7:0] : octet;
-        pk_q <= pk[phase == ReadPk || phase == FeedPk ? pos[10:0] : public_addr < 1952 ? public_addr : 0];
+        pk_q <= pk[pk_read_addr];
         sk_q <= read_sk ? sk[signer_addr] : 0;
         signer_return <= read_sk;
         public_return <= key_valid && public_addr < 1952;
@@ -141,7 +146,6 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
         if (!live || scrub || phase == Available) begin
             seed_word <= 0;
             prime <= 0;
-            rho <= 0;
             pair <= 0;
             previous <= 0;
             small_code <= 0;
@@ -171,8 +175,7 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
             end
             CloseSeed: if (ready) begin pos <= 0; phase <= Expand; end
             Expand: if (valid) begin
-                if (pos < 32) rho <= {octet,rho[255:8]};
-                else if (pos < 96) prime <= {octet,prime[511:8]};
+                if (pos >= 32 && pos < 96) prime <= {octet,prime[511:8]};
                 pos <= pos+1'b1;
                 if (pos == 127) begin
                     col <= 0; row <= 0;

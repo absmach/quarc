@@ -11,13 +11,34 @@ module tb_crypto_soc;
     wire ready, err, irq, timeout_fault;
     wire [31:0] rd;
     always #20 clk=!clk;
+    logic [1:0] target=1;
+`ifdef QUARC_CRYPTO_SIGN
+    logic rma_poll_q=0;
+    logic sign_access=1, sign_generate_grant=1, sign_grant=1, sign_wipe=0;
+    logic [31:0] sign_owner=7, sign_length=16;
+    logic sign_generate=0, sign_request=0, sign_accept=0;
+    logic [10:0] sign_pk_addr=0;
+    logic [7:0] sign_message=0;
+    logic sign_message_valid=0, sign_message_last=0;
+    wire sign_generate_ready, sign_ready, sign_key_valid, sign_fault, sign_timeout;
+    wire sign_wiped, sign_message_ready, sign_valid, sign_last;
+    wire [7:0] sign_pk_byte, sign_byte;
+`endif
     quarc_top dut (
+`ifdef QUARC_CRYPTO_SIGN
+        .sign_access, .sign_generate_grant, .sign_grant, .sign_wipe, .sign_owner,
+        .sign_generate, .sign_request, .sign_generate_ready, .sign_ready,
+        .sign_key_valid, .sign_fault, .sign_timeout, .sign_wiped,
+        .sign_pk_addr, .sign_pk_byte, .sign_length, .sign_message,
+        .sign_message_valid, .sign_message_last, .sign_message_ready,
+        .sign_byte, .sign_valid, .sign_last, .sign_accept,
+`endif
         .clk_25mhz(clk), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
         .access_i(access_ok), .abort_i(abort_req), .slot_mask(mask),
         .timeout_o(timeout_fault),
         .lc_transition(transition), .lc_authorized(1'b1), .lc_root_valid(1'b1),
-        .lc_target(2'd1), .psel(sel), .penable(en), .pwrite(wr), .paddr(addr),
+        .lc_target(target), .psel(sel), .penable(en), .pwrite(wr), .paddr(addr),
         .pprot(3'b001), .pstrb(wr ? 4'hf : 4'h0), .pwdata(wd),
         .pready(ready), .pslverr(err), .irq(irq), .prdata(rd)
     );
@@ -59,7 +80,13 @@ module tb_crypto_soc;
         end
         if (dut.u_bus.u_kem.start) starts <= starts + 1;
         if (irq && (!dut.confirmed || !dut.u_bus.kem_idle)) $fatal(1,"early report");
-        if (dut.rst_n && dut.data_rvalid && dut.data_err) $fatal(1,"private bus error");
+        if (dut.rst_n && dut.data_rvalid && dut.data_err) begin
+`ifdef QUARC_CRYPTO_SIGN
+            // RMA revokes the ROM's polling read and sends Ibex to halt.
+            if (!rma_poll_q || !dut.u_bus.unmapped_q || dut.data_rdata!==0)
+`endif
+                $fatal(1,"private bus error");
+        end
         if (dut.boot_failed) $fatal(1,"boot failure");
     end
 
@@ -83,13 +110,26 @@ module tb_crypto_soc;
         apb(0,4,status);
         if (!status[3]) apb(0,20,0,1);
     endtask
+`ifdef QUARC_CRYPTO_SIGN
+    `include "tb/crypto_sign_soc.svh"
+`endif
+`ifdef QUARC_REGISTER_FETCH
+    `include "tb/crypto_fetch.svh"
+`endif
     logic [31:0] words[0:295];
     initial begin
         kat_mode=$test$plusargs("kat");
         if (kat_mode) $readmemh("kat/kem_private.mem",expected);
         repeat (5) @(negedge clk);
         access_ok=1;
+`ifdef QUARC_REGISTER_FETCH
+        cancel_fetches();
+`endif
         arm();
+`ifdef QUARC_REGISTER_FETCH
+        if (consecutive_fetches == 0) $fatal(1,"no consecutive fetches");
+        $display("PASS registered fetch cancellation, reboot and back-to-back reads");
+`endif
         apb(1,0,'h22); // Unallocated by the platform, empty in hardware.
         check_report(6);
         if (starts != 0) $fatal(1,"unauthorized slot");
@@ -113,6 +153,10 @@ module tb_crypto_soc;
         @(negedge clk); transition=0;
         wait(dut.u_bus.lc_done);
         arm();
+`ifdef QUARC_CRYPTO_SIGN
+        exercise_signer();
+        $finish;
+`endif
         if (kat_mode) begin
             // The reference stream includes three decapsulations before
             // encapsulation. All three must give the same public report.
@@ -200,6 +244,13 @@ module tb_crypto_soc;
         $display("PASS: Crypto APB, Ibex, slot and lifecycle denials, ML-KEM round trip and abort");
         $finish;
     end
+`ifdef QUARC_CRYPTO_SIGN
+    initial begin
+        repeat (40000000) @(posedge clk);
+        $fatal(1,"signing timeout lifecycle=%d phase=%d",dut.policy_state,dut.u_bus.signing_service.phase);
+    end
+`else
     initial #400_000_000 $fatal(1,"TIMEOUT pc=%h confirmed=%b",dut.instr_addr,dut.confirmed);
+`endif
 endmodule
 `default_nettype wire

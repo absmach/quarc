@@ -82,7 +82,11 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
         wire [12:0] request = signing_owner ? sign_request : verify_request;
         wire [9:0] response;
         wire clear = !(signing_owner || checking_owner) || request[12];
+`ifdef QUARC_SIGN_LANE_XOF
+        quarc_mldsa_lane_xof xof (
+`else
         quarc_mldsa_xof xof (
+`endif
             .clk, .rst_n(rst_n && !engine_cancel), .clear,
             .shake128(request[11]), .absorb(request[10]), .finish(request[9]),
             .take(request[8]), .octet(request[7:0]),

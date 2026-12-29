@@ -3,8 +3,10 @@
 // The caller owns padding. All state is private to the random subsystem.
 `default_nettype none
 `timescale 1ns/1ps
-module quarc_sha256_block (
-    input wire clk, rst_n, start, first,
+module quarc_sha256_block #(
+    parameter bit WordLoad = 0
+) (
+    input wire clk, rst_n, start, first, load,
     input wire [511:0] block_in,
     output logic done,
     output logic [255:0] digest
@@ -36,6 +38,19 @@ module quarc_sha256_block (
                      K[2047-32*round_idx -: 32] + w[0];
     wire [31:0] t2 = sum0 + ((a & b) ^ (a & c) ^ (b & c));
     wire [255:0] updated = {t1+t2,a,b,c,d+t1,e,f,g};
+    // Use the same clear path at reset and on the final round. The
+    // schedule doubles as the sample buffer in the streaming profile.
+    always_ff @(posedge clk) begin
+        if (!rst_n || (busy && &round_idx)) begin
+            for (int i=0;i<16;i++) w[i] <= 0;
+        end else if (!WordLoad && start && !busy) begin
+            for (int i=0;i<16;i++) w[i] <= block_in[511-32*i -: 32];
+        end else if (busy || (WordLoad && load && !start)) begin
+            for (int i=0;i<15;i++) w[i] <= w[i+1];
+            w[15] <= busy ? w[0] + s0 + w[9] + s1 : block_in[31:0];
+        end
+    end
+
     always_ff @(posedge clk) begin
         done <= 0;
         if (!rst_n) begin
@@ -43,17 +58,13 @@ module quarc_sha256_block (
             round_idx <= 0;
             digest <= 0;
             {a,b,c,d,e,f,g,h} <= 0;
-            for (int i=0;i<16;i++) w[i] <= 0;
         end else if (!busy && start) begin
             busy <= 1;
             round_idx <= 0;
             if (first) digest <= IV;
             {a,b,c,d,e,f,g,h} <= first ? IV : digest;
-            for (int i=0;i<16;i++) w[i] <= block_in[511-32*i -: 32];
         end else if (busy) begin
             round_idx <= round_idx + 1'b1;
-            for (int i=0;i<15;i++) w[i] <= w[i+1];
-            w[15] <= w[0] + s0 + w[9] + s1;
             {a,b,c,d,e,f,g,h} <= updated;
             if (&round_idx) begin
                 busy <= 0;
@@ -61,7 +72,6 @@ module quarc_sha256_block (
                 for (int i=0;i<8;i++)
                     digest[32*i+:32] <= digest[32*i+:32] + updated[32*i+:32];
                 {a,b,c,d,e,f,g,h} <= 0;
-                for (int i=0;i<16;i++) w[i] <= 0;
             end
         end
     end

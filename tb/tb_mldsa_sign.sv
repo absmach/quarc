@@ -34,6 +34,25 @@ module tb_mldsa_sign;
         if (cycles>24000000) $fatal(1,"timeout %d",dut.impl.phase);
         if (!signature_valid && (signature_last || signature_byte!==0)) $fatal(1,"output leak");
         if (signature_valid && (!allow || !key_valid || fault)) $fatal(1,"early signature");
+        if (dut.impl.phase==dut.impl.Feed) begin
+            case (dut.impl.job)
+                dut.impl.Mu: if (dut.impl.pos < 64 && dut.impl.prefix !== dut.impl.slot.sk[64+dut.impl.pos])
+                    $fatal(1,"tr byte %d",dut.impl.pos);
+                dut.impl.Prime: if (dut.impl.pos < 32 && dut.impl.prefix !== dut.impl.slot.sk[32+dut.impl.pos])
+                    $fatal(1,"K byte %d",dut.impl.pos);
+                dut.impl.Matrix: if (dut.impl.pos < 32 && dut.impl.prefix !== dut.impl.slot.sk[dut.impl.pos])
+                    $fatal(1,"rho byte %d",dut.impl.pos);
+                default: ;
+            endcase
+        end
+        if (dut.impl.phase==dut.impl.Feed && dut.impl.job==dut.impl.Ball) begin
+            if (dut.impl.pos >= 48 || dut.impl.prefix !== dut.impl.signature[dut.impl.pos])
+                $fatal(1,"challenge read at %d",dut.impl.pos);
+        end
+        if (dut.impl.phase==dut.impl.Calculate && dut.impl.part==dut.impl.S1) begin
+            if (dut.impl.bits !== (dut.impl.idx[0] ? 5'd4 : 5'd0))
+                $fatal(1,"unexpected z packing offset %d",dut.impl.bits);
+        end
         if (dut.impl.phase==dut.impl.Check) begin
             tries <= tries+1;
             $display("attempt %d rejected %b hints %d",dut.impl.nonce,dut.impl.rejected,dut.impl.hints);
@@ -63,8 +82,8 @@ module tb_mldsa_sign;
         supply(zero);
     endtask
     task automatic check_clean;
-        if (dut.impl.key!==0 || dut.impl.rnd!==0 || dut.impl.prime!==0 || dut.impl.local_engine.xof.sponge!==0 ||
-            dut.impl.poly.product!==0 || dut.impl.buffer!==0 || dut.impl.saved!==0) $fatal(1,"residue");
+        if (dut.impl.sk!==0 || dut.impl.rnd!==0 || dut.impl.prime!==0 || dut.impl.local_engine.xof.sponge!==0 ||
+            dut.impl.mu!==0 || dut.impl.poly.product!==0 || dut.impl.buffer!==0 || dut.impl.saved!==0) $fatal(1,"residue");
         for (integer n=0;n<4096;n++) if (dut.impl.workspace[n]!==0) $fatal(1,"work %d",n);
         for (integer n=0;n<2048;n++) if (dut.impl.poly.mem[n]!==0) $fatal(1,"poly %d",n);
     endtask
@@ -145,11 +164,14 @@ module tb_mldsa_sign;
         if (!fault || key_valid) $fatal(1,"framing");
         create();
         begin_sign(0,0);
-        repeat(15000) tick();
+        // Interrupt an in-flight internal signature RAM read.
+        while (!(dut.impl.phase==dut.impl.Feed && dut.impl.job==dut.impl.Ball &&
+                 dut.impl.pos==23)) tick();
         random_fail=1;
         #1;
         if (key_valid || signature_valid || !fault) $fatal(1,"alarm");
         tick(); random_fail=0;
+        if (dut.impl.sig_q!==0 || signature_byte!==0) $fatal(1,"challenge residue");
         while (!generate_ready) tick();
         check_clean();
         for (integer n=0;n<4032;n++) if (dut.impl.slot.sk[n]!==0) $fatal(1,"key %d",n);

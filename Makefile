@@ -327,6 +327,219 @@ test-rot-rom-ibex: rot-rom $(IBEX_V)
 
 include ip/crypto/targets.mk
 
+# Optional full Crypto reference SoC, including both private generators.
+SIGN_SOC_RTL := $(filter-out $(RANDOM_SV),$(MANAGED_SIGN))
+SIGN_SOC_FLAGS := -DQUARC_CRYPTO -DQUARC_CRYPTO_DRBG -DQUARC_CRYPTO_SIGN
+TOR_PROFILE := crypto-sign-soc-tor-fetch
+SIGN_SOC_PROFILES := crypto-sign-soc crypto-sign-soc-lane crypto-sign-soc-fetch $(TOR_PROFILE)
+TOR_SV := $(subst $(IBEX_DIR)/rtl/ibex_pmp.sv,build/pmp/ibex_pmp.sv,$(IBEX_SV))
+build/pmp/ibex.v: $(TOR_SV) $(IBEX_PKG) $(IBEX_TECH)
+	$(call convert_ibex,$(TOR_SV))
+
+# Keep the reference and experiment independent even in the same make invocation.
+SIGN_IBEX = $(if $(filter $(TOR_PROFILE),$(1)),build/pmp/ibex.v,$(IBEX_V))
+$(foreach p,$(SIGN_SOC_PROFILES),$(eval build/$(p).json sim-$(p): $(call SIGN_IBEX,$(p))))
+
+FETCH_STAGE := rtl/crypto/quarc_fetch_stage.sv
+LANE_XOF := rtl/crypto/quarc_mldsa_lane_xof.sv
+
+.PHONY: formal-fetch-stage sim-fetch-bus test-fetch-bus test-registered-fetch
+formal-fetch-stage:
+	sby -f -j 1 formal/fetch_stage.sby
+
+sim-fetch-bus: $(FETCH_STAGE) $(SRC_bus) fw/boot_crypto.hex | build
+	$(call run-sim,fetch-bus,tb_bus,-DQUARC_REGISTER_FETCH $(FETCH_STAGE) $(SRC_bus))
+
+test-fetch-bus: | build
+	@sh scripts/check_sim.sh fetch-bus $(MAKE) --no-print-directory sim-fetch-bus
+
+sign_soc_runner = $(if $(filter verilator,$(SIM)),build/vl/$(1)/Vtb_crypto_soc,vvp build/sim_$(1).vvp)
+.PHONY: test-sign-policy-fault test-tor-fetch formal-tor-fetch
+test-sign-policy-fault: test-crypto-sign-soc-fetch
+	@sh scripts/check_sim.sh sign-policy-fault $(call sign_soc_runner,crypto-sign-soc-fetch) +policy_fault
+
+# Replay the same policy proofs against the generated experimental Ibex.
+formal-tor-fetch: formal-pmp-tor build/pmp/ibex.v
+	for task in pmp_map pmp_lock; do \
+		sed 's|^build/ibex\.v$$|build/pmp/ibex.v|' formal/$$task.sby >build/pmp/$$task.sby || exit 1; \
+		grep -Fxq build/pmp/ibex.v build/pmp/$$task.sby || exit 1; \
+		sby -f --sequential -j 1 build/pmp/$$task.sby || exit 1; \
+	done
+
+test-tor-fetch: formal-tor-fetch test-$(TOR_PROFILE)-openssl test-crypto-sign-soc-fetch-openssl
+	cmp build/crypto-sign-soc-fetch.bin build/$(TOR_PROFILE).bin
+	@sh scripts/check_sim.sh tor-policy-fault $(call sign_soc_runner,$(TOR_PROFILE)) +policy_fault
+
+test-registered-fetch: formal-fetch-stage test-fetch-bus test-crypto-sign-soc-fetch-openssl test-crypto-sign-soc-lane-openssl
+	cmp build/crypto-sign-soc-lane.bin build/crypto-sign-soc-fetch.bin
+
+.PHONY: test-mldsa-lane-xof
+test-mldsa-lane-xof: $(LANE_XOF) tb/tb_mldsa_lane_xof.sv | build
+	verilator --lint-only -Wall $(LANE_XOF)
+	iverilog -g2012 -s tb_mldsa_lane_xof -o build/lane-xof.vvp $^
+	vvp build/lane-xof.vvp
+	python3 scripts/check_lane_xof.py
+
+.PHONY: test-managed-sign-lane sim-managed-sign-lane test-sign-lane-equivalence
+sim-managed-sign-lane: $(SRC_managed-sign-shared) $(LANE_XOF) rtl/crypto/mldsa_zetas.mem
+	$(call run-sim,managed-sign-lane,tb_managed_sign_shared,-DQUARC_SIGN_LANE_XOF $(SRC_managed-sign-shared) $(LANE_XOF))
+
+test-managed-sign-lane: | build
+	@sh scripts/check_sim.sh managed-sign-lane $(MAKE) --no-print-directory sim-managed-sign-lane
+	python3 scripts/managed_sign.py build/managed-sign-lane.bin
+
+test-sign-lane-equivalence: test-mldsa-lane-xof test-managed-sign-lane test-crypto-sign-soc-lane-openssl test-crypto-sign-soc-openssl
+	cmp build/managed-sign-lane.bin build/crypto-sign-soc-lane.bin
+	cmp build/crypto-sign-soc.bin build/crypto-sign-soc-lane.bin
+
+SIGN_SOC_DEFINES = $(SIGN_SOC_FLAGS) $(if $(filter %-lane %-fetch,$*),-DQUARC_SIGN_LANE_XOF) $(if $(filter %-fetch,$*),-DQUARC_REGISTER_FETCH)
+.PHONY: $(addprefix area-,$(SIGN_SOC_PROFILES)) $(addprefix sim-,$(SIGN_SOC_PROFILES)) $(addprefix test-,$(SIGN_SOC_PROFILES))
+$(addsuffix .json,$(addprefix build/,$(SIGN_SOC_PROFILES))): build/%.json: $(filter-out $(IBEX_V),$(ALL_SRCS)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),$(call SIGN_IBEX,$*),$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(SIGN_SOC_DEFINES) -I rtl $(filter %.sv,$(ALL_SRCS)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json $@.tmp; check -assert; stat"
+	mv $@.tmp $@
+
+$(addprefix area-,$(SIGN_SOC_PROFILES)): area-%: build/%.json
+	python3 scripts/managed_sign_area.py $<
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --pack-only \
+		--ignore-loops --json $< --report build/$*-pack.json >build/$*-pack.log 2>&1 || { tail -33 build/$*-pack.log; exit 1; }
+	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:' build/$*-pack.log
+
+# Isolate the TOR comparator experiment from the pinned Ibex and board builds.
+build/pmp/ibex_pmp.sv: $(IBEX_DIR)/rtl/ibex_pmp.sv patches/ibex-pmp-tor.patch
+	mkdir -p $(@D)
+	patch --batch --forward --fuzz=0 -o $@.tmp $< < patches/ibex-pmp-tor.patch
+	mv $@.tmp $@
+
+.PHONY: formal-pmp-tor area-pmp-tor
+formal-pmp-tor: build/pmp/ibex_pmp.sv
+	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $(IBEX_DIR)/rtl/ibex_pmp.sv >build/pmp/gold.v
+	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $< >build/pmp/gate.v
+	cd build/pmp && yosys -ql equiv.log -s ../../formal/pmp_tor.ys
+	grep 'Equivalence successfully proven' build/pmp/equiv.log
+
+area-pmp-tor: formal-pmp-tor
+	cd build/pmp && for v in gold gate; do \
+		yosys -ql $$v.log -p "read_verilog $$v.v; chparam -set PMPNumChan 3 -set PMPNumRegions 16 ibex_pmp; synth_ecp5 -top ibex_pmp -json $$v.json; check -assert" || exit 1; \
+		nextpnr-ecp5 $(SIGN_ECP5) --pack-only --json $$v.json >$$v-pack.log 2>&1 || { tail $$v-pack.log; exit 1; }; \
+		grep -H TRELLIS_COMB: $$v-pack.log || exit 1; \
+	done
+
+# nextpnr saves router settings in each checkpoint. Keep the unrefined
+# router2 congestion experiment separate from the refined router1 flow.
+SIGN_ECP5 := --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --router router1 --freq 25 --seed 1
+SIGN_PARALLEL_PROFILES := crypto-sign-soc-fetch $(TOR_PROFILE)
+SIGN_SOC_RUNS := $(SIGN_SOC_PROFILES) $(addsuffix -quick,$(SIGN_SOC_PROFILES)) $(addsuffix -parallel,$(SIGN_PARALLEL_PROFILES))
+SIGN_SOC_QUICK := $(subst router1,router2,$(SIGN_ECP5))
+SIGN_SOC_PARALLEL := $(subst --threads 1,--threads 2,$(SIGN_ECP5))
+SIGN_SOC_PNR = $(if $(filter %-quick,$*),$(SIGN_SOC_QUICK),$(SIGN_ECP5)) --ignore-loops
+.PHONY: $(addprefix place-,$(SIGN_SOC_RUNS)) $(addprefix timing-,$(SIGN_SOC_RUNS))
+$(addprefix place-,$(SIGN_SOC_RUNS)): place-%: build/%-placed.json
+	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:|Estimated post-place' build/$*-placement.log
+
+# Reloading a checkpoint can change the estimated delays. Capture all three
+# artifacts in one invocation so the strict SDF check sees the same placement.
+define sign_soc_placement
+build/$(1)-placed.json build/$(1)-placed.sdf build/$(1)-placement.log &: build/$(2).json
+	nextpnr-ecp5 $(3) --ignore-loops --placer-heap-beta 0.55 $(4) --no-route \
+		--json $$< --write build/$(1)-placed.json.tmp --sdf build/$(1)-placed.sdf.tmp \
+		>build/$(1)-placement.log.tmp 2>&1 || { tail -20 build/$(1)-placement.log.tmp; exit 1; }
+	mv build/$(1)-placement.log.tmp build/$(1)-placement.log
+	mv build/$(1)-placed.sdf.tmp build/$(1)-placed.sdf
+	mv build/$(1)-placed.json.tmp build/$(1)-placed.json
+endef
+$(foreach p,$(SIGN_SOC_PROFILES),$(eval $(call sign_soc_placement,$p,$p,$(SIGN_ECP5))))
+$(foreach p,$(SIGN_SOC_PROFILES),$(eval $(call sign_soc_placement,$p-quick,$p,$(SIGN_SOC_QUICK),--no-refine)))
+$(foreach p,$(SIGN_PARALLEL_PROFILES),$(eval $(call sign_soc_placement,$p-parallel,$p,$(SIGN_SOC_PARALLEL),--parallel-refine)))
+
+$(addsuffix -route.json,$(addprefix build/,$(SIGN_SOC_RUNS))): build/%-route.json: build/%-placed.json
+	nextpnr-ecp5 $(SIGN_SOC_PNR) --no-pack --no-place --json $< --report $@.tmp \
+		>build/$*-route.log 2>&1 || { tail -20 build/$*-route.log; exit 1; }
+	mv $@.tmp $@
+
+$(addprefix timing-,$(SIGN_SOC_RUNS)): timing-%: build/%-route.json
+	python3 scripts/rot_ecp5.py --clock clk_25mhz $<
+
+# Reuse the refined placement, overriding only the checkpoint's saved router.
+TOR_ROUTE := build/route2/tor
+$(TOR_ROUTE)/report.json: build/$(TOR_PROFILE)-parallel-placed.json
+	mkdir -p $(@D)
+	sed '1,50s/"router": "router1"/"router": "router2"/' $< >$(@D)/input.json
+	head -50 $(@D)/input.json | grep -q '"router": "router2"'
+	nextpnr-ecp5 $(subst router1,router2,$(SIGN_SOC_PARALLEL)) --router2-alt-weights \
+		--router2-heatmap $(@D)/map --ignore-loops --no-pack --no-place \
+		--json $(@D)/input.json --report $@.tmp --write $(@D)/routed.json \
+		>$(@D)/route.log 2>&1 || { tail -20 $(@D)/route.log; exit 1; }
+	mv $@.tmp $@
+
+.PHONY: timing-tor-fetch
+timing-tor-fetch: $(TOR_ROUTE)/report.json
+	python3 scripts/rot_ecp5.py --clock clk_25mhz $<
+
+# Inspect the placed design even if routing has not finished.
+.PHONY: $(addprefix path-,$(SIGN_SOC_RUNS))
+$(addprefix path-,$(SIGN_SOC_RUNS)): path-%: build/%-placed.json build/%-placed.sdf build/%-placement.log
+	python3 scripts/placement_path.py build/$*-placed.sdf build/$*-placement.log --budget-ps 40000
+
+# Compare the same seed-1 region against two independent placement seeds.
+# Keep these checkpoints separate from routing and board targets.
+IBEX_TRIAL_PNR = $(SIGN_SOC_QUICK) --ignore-loops --placer-heap-beta 0.55 --no-refine --no-route
+build/locality:
+	mkdir -p $@
+
+build/locality/%-region.json: build/crypto-sign-soc-%-quick-placed.json build/crypto-sign-soc-%-quick-placed.sdf \
+    build/crypto-sign-soc-%-quick-placement.log scripts/ibex_locality.py scripts/placement_path.py | build/locality
+	python3 scripts/placement_path.py $(word 2,$^) $(word 3,$^) >build/locality/$*-source-path.log
+	python3 scripts/ibex_locality.py $< $@ --from-sdf $(word 2,$^)
+
+define place-ibex-baseline
+	nextpnr-ecp5 $(subst --seed 1,--seed $(1),$(IBEX_TRIAL_PNR)) --json $< --write $@.tmp \
+		>$(@:.json=.log) 2>&1 || { tail -20 $(@:.json=.log); exit 1; }
+	mv $@.tmp $@
+endef
+
+build/locality/%-2.json: build/crypto-sign-soc-%.json | build/locality
+	$(call place-ibex-baseline,2)
+
+build/locality/%-3.json: build/crypto-sign-soc-%.json | build/locality
+	$(call place-ibex-baseline,3)
+
+define place-ibex-region
+	QUARC_IBEX_REGION=build/locality/$*-region.json nextpnr-ecp5 $(subst --seed 1,--seed $(1),$(IBEX_TRIAL_PNR)) \
+		--pre-place scripts/ibex_region.py --json $< --write $@.tmp \
+		>$(@:.json=.log) 2>&1 || { tail -20 $(@:.json=.log); exit 1; }
+	mv $@.tmp $@
+endef
+
+build/locality/%-region1.json: build/crypto-sign-soc-%.json build/locality/%-region.json scripts/ibex_region.py
+	$(call place-ibex-region,1)
+
+build/locality/%-region2.json: build/crypto-sign-soc-%.json build/locality/%-region.json scripts/ibex_region.py
+	$(call place-ibex-region,2)
+
+build/locality/%-region3.json: build/crypto-sign-soc-%.json build/locality/%-region.json scripts/ibex_region.py
+	$(call place-ibex-region,3)
+
+# Direct fetch stalled during legalization with the seed-2 region.
+# Keep its unconstrained measurement and use seed 3 for a second pair.
+.PHONY: locality-lane locality-fetch
+locality-lane: build/locality/lane-3.json build/locality/lane-region3.json
+locality-fetch: build/locality/fetch-region2.json
+locality-lane locality-fetch: locality-%: build/locality/%-region.json build/locality/%-2.json build/locality/%-region1.json
+	python3 scripts/ibex_locality.py build/locality/$*-region1.json build/locality/$*-region.json
+	python3 scripts/ibex_locality.py build/locality/$*-region$(if $(filter lane,$*),3,2).json build/locality/$*-region.json
+	grep 'Estimated post-place' build/crypto-sign-soc-$*-quick-placement.log $(patsubst %.json,%.log,$(filter-out %-region.json,$^))
+
+$(addprefix sim-,$(SIGN_SOC_PROFILES)): SIM_OPT = -O2
+$(addprefix sim-,$(SIGN_SOC_PROFILES)): sim-%: tb/crypto_fetch.svh tb/crypto_sign_soc.svh $(filter-out $(IBEX_V),$(SOC_SIM)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
+	$(call run-sim,$*,tb_crypto_soc,$(SIGN_SOC_DEFINES) $(if $(filter $(TOR_PROFILE),$*),-DQUARC_TEST_TOR) $(subst $(IBEX_V),$(call SIGN_IBEX,$*),$(SOC_SIM)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv)
+
+$(addprefix test-,$(SIGN_SOC_PROFILES)): test-%: check-pmp-boot | build
+	@sh scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
+
+.PHONY: $(addsuffix -openssl,$(addprefix test-,$(SIGN_SOC_PROFILES)))
+$(addsuffix -openssl,$(addprefix test-,$(SIGN_SOC_PROFILES))): test-%-openssl: test-%
+	python3 scripts/managed_sign.py build/$*.bin
+
 .PHONY: package-crypto test-crypto-package
 package-crypto:
 	python3 scripts/package_crypto.py
@@ -350,7 +563,6 @@ $(addprefix area-,$(SIGN_PROFILES)): area-%: build/%.json
 
 # Save the unrefined placement separately from full timing runs. nextpnr
 # preserves the router setting in the checkpoint, including on reload.
-SIGN_ECP5 := --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --router router1 --freq 25 --seed 1
 $(addprefix place-,$(SIGN_PROFILES)): place-%: build/%-placed.json
 	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:|Estimated post-place' build/$*-placement.log
 

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// ML-DSA-65 public verification workspace. Banks 0..4 hold z, 5 holds
-// c, 6 holds the current t1 row and 7 accumulates the reconstructed row.
+// ML-DSA-65 polynomial workspace. Each client owns a private instance.
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_mldsa_poly (
@@ -37,9 +36,10 @@ module quarc_mldsa_poly (
     initial $readmemh("rtl/crypto/mldsa_zetas.mem",roots);
     logic [22:0] a, factor, zeta, reduced;
     logic [45:0] product;
-    logic [35:0] r1;
-    logic [26:0] r2;
-    logic [23:0] r3;
+    // Reuse the product register for all three folds. The high part
+    // shrinks from 23 to at most 13, then 4 bits.
+    wire [22:0] hi = product[45:23];
+    wire [35:0] folded = {13'b0,product[22:0]} + {hi,13'b0} - {13'b0,hi};
     logic [1:0] mode;
     logic [2:0] bank;
     logic [7:0] j, span, twiddle;
@@ -50,31 +50,31 @@ module quarc_mldsa_poly (
     wire [10:0] ra = state == ReadA ? left : state == ReadB ? right : addr;
     wire [10:0] wa = state == WriteA ? left : state == WriteB ?
                      (mode[1] ? {3'd7,j} : right) : addr;
-    wire [22:0] first = inverse ? half(addq(a,result)) : addq(a,reduced);
-    logic [22:0] second;
-    always_comb case (mode)
-        0: second = subq(a,reduced);
-        1: second = half(reduced);
-        2: second = subq(0,reduced);
-        default: second = addq(result,reduced);
-    endcase
+    // Only one coefficient is written per cycle. The inverse butterfly
+    // uses the subtractor earlier, when forming the multiplier input.
+    wire write_a = state == WriteA;
+    wire [22:0] sum = addq(write_a ? a : result, write_a && inverse ? result : reduced);
+    wire [22:0] diff = subq(inverse ? result : mode == 2 ? 23'd0 : a,
+                            inverse ? a : reduced);
+    wire [22:0] scaled = half(write_a ? sum : reduced);
+    wire [22:0] write_value = inverse ? scaled : (write_a || mode == 3) ? sum : diff;
     // Keep the second read stable through both write cycles.
     always_ff @(posedge clk) begin
         if (state == ReadA || state == ReadB || state == Idle) result <= mem[ra];
         zeta <= roots[twiddle];
         if (state == WriteA || state == WriteB || (state == Idle && we))
-            mem[wa] <= state == WriteA ? first : state == WriteB ? second : data;
+            mem[wa] <= state == Idle ? data : write_value;
     end
     wire [22:0] lhs = mode == 2 ? a : mode == 3 ? factor : zeta;
     wire [22:0] rhs = mode == 2 ? result : mode == 3 ? a :
-                      inverse ? subq(result,a) : result;
-    wire [23:0] canonical = r3 >= Q ? r3-Q : r3;
+                      inverse ? diff : result;
+    wire [23:0] residue = product[23:0];
+    wire [23:0] canonical = residue >= Q ? residue-Q : residue;
     always_ff @(posedge clk) begin
         done <= 0;
         if (!rst_n) begin
             state <= Idle;
             a <= 0; factor <= 0; product <= 0; reduced <= 0;
-            r1 <= 0; r2 <= 0; r3 <= 0;
         end
         else case (state)
             Idle: if (start) begin
@@ -90,17 +90,9 @@ module quarc_mldsa_poly (
             ReadB: begin a <= result; state <= Multiply; end
             Multiply: begin product <= lhs * rhs; state <= Fold1; end
             // 2^23 = 8191 (mod q). Three folds leave a residue below 2q.
-            Fold1: begin
-                r1 <= {13'b0,product[22:0]} + {product[45:23],13'b0} - {13'b0,product[45:23]};
-                state <= Fold2;
-            end
-            Fold2: begin
-                r2 <= {4'b0,r1[22:0]} + {1'b0,r1[35:23],13'b0} - {14'b0,r1[35:23]};
-                state <= Fold3;
-            end
-            Fold3: begin
-                r3 <= {1'b0,r2[22:0]} + {7'b0,r2[26:23],13'b0} - {20'b0,r2[26:23]};
-                state <= Reduce;
+            Fold1, Fold2, Fold3: begin
+                product <= {10'b0,folded};
+                state <= state == Fold1 ? Fold2 : state == Fold2 ? Fold3 : Reduce;
             end
             Reduce: begin
                 reduced <= canonical[22:0];

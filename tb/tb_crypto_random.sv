@@ -17,7 +17,9 @@ module tb_crypto_random;
     end
     always @(negedge clk) raw_valid <= cycles % 3 != 0;
     task automatic check_clear;
-        if (valid || word_out !== 0 || dut.samples !== 0 || dut.material !== 0 ||
+        for (int n=0;n<16;n++)
+            if (dut.hash.w[n] !== 0) $fatal(1,"sample residue");
+        if (valid || word_out !== 0 || dut.material !== 0 ||
             dut.drbg.key !== 0 || dut.drbg.result !== 0 || dut.drbg.inner !== 0 ||
             dut.drbg.material !== 0 || dut.digest !== 0 || dut.instantiated)
             $fatal(1,"generator state retained");
@@ -49,6 +51,14 @@ module tb_crypto_random;
         rst_n=0;
         @(negedge clk);
         rst_n=1;
+        // Reset after accepting only part of the first raw block.
+        wait(dut.index == 7);
+        @(negedge clk);
+        if (!raw_ready || dut.hash.w[15] === 0) $fatal(1,"partial load missing");
+        rst_n=0;
+        @(negedge clk);
+        check_clear();
+        rst_n=1;
         wait(dut.hash.busy);
         @(negedge clk);
         rst_n=0;
@@ -57,6 +67,18 @@ module tb_crypto_random;
         rst_n=1;
         wait(dut.instantiated && dut.hash.busy);
         @(negedge clk);
+        raw_fail=1;
+        @(negedge clk);
+        check_clear();
+        raw_fail=0;
+        rst_n=0;
+        @(negedge clk);
+        rst_n=1;
+        // Interrupt the first digest while the Store shift is incomplete.
+        wait(dut.drbg.state == dut.drbg.Store && dut.drbg.index == 4);
+        @(negedge clk);
+        if (dut.drbg.result === 0 || valid || word_out !== 0)
+            $fatal(1,"partial response isolation");
         raw_fail=1;
         @(negedge clk);
         check_clear();

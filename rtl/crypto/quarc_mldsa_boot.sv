@@ -121,7 +121,7 @@ module quarc_mldsa_boot #(
                            position == 15 && final_block ? bit_length[31:0] : 0;
     quarc_sha256_block measure (
         .clk(clk_i), .rst_n(live), .start(phase == Launch), .first,
-        .block_in(block_bits), .done(hash_done), .digest
+        .load(1'b0), .block_in(block_bits), .done(hash_done), .digest
     );
 
     logic [415:0] header;

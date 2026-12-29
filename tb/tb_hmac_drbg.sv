@@ -4,15 +4,26 @@
 module tb_hmac_drbg;
     logic clk=0, rst_n=0, ready=0, seed_valid=0;
     logic [383:0] seed;
-    wire start, first, done, valid, need_seed, instantiated;
+    wire start, first, load, done, valid, need_seed, instantiated;
     wire [31:0] word_out;
-    wire [511:0] block_out;
+    wire [31:0] block_out;
     wire [255:0] digest;
     always #5 clk = !clk;
     quarc_hmac_drbg #(.ReseedInterval(2)) dut (.*);
-    quarc_sha256_block hash (.block_in(block_out), .*);
+    quarc_sha256_block #(.WordLoad(1)) hash (.block_in({480'b0,block_out}), .*);
     logic [1663:0] vectors[0:29];
     logic [1023:0] captured;
+    integer loaded = 0;
+    always @(posedge clk) begin
+        if (!rst_n) loaded <= 0;
+        else if (start) begin
+            if (load || loaded != 16) $fatal(1,"incomplete SHA block");
+            loaded <= 0;
+        end else if (load) begin
+            if (hash.busy) $fatal(1,"load during compression");
+            loaded <= loaded + 1;
+        end
+    end
     task automatic inject(input [383:0] data);
         seed = data;
         seed_valid = 1;
@@ -20,7 +31,7 @@ module tb_hmac_drbg;
         seed_valid = 0;
         seed = 0;
         // Four HMAC evaluations including two long key updates.
-        repeat (1200) @(negedge clk);
+        while (dut.state != dut.Idle) @(negedge clk);
         if (!instantiated || need_seed || valid) $fatal(1,"seed handshake");
     endtask
     task automatic generate_block;
@@ -58,9 +69,22 @@ module tb_hmac_drbg;
             end
             ready=0;
         end
+        // Revoke a live transfer with ready held high. Reset must win
+        // over the shift enable and erase the entire remaining request.
+        inject(vectors[0][1663:1280]);
+        ready=1;
+        while (!valid) @(negedge clk);
+        repeat (3) @(negedge clk);
+        if (!valid || dut.result === 0) $fatal(1,"no live transfer");
+        rst_n=0;
+        #1;
+        if (valid !== 0 || word_out !== 0) $fatal(1,"late output suppression");
+        @(negedge clk);
+        if (dut.result !== 0 || dut.index !== 0 || instantiated !== 0)
+            $fatal(1,"transfer survived reset");
         $display("PASS: HMAC_DRBG SHA-256, 30 NIST CAVP cases with and without reseeding");
         $finish;
     end
-    initial #2500000 $fatal(1,"generator timeout");
+    initial #3000000 $fatal(1,"generator timeout");
 endmodule
 `default_nettype wire

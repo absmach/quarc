@@ -16,60 +16,63 @@ module quarc_random #(
 );
     typedef enum logic [2:0] {Collect, Launch, WaitHash, Submit, Run} phase_t;
     phase_t phase;
-    logic [511:0] samples;
     logic [3:0] index;
     logic [1:0] part;
     logic nonce, fault;
     logic [383:0] material;
     wire need_seed, instantiated, gen_start, gen_first, done;
-    wire [511:0] gen_block;
+    wire gen_load;
+    wire [31:0] gen_word;
     wire [255:0] digest;
     assign fail = raw_fail || fault;
     wire live = rst_n && !fail;
-    assign raw_ready = live && phase == Collect;
+    assign raw_ready = live && phase == Collect && part != 2;
     wire generator = phase == Run;
-    wire [511:0] seed_block = part == 2 ? {1'b1,447'b0,64'd1024} : samples;
-    quarc_sha256_block hash (
+    wire padding = part == 2;
+    wire [31:0] pad_word = index == 0 ? 32'h80000000 : &index ? 32'd1024 : 0;
+    wire [31:0] hash_word = generator ? gen_word : padding ? pad_word : raw_word;
+    quarc_sha256_block #(.WordLoad(1)) hash (
         .clk(clk), .rst_n(live), .start(generator ? gen_start : phase == Launch),
         .first(generator ? gen_first : part == 0),
-        .block_in(generator ? gen_block : seed_block), .done(done), .digest(digest)
+        .load(generator ? gen_load : phase == Collect && (padding || raw_valid)),
+        .block_in({480'b0,hash_word}), .done(done), .digest(digest)
     );
     quarc_hmac_drbg #(.ReseedInterval(ReseedInterval)) drbg (
         .clk(clk), .rst_n(live), .seed_valid(phase == Submit), .seed(material),
         .need_seed(need_seed), .instantiated(instantiated),
         .ready(ready), .valid(valid), .word_out(word_out),
-        .start(gen_start), .first(gen_first), .block_out(gen_block),
+        .start(gen_start), .first(gen_first), .load(gen_load), .block_out(gen_word),
         .done(done && generator), .digest(digest)
     );
+
+    always_ff @(posedge clk) begin
+        if (!live || phase == Submit) material <= 0;
+        else if (phase == WaitHash && done && part == 2) begin
+            if (nonce) material[127:0] <= digest[255:128];
+            else material[383:128] <= digest;
+        end
+    end
 
     always_ff @(posedge clk) begin
         if (!rst_n) fault <= 0;
         else if (raw_fail) fault <= 1;
         if (!live) begin
             phase <= Collect;
-            samples <= 0;
-            material <= 0;
             index <= 0;
             part <= 0;
             nonce <= 0;
         end else case (phase)
-            Collect: if (raw_valid) begin
-                samples <= {samples[479:0],raw_word};
+            Collect: if (padding || raw_valid) begin
                 index <= index + 1'b1;
                 if (&index) phase <= Launch;
             end
-            Launch: begin
-                samples <= 0;
-                phase <= WaitHash;
-            end
+            Launch: phase <= WaitHash;
             WaitHash: if (done) begin
                 if (part != 2) begin
                     part <= part + 1'b1;
-                    if (part == 0) phase <= Collect; else phase <= Launch;
+                    phase <= Collect;
                 end else begin
                     part <= 0;
-                    if (nonce) material[127:0] <= digest[255:128];
-                    else material[383:128] <= digest;
                     if (!instantiated && !nonce) begin
                         nonce <= 1;
                         phase <= Collect;
@@ -79,10 +82,7 @@ module quarc_random #(
                     end
                 end
             end
-            Submit: begin
-                material <= 0;
-                phase <= Run;
-            end
+            Submit: phase <= Run;
             Run: if (need_seed) phase <= Collect;
             default: fault <= 1;
         endcase
