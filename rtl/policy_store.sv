@@ -30,8 +30,11 @@ module policy_store #(
 
     wire [67:0] active = selector[0] ? bank1 : bank0;
     wire [67:0] staging = selected ? bank0 : bank1;
-    wire valid = (^selector) && active[67:34] == ~active[33:0] &&
-                 active[31:0] >= MinimumVersion && active[31:0] != 0;
+    // Zero is reserved even for a floor of zero. Avoid a carry chain on
+    // the live authorization path when this is the only version check.
+    wire version_valid = (MinimumVersion <= 32'd1) ?
+                         (|active[31:0]) : (active[31:0] >= MinimumVersion);
+    wire valid = (^selector) && active[67:34] == ~active[33:0] && version_valid;
     wire consistent = valid && selector[0] == selected && active[33:0] == current;
     wire staged = consistent && staging == bank_data;
     wire [1:0] lc = current[33:32];

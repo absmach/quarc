@@ -178,6 +178,261 @@ conflicts rose to 618 at iteration 20. The `place-managed-sign-shared`
 and `timing-managed-sign-shared-quick` experiments keep their artifacts
 separate from the refined result.
 
+## One-shot authenticated signing
+
+The optional [supervisor](../rtl/crypto/quarc_sign_supervisor.sv)
+authenticates one fixed-size request and grants exactly one volatile
+key generation and one signature. The [authenticated SoC profile](#authenticated-crypto-soc) connects this
+controller to the existing Crypto fabric. The ULX3S lab controller still
+supplies its own grants. The evaluation protocol below is local to this profile.
+
+### Authority and freshness
+
+The platform must supply a protected, nonzero 32-bit owner, a nonzero
+256-bit authority fingerprint and a fresh nonzero 256-bit challenge.
+The fingerprint is the first 32 bytes of SHAKE256 of the authorized raw
+ML-DSA-65 public key. Reserve this authority key for this protocol.
+The platform must issue a unique challenge per transaction across
+devices and resets, publish it to the authority and retire it on every
+outcome, including a reset or canceled transaction. A repeated challenge
+under the same authority and owner can make a previous proof valid again.
+
+Hold grant low for at least one rising edge after reset and between
+transactions. Wait for the service to erase, then assert grant with
+confirmed boot, matching Locked policy and lifecycle, no transition and
+no faults. Keep the protected inputs stable through completion. A host
+must have no write path to them. Authorization covers only this operation
+and payload. It does not create a reusable session, authenticate the
+transport or establish the device's identity.
+
+### Byte contract
+
+Both signatures are pure ML-DSA-65 with an empty context. The 56-byte
+message is assembled in RTL. All fields are most significant byte first.
+
+| Offset | Bytes | Contents |
+|---:|---:|---|
+| 0 | 4 | ASCII `QSA1` for authority approval, `QSR1` for the response |
+| 4 | 4 | Protected owner |
+| 8 | 32 | Platform challenge |
+| 40 | 16 | Payload captured on `start_i && ready_o` |
+
+1. Supply the payload and start. Send the authority public key (1,952
+   bytes) and its request signature (3,309 bytes) on `valid_i && accept_o`.
+   Assert `last_i` on byte 5,261 only. Keep stalled data and framing stable.
+2. The empty slot lends the verifier and shared lane-serial SHAKE to
+   the supervisor. The verifier checks the locally assembled request
+   and returns the fingerprint of the key it actually consumed. A valid
+   signature and a matching anchor are both required. Generation waits
+   for verifier cleanup. The same verifier later checks the response.
+3. Collect the ephemeral public key followed by the signature on
+   `valid_o && accept_i`. Check `last_o` on byte 5,261. Public key bytes
+   come first and may be visible before signing completes. Discard the
+   entire packet unless `done_o` confirms cleanup. Verify the response
+   using the returned public key. A party can generate a different key
+   and sign a response itself, so this packet alone cannot attest a device.
+4. Drop grant after completion or failure. A held grant cannot authorize
+   another request. On revocation, discard any partial packet immediately.
+   `wiped_o` reports managed-service cleanup. The wrapper clears the
+   captured transcript on grant withdrawal or reset. The default watchdog
+   covers the entire request, including stalls, for 2^26 clocks.
+
+### Reproduction
+
+```sh
+make -j1 test-sign-supervisor
+make -j1 area-sign-supervisor
+make -j1 timing-sign-supervisor
+```
+
+The [OpenSSL peer](../scripts/sign_supervisor.py) generates a temporary
+authority key and verifies the returned signature. Only public test
+material goes to disk. The [bench](../tb/tb_sign_supervisor.sv) checks
+framing, a changed proof, fingerprint, challenge and payload, an owner
+change, a stalled proof with a 24-bit test deadline, backpressure, a
+held grant and lifecycle revocation while the public key is stalled.
+It checks that rejected requests never start key generation and that
+the signing slot is erased after revocation.
+
+The ECP5-85K out-of-context pack used Yosys 0.72+34 and nextpnr
+0.11.1-218-g0989c9d4. Both profiles use lane-serial SHAKE.
+
+| Packed resource | Managed signer | With supervisor |
+|---|---:|---:|
+| TRELLIS_COMB | 18,168 | 21,092 |
+| TRELLIS_FF | 9,018 | 9,989 |
+| DP16KD | 31 | 31 |
+| MULT18X18D | 12 | 12 |
+
+The net increase was 2,924 logic cells (16.1%) and 971 flip-flops.
+The supervisor shares the verification datapath and adds no block RAM
+or multipliers. This measurement excludes platform authority storage,
+challenge generation, entropy collection and transport.
+
+Seed 1 routed at **34.51 MHz** with **11.02 ns** setup slack at 25 MHz
+on ECP5-85K CABGA381 speed 6 using router2 alternate weights. This
+out-of-context result covers the supervisor and managed signer only.
+The ULX3S combined image still uses its fixed internal controller.
+
+## Authenticated Crypto SoC
+
+`crypto-sign-soc-auth-fetch` connects the supervisor to the Crypto SoC
+with registered fetch, shared PMP comparisons and the lane-serial signer.
+It keeps the ML-KEM APB mailbox and the two independent entropy paths.
+The signing interface replaces direct generation and signing grants with
+the request and response streams described above. Only the trusted fabric
+may drive the following inputs.
+
+| Protected input | Platform responsibility |
+|---|---|
+| `sign_sealed` | Assert once the complete bundle is valid. Hold until cold reset. |
+| `sign_owner` | Nonzero 32-bit identity authorized for this operation. |
+| `sign_anchor` | Authority fingerprint from protected storage. All-zero and all-one values are rejected. |
+| `sign_nonce` | Nonzero 192-bit prefix unique to this device and cold boot. |
+| `sign_revoke` | Permanently disable this binding until cold reset. Persist retirement outside the reset domain. |
+| `sign_access` | Raise for one exchange after boot confirmation in Locked state. Lower for at least one clock between exchanges. |
+
+The [authority controller](../rtl/crypto/quarc_sign_authority.sv) pins the
+first valid sealed bundle. A change to a pinned field or loss of the seal
+immediately blocks access and latches retirement. The binding and counter
+survive CPU resets, grant loss and abort. A cold reset clears both.
+The platform must supply a new prefix whenever the cold domain resets,
+including clock lock loss. A repeated prefix can repeat challenges.
+The interface assumes protected provisioning and a unique prefix source.
+It does not implement a physical OTP backend or authenticate provisioning.
+
+Each accepted access window consumes the next 64-bit sequence number
+before publishing `sign_challenge` as the prefix followed by that number,
+starting at one. The sequence stops at its maximum. The counter provides
+uniqueness within a boot and is predictable. Do not use it as secret
+randomness. Public clients must wait for `sign_ready`, sample the
+challenge, obtain the authority proof and transfer the request. A stale
+proof must fail even if owner and payload are unchanged. Lower access
+after completion, denial or interruption. A held request cannot revive
+when authorization returns.
+
+```sh
+make -j1 formal-sign-authority formal-auth-fetch
+make -j1 area-pmp-mask
+make -j1 test-crypto-sign-soc-auth-fetch-openssl
+make -j1 area-crypto-sign-soc-auth-fetch
+make -j1 timing-auth-fetch
+```
+
+The formal harness checks monotonic issuance, stable grants, isolation,
+pinning and sticky retirement within a cold boot. The cover traces reach
+a second grant and a retired authority after a live grant. The testbench
+uses a fixed simulation prefix for the OpenSSL fixture. Never deploy it.
+
+The integrated simulation booted Ibex with the locked PMP map and
+provisioned a KEM slot before entering Locked. OpenSSL verified the
+response to challenge one. The same proof failed under challenge two
+without starting key generation. Aborting the next grant consumed
+number three. The first grant after warm reboot issued number four.
+A fingerprint change then denied access even after the input reverted.
+
+The second simulation withdraws the authority while the first verified
+signature byte is stalled. It requires the public outputs and key-valid
+signal to drop immediately, checks all 4,032 private key bytes after wipe
+and confirms that the authority stays retired.
+
+### Authenticated SoC timing
+
+In the first seed 1 route, the public challenge also drove the private
+comparison. The policy selector therefore reached signer state through
+the challenge mask and a 256-bit comparison. The critical path took
+42.339 ns (23.62 MHz), missing the 25 MHz target by 2.339 ns.
+
+The supervisor now compares its captured challenge with the private
+registered nonce and counter. The separate grant signal still gates
+authorization directly. The public port still returns zero without
+a grant. The authority proof checks that the two values agree during
+every grant. This change adds no pipeline stage.
+
+| ECP5-85K out of context | Original | Private comparison input |
+|---|---:|---:|
+| Logic cells | 68,427 | 68,163 |
+| Flip-flops | 25,981 | 25,979 |
+| DP16KD | 94 | 94 |
+| Multipliers | 32 | 32 |
+| Placement estimate | 19.71 MHz | 21.33 MHz |
+| Setup pins estimated over 40 ns | 2,453 | 73 |
+| Routed frequency | 23.62 MHz | 22.08 MHz |
+| Setup slack at 25 MHz | −2.339 ns | −5.282 ns |
+
+Both runs used CABGA381 speed grade 6, seed 1, HeAP beta 0.55,
+parallel refinement with two threads and router2 alternate weights.
+The second route cleared all wire conflicts in 90 iterations. Despite
+the better placement estimate, the longest routed path took 45.282 ns
+from policy bank 0 through the version check and cancellation logic
+to the signer's randomness register. One net alone took 10.73 ns.
+
+The default minimum version is one, so the policy store can test for
+a nonzero version with a reduction OR. A configured minimum of zero
+also rejects zero. Higher minima retain the unsigned comparison.
+This keeps the live bank check combinational. A SAT check covered all
+32-bit version and minimum pairs. Yosys also proved controller
+equivalence against the previous RTL at minima 0, 1, 2, 0x80000000
+and 0xffffffff.
+
+With both changes the full design packed into 67,867 logic cells,
+25,980 flip-flops, 94 DP16KD and 32 multipliers. Placement estimated
+18.84 MHz with 1,031 of 75,482 setup pins over 40 ns. The longest
+paths to those pins started in Ibex (589) or the authority binding
+registers (442). The router reached 50 overused wires at iteration
+465 and was stopped after iteration 701 with 187 still overused.
+That placement produced no routed frequency.
+
+Across iterations 600 through 697, nets starting with `u_ibex` or
+`data_req` accounted for 26,706 of 28,516 congestion counts. At pass
+701, the busiest 20 × 20 window (X98–117, Y60–79) contained 210 of
+374 coordinate counts and 3,015 logic cells.
+
+#### Masked PMP comparison
+
+The authenticated profile applies a [second patch](../patches/ibex-pmp-mask.patch)
+to the shared TOR build copy. For NA4 and NAPOT the comparison now
+computes the XOR of request and region addresses, masks the differing
+bits once, then checks whether any remain. The mask generation, region
+priority and TOR bounds stay unchanged. The separate build directory
+`build/pmp/auth/` keeps the ULX3S fixture and TOR reference unchanged.
+
+With 16 regions, three request channels and four-byte granularity,
+Yosys proved all 709 equivalence points against upstream Ibex. The
+memory map, lock proof and lock coverage passed on the converted core.
+The integrated simulation passed OpenSSL verification and retirement
+during a stalled response.
+
+| Standalone ECP5 PMP | Packed logic cells |
+|---|---:|
+| Upstream Ibex | 10,920 |
+| Shared TOR bounds | 9,804 |
+| Shared TOR bounds and masked XOR | 8,838 |
+
+The full authenticated SoC **passed 25 MHz out of context**. With the
+same device, seed and router settings as above, the integrated design
+used 364 more logic cells than the previous placement. The placement
+estimate rose from 18.84 to 23.17 MHz and 464 of 75,480 setup pins
+exceeded 40 ns. Router2 cleared all conflicts on pass 165.
+
+| Authenticated Crypto SoC, ECP5-85K | Seed 1 |
+|---|---:|
+| Packed logic cells | 68,231 / 83,640 (81.6%) |
+| Flip-flops | 25,979 |
+| DP16KD / MULT18X18D | 94 / 32 |
+| Routed clock | 27.09 MHz |
+| Critical path | 36.919 ns |
+| Setup slack at 25 MHz | +3.081 ns |
+
+The critical path starts in Ibex instruction decode and ends at the
+data request capture register. This result covers one out-of-context
+placement. The authenticated profile still needs board integration,
+pin timing and physical tests. The ULX3S lab fixture uses a different
+controller.
+
+Run `make timing-auth-fetch` for the 25 MHz out-of-context check.
+Only a successful route publishes `build/route2/auth/report.json`.
+
 ## Crypto SoC integration
 
 The repository's optional `QUARC_CRYPTO_SIGN` profile combines the

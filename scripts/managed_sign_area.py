@@ -23,6 +23,7 @@ def report(path):
     if "quarc_top" in modules:
         cells = modules["quarc_top"]["cells"]
         blocks = {"u_bus.signing_service.random_source.": "Signing random",
+                  "u_bus.signing_service.service.random_source.": "Signing random",
                   "u_bus.signing_service.": "Other signing logic",
                   "u_bus.private_random.": "KEM random",
                   "u_bus.u_kem.": "Private KEM", "u_ibex.": "Ibex", "": "Other"}

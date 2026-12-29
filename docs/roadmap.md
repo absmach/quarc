@@ -299,7 +299,22 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   to Ibex. Explicit wipe, policy revocation and fault tests passed.
 - [ ] Run the KEM and signing fixture on a physical ULX3S and record the
   image checksum, board revision, LED sequence and time to completion.
-- [ ] Connect an authenticated supervisor and validate on hardware.
+- [x] Connect a [one-shot authenticated supervisor](managed-sign.md#one-shot-authenticated-signing)
+  to the standalone managed signer. Reuse its verifier for approval
+  and response checking. OpenSSL and revocation tests passed. The
+  standalone profile routed at 34.51 MHz on ECP5-85K.
+- [x] Integrate the [authenticated Crypto SoC](managed-sign.md#authenticated-crypto-soc)
+  with sealed platform inputs and a cold-domain grant counter. Prove
+  issuance and retirement. Test signed responses, replay and warm abort.
+- [x] Close [authenticated SoC timing](managed-sign.md#masked-pmp-comparison)
+  at 25 MHz out of context. Seed 1 reached 27.09 MHz with +3.08 ns
+  slack. The masked PMP comparison passed equivalence, lock and map
+  proofs. OpenSSL verification and immediate retirement passed.
+- [ ] Integrate the authenticated profile into a board fixture and check
+  pin timing, signed requests, replay rejection and revocation on hardware.
+- [ ] Bind the sealed inputs to protected storage and a device-specific
+  fresh boot nonce source. Test power loss, lock loss and retirement on
+  hardware before relying on cross-boot replay protection.
 
 ## 4. Physical validation
 

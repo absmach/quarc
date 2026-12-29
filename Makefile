@@ -331,17 +331,78 @@ include ip/crypto/targets.mk
 SIGN_SOC_RTL := $(filter-out $(RANDOM_SV),$(MANAGED_SIGN))
 SIGN_SOC_FLAGS := -DQUARC_CRYPTO -DQUARC_CRYPTO_DRBG -DQUARC_CRYPTO_SIGN
 TOR_PROFILE := crypto-sign-soc-tor-fetch
-SIGN_SOC_PROFILES := crypto-sign-soc crypto-sign-soc-lane crypto-sign-soc-fetch $(TOR_PROFILE)
+AUTH_PROFILE := crypto-sign-soc-auth-fetch
+AUTH_RTL := rtl/crypto/quarc_sign_authority.sv rtl/crypto/quarc_sign_supervisor.sv
+SIGN_SOC_PROFILES := crypto-sign-soc crypto-sign-soc-lane crypto-sign-soc-fetch $(TOR_PROFILE) $(AUTH_PROFILE)
+build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): $(AUTH_RTL)
+build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): private SIGN_SOC_RTL += $(AUTH_RTL)
+build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): private SIGN_SOC_FLAGS += -DQUARC_SIGN_AUTH
+sim-$(AUTH_PROFILE): tb/crypto_auth_soc.svh build/soc-request.bin
+build/soc-request.bin: scripts/sign_supervisor.py scripts/mldsa_boot.py | build
+	python3 scripts/sign_supervisor.py --soc
 TOR_SV := $(subst $(IBEX_DIR)/rtl/ibex_pmp.sv,build/pmp/ibex_pmp.sv,$(IBEX_SV))
 build/pmp/ibex.v: $(TOR_SV) $(IBEX_PKG) $(IBEX_TECH)
 	$(call convert_ibex,$(TOR_SV))
 
+# Keep the masked comparison local to the authenticated profile.
+AUTH_IBEX_SV := $(subst build/pmp/ibex_pmp.sv,build/pmp/auth/ibex_pmp.sv,$(TOR_SV))
+build/pmp/auth/ibex_pmp.sv: build/pmp/ibex_pmp.sv patches/ibex-pmp-mask.patch
+	mkdir -p $(@D)
+	patch --batch --forward --fuzz=0 -o $@.tmp $< < $(word 2,$^)
+	mv $@.tmp $@
+
+build/pmp/auth/ibex.v: $(AUTH_IBEX_SV) $(IBEX_PKG) $(IBEX_TECH)
+	$(call convert_ibex,$(AUTH_IBEX_SV))
+
 # Keep the reference and experiment independent even in the same make invocation.
-SIGN_IBEX = $(if $(filter $(TOR_PROFILE),$(1)),build/pmp/ibex.v,$(IBEX_V))
+SIGN_IBEX = $(or $(SIGN_IBEX_$(1)),$(IBEX_V))
+SIGN_IBEX_$(TOR_PROFILE) := build/pmp/ibex.v
+SIGN_IBEX_$(AUTH_PROFILE) := build/pmp/auth/ibex.v
 $(foreach p,$(SIGN_SOC_PROFILES),$(eval build/$(p).json sim-$(p): $(call SIGN_IBEX,$(p))))
 
 FETCH_STAGE := rtl/crypto/quarc_fetch_stage.sv
 LANE_XOF := rtl/crypto/quarc_mldsa_lane_xof.sv
+
+SUPERVISOR_RTL := $(MANAGED_SIGN) $(LANE_XOF) rtl/crypto/quarc_crypto_watchdog.sv rtl/crypto/quarc_sign_supervisor.sv
+SUPERVISOR_FLAGS := -DQUARC_SIGN_AUTH -DQUARC_SIGN_LANE_XOF
+.PHONY: test-sign-supervisor sim-sign-supervisor
+test-sign-supervisor: | build
+	python3 scripts/sign_supervisor.py
+	@sh scripts/check_sim.sh sign-supervisor $(MAKE) --no-print-directory sim-sign-supervisor
+	python3 scripts/sign_supervisor.py --check
+
+sim-sign-supervisor: SIM_OPT = -O2
+sim-sign-supervisor: $(SUPERVISOR_RTL) tb/tb_sign_supervisor.sv rtl/crypto/mldsa_zetas.mem
+	$(call run-sim,sign-supervisor,tb_sign_supervisor,$(SUPERVISOR_FLAGS) $(SUPERVISOR_RTL) tb/tb_sign_supervisor.sv)
+
+# Compare the same lane-serial signer with and without request authentication.
+.PHONY: area-sign-supervisor
+area-sign-supervisor: build/managed-sign-lane.json build/sign-supervisor.json
+	@set -e; for design in $^; do \
+		nextpnr-ecp5 $(SIGN_ECP5) --pack-only --json $$design >$$design.pack.log 2>&1; \
+		grep -HE 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:' $$design.pack.log; \
+	done
+
+.PHONY: timing-sign-supervisor
+timing-sign-supervisor: build/sign-supervisor-route.json
+	python3 scripts/rot_ecp5.py --clock clk $<
+
+build/sign-supervisor-route.json: build/sign-supervisor.json
+	nextpnr-ecp5 $(SIGN_SOC_QUICK) --router2-alt-weights --json $< --report $@.tmp \
+		>build/sign-supervisor-route.log 2>&1 || { tail -20 build/sign-supervisor-route.log; exit 1; }
+	mv $@.tmp $@
+
+build/sign-supervisor.json: $(SUPERVISOR_RTL) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/sign-supervisor-synth.log -p "read_verilog -sv $(SUPERVISOR_FLAGS) $(SUPERVISOR_RTL); synth_ecp5 -abc9 -top quarc_sign_supervisor -json $@.tmp; check -assert"
+	mv $@.tmp $@
+
+build/managed-sign-lane.json: $(MANAGED_SIGN) $(LANE_XOF) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem | build
+	yosys -ql build/managed-sign-lane-synth.log -p "read_verilog -sv -DQUARC_SIGN_LANE_XOF $(MANAGED_SIGN) $(LANE_XOF); chparam -set SharedXof 1 quarc_managed_sign; synth_ecp5 -abc9 -top quarc_managed_sign -json $@.tmp; check -assert"
+	mv $@.tmp $@
+
+.PHONY: formal-sign-authority
+formal-sign-authority:
+	sby -f --sequential -j 1 formal/sign_authority.sby
 
 .PHONY: formal-fetch-stage sim-fetch-bus test-fetch-bus test-registered-fetch
 formal-fetch-stage:
@@ -359,11 +420,14 @@ test-sign-policy-fault: test-crypto-sign-soc-fetch
 	@sh scripts/check_sim.sh sign-policy-fault $(call sign_soc_runner,crypto-sign-soc-fetch) +policy_fault
 
 # Replay the same policy proofs against the generated experimental Ibex.
-formal-tor-fetch: formal-pmp-tor build/pmp/ibex.v
+.PHONY: formal-auth-fetch
+formal-auth-fetch: build/pmp/auth/ibex.v formal-pmp-mask
+formal-tor-fetch: build/pmp/ibex.v formal-pmp-tor
+formal-auth-fetch formal-tor-fetch:
 	for task in pmp_map pmp_lock; do \
-		sed 's|^build/ibex\.v$$|build/pmp/ibex.v|' formal/$$task.sby >build/pmp/$$task.sby || exit 1; \
-		grep -Fxq build/pmp/ibex.v build/pmp/$$task.sby || exit 1; \
-		sby -f --sequential -j 1 build/pmp/$$task.sby || exit 1; \
+		sed 's|^build/ibex\.v$$|$<|' formal/$$task.sby >$(<D)/$$task.sby || exit 1; \
+		grep -Fxq $< $(<D)/$$task.sby || exit 1; \
+		sby -f --sequential -j 1 $(<D)/$$task.sby || exit 1; \
 	done
 
 test-tor-fetch: formal-tor-fetch test-$(TOR_PROFILE)-openssl test-crypto-sign-soc-fetch-openssl
@@ -411,14 +475,19 @@ build/pmp/ibex_pmp.sv: $(IBEX_DIR)/rtl/ibex_pmp.sv patches/ibex-pmp-tor.patch
 	mv $@.tmp $@
 
 .PHONY: formal-pmp-tor area-pmp-tor
+.PHONY: formal-pmp-mask area-pmp-mask
+formal-pmp-mask: build/pmp/auth/ibex_pmp.sv
 formal-pmp-tor: build/pmp/ibex_pmp.sv
-	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $(IBEX_DIR)/rtl/ibex_pmp.sv >build/pmp/gold.v
-	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $< >build/pmp/gate.v
-	cd build/pmp && yosys -ql equiv.log -s ../../formal/pmp_tor.ys
-	grep 'Equivalence successfully proven' build/pmp/equiv.log
+formal-pmp-tor formal-pmp-mask:
+	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $(IBEX_DIR)/rtl/ibex_pmp.sv >$(<D)/gold.v
+	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $< >$(<D)/gate.v
+	cd $(<D) && yosys -ql equiv.log -s $(abspath formal/pmp_tor.ys)
+	grep 'Equivalence successfully proven' $(<D)/equiv.log
 
-area-pmp-tor: formal-pmp-tor
-	cd build/pmp && for v in gold gate; do \
+area-pmp-tor: build/pmp/ibex_pmp.sv formal-pmp-tor
+area-pmp-mask: build/pmp/auth/ibex_pmp.sv formal-pmp-mask
+area-pmp-tor area-pmp-mask:
+	cd $(<D) && for v in gold gate; do \
 		yosys -ql $$v.log -p "read_verilog $$v.v; chparam -set PMPNumChan 3 -set PMPNumRegions 16 ibex_pmp; synth_ecp5 -top ibex_pmp -json $$v.json; check -assert" || exit 1; \
 		nextpnr-ecp5 $(SIGN_ECP5) --pack-only --json $$v.json >$$v-pack.log 2>&1 || { tail $$v-pack.log; exit 1; }; \
 		grep -H TRELLIS_COMB: $$v-pack.log || exit 1; \
@@ -427,7 +496,7 @@ area-pmp-tor: formal-pmp-tor
 # nextpnr saves router settings in each checkpoint. Keep the unrefined
 # router2 congestion experiment separate from the refined router1 flow.
 SIGN_ECP5 := --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --router router1 --freq 25 --seed 1
-SIGN_PARALLEL_PROFILES := crypto-sign-soc-fetch $(TOR_PROFILE)
+SIGN_PARALLEL_PROFILES := crypto-sign-soc-fetch $(TOR_PROFILE) $(AUTH_PROFILE)
 SIGN_SOC_RUNS := $(SIGN_SOC_PROFILES) $(addsuffix -quick,$(SIGN_SOC_PROFILES)) $(addsuffix -parallel,$(SIGN_PARALLEL_PROFILES))
 SIGN_SOC_QUICK := $(subst router1,router2,$(SIGN_ECP5))
 SIGN_SOC_PARALLEL := $(subst --threads 1,--threads 2,$(SIGN_ECP5))
@@ -460,9 +529,11 @@ $(addprefix timing-,$(SIGN_SOC_RUNS)): timing-%: build/%-route.json
 	python3 scripts/rot_ecp5.py --clock clk_25mhz $<
 
 # Reuse the refined placement, overriding only the checkpoint's saved router.
-TOR_ROUTE := build/route2/tor
-$(TOR_ROUTE)/report.json: build/$(TOR_PROFILE)-parallel-placed.json
-	mkdir -p $(@D)
+build/route2/%/report.json: build/crypto-sign-soc-%-fetch-parallel-placed.json
+	mkdir -p $(@D)/previous
+	@for file in $@ $@.tmp $(@D)/routed.json $(@D)/route.log; do \
+		if test -f "$$file"; then mv "$$file" $(@D)/previous/ || exit 1; fi; \
+	done
 	sed '1,50s/"router": "router1"/"router": "router2"/' $< >$(@D)/input.json
 	head -50 $(@D)/input.json | grep -q '"router": "router2"'
 	nextpnr-ecp5 $(subst router1,router2,$(SIGN_SOC_PARALLEL)) --router2-alt-weights \
@@ -471,8 +542,8 @@ $(TOR_ROUTE)/report.json: build/$(TOR_PROFILE)-parallel-placed.json
 		>$(@D)/route.log 2>&1 || { tail -20 $(@D)/route.log; exit 1; }
 	mv $@.tmp $@
 
-.PHONY: timing-tor-fetch
-timing-tor-fetch: $(TOR_ROUTE)/report.json
+.PHONY: timing-tor-fetch timing-auth-fetch
+timing-tor-fetch timing-auth-fetch: timing-%-fetch: build/route2/%/report.json
 	python3 scripts/rot_ecp5.py --clock clk_25mhz $<
 
 # Inspect the placed design even if routing has not finished.
@@ -537,7 +608,10 @@ $(addprefix test-,$(SIGN_SOC_PROFILES)): test-%: check-pmp-boot | build
 	@sh scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
 
 .PHONY: $(addsuffix -openssl,$(addprefix test-,$(SIGN_SOC_PROFILES)))
-$(addsuffix -openssl,$(addprefix test-,$(SIGN_SOC_PROFILES))): test-%-openssl: test-%
+test-$(AUTH_PROFILE)-openssl: test-$(AUTH_PROFILE)
+	python3 scripts/sign_supervisor.py --soc --check
+	@sh scripts/check_sim.sh auth-retirement $(call sign_soc_runner,$(AUTH_PROFILE)) +retire
+$(addsuffix -openssl,$(addprefix test-,$(filter-out $(AUTH_PROFILE),$(SIGN_SOC_PROFILES)))): test-%-openssl: test-%
 	python3 scripts/managed_sign.py build/$*.bin
 
 .PHONY: package-crypto test-crypto-package

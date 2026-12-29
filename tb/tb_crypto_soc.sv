@@ -14,6 +14,19 @@ module tb_crypto_soc;
     logic [1:0] target=1;
 `ifdef QUARC_CRYPTO_SIGN
     logic rma_poll_q=0;
+`ifdef QUARC_SIGN_AUTH
+    logic sign_sealed=0, sign_revoke=0, sign_access=0, sign_request=0, sign_accept=0;
+    logic [31:0] sign_owner=7;
+    logic [255:0] sign_anchor;
+    logic [191:0] sign_nonce;
+    logic [127:0] sign_payload;
+    logic [7:0] sign_proof;
+    logic sign_proof_valid=0, sign_proof_last=0;
+    wire [255:0] sign_challenge;
+    wire sign_ready, sign_proof_ready, sign_done, sign_fault, sign_wiped;
+    wire sign_valid, sign_last;
+    wire [7:0] sign_byte;
+`else
     logic sign_access=1, sign_generate_grant=1, sign_grant=1, sign_wipe=0;
     logic [31:0] sign_owner=7, sign_length=16;
     logic sign_generate=0, sign_request=0, sign_accept=0;
@@ -24,13 +37,20 @@ module tb_crypto_soc;
     wire sign_wiped, sign_message_ready, sign_valid, sign_last;
     wire [7:0] sign_pk_byte, sign_byte;
 `endif
+`endif
     quarc_top dut (
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+        .sign_sealed, .sign_revoke, .sign_access, .sign_owner, .sign_anchor, .sign_nonce,
+        .sign_challenge, .sign_request, .sign_payload, .sign_proof, .sign_proof_valid,
+        .sign_proof_last, .sign_ready, .sign_proof_ready, .sign_done, .sign_fault, .sign_wiped,
+`else
         .sign_access, .sign_generate_grant, .sign_grant, .sign_wipe, .sign_owner,
         .sign_generate, .sign_request, .sign_generate_ready, .sign_ready,
         .sign_key_valid, .sign_fault, .sign_timeout, .sign_wiped,
         .sign_pk_addr, .sign_pk_byte, .sign_length, .sign_message,
         .sign_message_valid, .sign_message_last, .sign_message_ready,
+`endif
         .sign_byte, .sign_valid, .sign_last, .sign_accept,
 `endif
         .clk_25mhz(clk), .uart_rx(1'b1), .uart_tx(), .spi_sck(1'b0),
@@ -111,7 +131,11 @@ module tb_crypto_soc;
         if (!status[3]) apb(0,20,0,1);
     endtask
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+    `include "tb/crypto_auth_soc.svh"
+`else
     `include "tb/crypto_sign_soc.svh"
+`endif
 `endif
 `ifdef QUARC_REGISTER_FETCH
     `include "tb/crypto_fetch.svh"
@@ -247,7 +271,7 @@ module tb_crypto_soc;
 `ifdef QUARC_CRYPTO_SIGN
     initial begin
         repeat (40000000) @(posedge clk);
-        $fatal(1,"signing timeout lifecycle=%d phase=%d",dut.policy_state,dut.u_bus.signing_service.phase);
+        $fatal(1,"signing timeout lifecycle=%d",dut.policy_state);
     end
 `else
     initial #400_000_000 $fatal(1,"TIMEOUT pc=%h confirmed=%b",dut.instr_addr,dut.confirmed);

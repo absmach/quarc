@@ -1,0 +1,20 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 9
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_sign_authority.sv
+prep -top quarc_sign_authority
+select -assert-any t:$check
+
+[files]
+rtl/crypto/quarc_sign_authority.sv

@@ -4,6 +4,13 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_managed_sign #(parameter bit SharedXof = 0) (
+`ifdef QUARC_SIGN_AUTH
+    // Private verifier port for the one-shot supervisor, only while empty.
+    input wire auth_use, auth_start, auth_valid, auth_last,
+    input wire [7:0] auth_byte,
+    output wire auth_ready, auth_done, auth_verified,
+    output wire [255:0] auth_signer,
+`endif
     input wire clk, rst_n, wipe_i,
     input wire policy_valid_i, policy_fault_i, lifecycle_fault_i,
     input wire [1:0] policy_state_i, lifecycle_i,
@@ -53,7 +60,15 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire active = enabled && occupied;
     assign fault = rst_n && (failed || alarm);
     assign wiped = rst_n && phase == Empty && !occupied && core_generate && verify_idle;
-    assign generate_ready = enabled && wiped && generate_grant_i && !sign_i;
+`ifdef QUARC_SIGN_AUTH
+    wire borrowing = phase == Empty && auth_use;
+    assign auth_ready = borrowing && verify_ready;
+    assign auth_done = borrowing && verify_done;
+    assign auth_verified = borrowing && verified;
+`else
+    wire borrowing = 0;
+`endif
+    assign generate_ready = enabled && !borrowing && wiped && generate_grant_i && !sign_i;
     assign key_valid = active && core_key && phase != Generate;
     assign sign_ready = key_valid && phase == Loaded && sign_grant_i &&
                         core_sign && verify_idle && !generate_i && message_bytes <= 4096;
@@ -78,7 +93,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire [9:0] sign_response, verify_response;
     if (SharedXof) begin : shared_engine
         wire signing_owner = phase == Generate || phase == Receive || phase == Capture;
-        wire checking_owner = phase >= FetchPk && phase <= Verdict;
+        wire checking_owner = borrowing || (phase >= FetchPk && phase <= Verdict);
         wire [12:0] request = signing_owner ? sign_request : verify_request;
         wire [9:0] response;
         wire clear = !(signing_owner || checking_owner) || request[12];
@@ -136,14 +151,20 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     wire feeding = phase == FeedPk || phase == FeedSig || phase == FeedMsg;
     wire last_byte = (phase == FeedSig && pos == 3308 && length == 0) ||
                      (phase == FeedMsg && pos+1'b1 == length);
+    wire [7:0] replay = phase == FeedPk ? core_pk : phase == FeedSig ? sig_q[7:0] : msg_q;
     quarc_mldsa_verify_core #(.ScrubWorkspace(1), .ExternalXof(SharedXof)) verifier (
         .xof_request(verify_request), .xof_response(verify_response),
-        .clk, .rst_n, .abort_i(engine_cancel), .start(phase == BeginCheck && verify_idle),
-        .message_bytes({19'b0,length}), .context_bytes(8'b0),
-        .valid(feeding), .last(last_byte),
-        .octet(phase == FeedPk ? core_pk : phase == FeedSig ? sig_q[7:0] : msg_q),
-        .idle(verify_idle), .ready(verify_ready), .done(verify_done),
-        .verified, .signer_o()
+        .clk, .rst_n, .abort_i(engine_cancel), .context_bytes(8'b0),
+`ifdef QUARC_SIGN_AUTH
+        .start(borrowing ? auth_start : phase == BeginCheck && verify_idle),
+        .message_bytes(borrowing ? 32'd56 : {19'b0,length}),
+        .valid(borrowing ? auth_valid : feeding), .last(borrowing ? auth_last : last_byte),
+        .octet(borrowing ? auth_byte : replay), .signer_o(auth_signer),
+`else
+        .start(phase == BeginCheck && verify_idle), .message_bytes({19'b0,length}),
+        .valid(feeding), .last(last_byte), .octet(replay), .signer_o(),
+`endif
+        .idle(verify_idle), .ready(verify_ready), .done(verify_done), .verified
     );
 
     always_ff @(posedge clk) begin

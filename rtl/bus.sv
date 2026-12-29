@@ -32,6 +32,21 @@ module quarc_bus #(
 `endif
 `ifdef QUARC_CRYPTO_SIGN
     input wire sign_cold_n,
+`ifdef QUARC_SIGN_AUTH
+    // Protected configuration and grant. No CPU or APB mapping.
+    input wire sign_platform_live,
+    input wire sign_sealed, sign_revoke, sign_access,
+    input wire [31:0] sign_owner,
+    input wire [255:0] sign_anchor,
+    input wire [191:0] sign_nonce,
+    // Public one-shot request and response streams.
+    output wire [255:0] sign_challenge,
+    input wire sign_request,
+    input wire [127:0] sign_payload,
+    input wire [7:0] sign_proof,
+    input wire sign_proof_valid, sign_proof_last,
+    output wire sign_ready, sign_proof_ready, sign_done, sign_fault, sign_wiped,
+`else
     // Trusted fabric client. Independent of the KEM APB mailbox.
     input wire sign_access, sign_generate_grant, sign_grant, sign_wipe,
     input wire [31:0] sign_owner,
@@ -44,6 +59,7 @@ module quarc_bus #(
     input wire [7:0] sign_message,
     input wire sign_message_valid, sign_message_last,
     output wire sign_message_ready,
+`endif
     output wire [7:0] sign_byte,
     output wire sign_valid, sign_last,
     input wire sign_accept,
@@ -374,12 +390,6 @@ module quarc_bus #(
 `ifdef QUARC_CRYPTO_SIGN
     // The slot and verifier must be able to finish overwriting RAM even
     // when the CPU and mailbox remain in reset after a lost grant.
-    // A requested wipe stops the watchdog and immediately isolates all
-    // service outputs via wipe_i. Withdrawing the grant as well would
-    // report an ownership fault on every occupied slot being erased.
-    wire signing_grant = rst_n && sign_access && !blocked && lc_state == 2 &&
-                         !lc_pending && !lc_transition && !lc_wipe;
-    wire signing_epoch = signing_grant && !sign_wipe;
     wire signing_raw_ready, signing_raw_valid, signing_raw_fail;
     wire [31:0] signing_raw_word;
     kem_entropy signing_entropy (
@@ -387,6 +397,40 @@ module quarc_bus #(
         .fail(signing_raw_fail), .word_out(signing_raw_word)
     );
 
+`ifdef QUARC_SIGN_AUTH
+    wire authority_grant, authority_fault, supervisor_fault;
+    wire [255:0] signing_binding;
+    quarc_sign_authority authority (
+        .clk, .cold_n(sign_cold_n), .access_i(sign_access),
+        .eligible(sign_platform_live && rst_n && !blocked && lc_state == 2 &&
+                  !lc_pending && !lc_transition && !lc_wipe && !signing_raw_fail),
+        .sealed_i(sign_sealed), .revoke_i(sign_revoke), .owner_i(sign_owner),
+        .anchor_i(sign_anchor), .nonce_i(sign_nonce),
+        .grant_o(authority_grant), .fault_o(authority_fault),
+        .binding_o(signing_binding), .challenge_o(sign_challenge)
+    );
+    assign sign_fault = authority_fault || supervisor_fault || signing_raw_fail;
+    quarc_sign_supervisor signing_service (
+        .clk, .rst_n(sign_cold_n), .grant_i(authority_grant),
+        .policy_valid_i(policy_ready), .policy_fault_i(!policy_match),
+        .lifecycle_fault_i(lc_fault), .policy_state_i(policy_state), .lifecycle_i(lc_state),
+        .boot_confirmed_i(boot_confirmed), .transition_i(lc_transition || lc_pending),
+        .owner_i(sign_owner), .anchor_i(sign_anchor), .challenge_i(signing_binding),
+        .raw_ready(signing_raw_ready), .raw_valid(signing_raw_valid),
+        .raw_fail(signing_raw_fail), .raw_word(signing_raw_word),
+        .start_i(sign_request), .payload_i(sign_payload), .ready_o(sign_ready),
+        .valid_i(sign_proof_valid), .last_i(sign_proof_last), .byte_i(sign_proof),
+        .accept_o(sign_proof_ready), .valid_o(sign_valid), .last_o(sign_last),
+        .byte_o(sign_byte), .accept_i(sign_accept), .done_o(sign_done),
+        .fault_o(supervisor_fault), .wiped_o(sign_wiped)
+    );
+`else
+    // A requested wipe stops the watchdog and immediately isolates all
+    // service outputs via wipe_i. Withdrawing the grant as well would
+    // report an ownership fault on every occupied slot being erased.
+    wire signing_grant = rst_n && sign_access && !blocked && lc_state == 2 &&
+                         !lc_pending && !lc_transition && !lc_wipe;
+    wire signing_epoch = signing_grant && !sign_wipe;
     // Signing can require several rejection attempts. Keep its deadline
     // independent of the shorter firmware mailbox watchdog.
     logic generating, signing;
@@ -427,6 +471,7 @@ module quarc_bus #(
     );
 `endif
 
+`endif
     // Private ML-KEM engine. The shared secret terminates at the private
     // session registers until a channel engine consumes it. No CPU readback.
     wire kue_ack, kue_done, kue_error;

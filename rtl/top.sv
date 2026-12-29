@@ -28,6 +28,20 @@ module quarc_top #(
     input wire warm_reset_i,
 `endif
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+    // Protected configuration and grant. No CPU or APB mapping.
+    input wire sign_sealed, sign_revoke, sign_access,
+    input wire [31:0] sign_owner,
+    input wire [255:0] sign_anchor,
+    input wire [191:0] sign_nonce,
+    // Public one-shot request and response streams.
+    output wire [255:0] sign_challenge,
+    input wire sign_request,
+    input wire [127:0] sign_payload,
+    input wire [7:0] sign_proof,
+    input wire sign_proof_valid, sign_proof_last,
+    output wire sign_ready, sign_proof_ready, sign_done, sign_fault, sign_wiped,
+`else
     // Trusted fabric client. Independent of the KEM APB mailbox.
     input wire sign_access, sign_generate_grant, sign_grant, sign_wipe,
     input wire [31:0] sign_owner,
@@ -40,6 +54,7 @@ module quarc_top #(
     input wire [7:0] sign_message,
     input wire sign_message_valid, sign_message_last,
     output wire sign_message_ready,
+`endif
     output wire [7:0] sign_byte,
     output wire sign_valid, sign_last,
     input wire sign_accept,
@@ -366,12 +381,20 @@ module quarc_top #(
         .retention_cold_n(locked_q[1]), .retention_wipe(!grant_live || timeout_o),
 `endif
 `ifdef QUARC_CRYPTO_SIGN
-        .sign_cold_n(locked_q[1]), .sign_access(sign_access && !timeout_o),
+        .sign_cold_n(locked_q[1]),
+`ifdef QUARC_SIGN_AUTH
+        .sign_sealed, .sign_revoke, .sign_access, .sign_owner, .sign_anchor, .sign_nonce,
+        .sign_challenge, .sign_request, .sign_payload, .sign_proof, .sign_proof_valid,
+        .sign_proof_last, .sign_ready, .sign_proof_ready, .sign_done, .sign_fault, .sign_wiped,
+        .sign_platform_live(owner_live && !timeout_o),
+`else
+        .sign_access(sign_access && !timeout_o),
         .sign_generate_grant, .sign_grant, .sign_wipe, .sign_owner,
         .sign_generate, .sign_request, .sign_generate_ready, .sign_ready,
         .sign_key_valid, .sign_fault, .sign_timeout, .sign_wiped,
         .sign_pk_addr, .sign_pk_byte, .sign_length, .sign_message,
         .sign_message_valid, .sign_message_last, .sign_message_ready,
+`endif
         .sign_byte, .sign_valid, .sign_last, .sign_accept,
 `endif
         .service_pending(service_pending),
