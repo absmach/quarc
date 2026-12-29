@@ -204,7 +204,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -895,6 +895,9 @@ sta-asic-rot-nor:
 	scripts/asic_rot.sh sta-nor
 
 # Integrated boot reference fixture, outside the CPU-independent RoT package.
+test-rot-otp-boot: ROT_BOOT_ARGS = +restore
+test-rot-otp-boot: ROT_BOOT_FLAGS = -DQUARC_COMBINED -DQUARC_BOOT_OTP -DPOLICY_COUNTER \
+	-f $(ROT_COUNTER_LIST) -f rtl/rot/quarc_policy_otp.f tb/rot_policy_device.sv
 test-rot-confirm: ROT_BOOT_ARGS = +confirm
 test-rot-restore: ROT_BOOT_ARGS = +restore
 test-rot-sram-boot: test-rot-sram
@@ -903,8 +906,8 @@ test-rot-sram-boot test-rot-combined-boot: ROT_BOOT_ARGS = +repair-nor
 test-rot-combined-boot: ROT_BOOT_FLAGS = -DQUARC_COMBINED
 test-rot-nor-boot: ROT_BOOT_ARGS = +repair-nor
 test-rot-repair-boot: ROT_BOOT_ARGS = +repair
-.PHONY: test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot
-test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot: rot-boot-rom $(IBEX_V)
+.PHONY: test-rot-otp-boot test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot
+test-rot-otp-boot test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot: rot-boot-rom $(IBEX_V)
 	@mkdir -p build/vl/rot-boot
 	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
 		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM \

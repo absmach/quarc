@@ -2,8 +2,8 @@
 # Also included by the repository Makefile so both use identical checks.
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
-check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
-prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
+check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-otp test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage lint-rot-extended
+prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:
@@ -108,6 +108,15 @@ test-policy-counter: | build
 	iverilog -g2012 -DPOLICY_COUNTER -s tb_policy_fram -o build/policy-counter.vvp \
 		-f rtl/rot/quarc_rot_managed.f -f $(ROT_COUNTER_LIST) tb/tb_policy_fram.sv
 	vvp build/policy-counter.vvp
+
+.PHONY: test-policy-otp
+test-policy-otp: | build
+	verilator --lint-only -Wall -f rtl/rot/quarc_policy_otp.f
+	iverilog -g2012 -s tb_policy_otp -o build/policy-otp.vvp -f rtl/rot/quarc_policy_otp.f tb/tb_policy_otp.sv
+	vvp build/policy-otp.vvp
+	iverilog -g2012 -DPOLICY_COUNTER -DPOLICY_OTP -s tb_policy_fram -o build/policy-otp-fram.vvp \
+		-f rtl/rot/quarc_rot_managed.f -f $(ROT_COUNTER_LIST) -f rtl/rot/quarc_policy_otp.f tb/tb_policy_fram.sv
+	vvp build/policy-otp-fram.vvp
 
 .PHONY: test-policy-fram
 test-policy-fram: | build

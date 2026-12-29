@@ -57,6 +57,21 @@ module tb_policy_fram;
     logic [63:0] otp[0:Slots-1], response;
     logic reply=0, otp_error=0, drop=0;
     integer burns=0;
+`ifdef POLICY_OTP
+    wire adapter_start, adapter_program, adapter_quiet, adapter_done, adapter_error;
+    wire [SlotBits-1:0] adapter_slot;
+    wire [63:0] adapter_data, adapter_result;
+    quarc_policy_otp #(.SlotBits(SlotBits)) adapter (
+        .clk_i(clk),.por_ni(por),.client_live_i(cold && rst && !abort_req),
+        .access_i(1'b1),.program_i(1'b1),
+        .start_i(adapter_start),.write_i(adapter_program),.slot_i(adapter_slot),
+        .data_i(adapter_data),.quiet_o(adapter_quiet),.done_o(adapter_done),
+        .error_o(adapter_error),.data_o(adapter_result),
+        .macro_start_o(otp_start),.macro_write_o(otp_program),.macro_slot_o(slot),
+        .macro_data_o(payload),.macro_quiet_i(!reply),.macro_done_i(reply),
+        .macro_error_i(otp_error),.macro_data_i(response)
+    );
+`endif
 `ifdef ROT_MAPPED
     quarc_policy_counter counter (
 `else
@@ -66,9 +81,15 @@ module tb_policy_fram;
         .access_i(1'b1),.program_i(1'b1),.req_i(req),.write_i(wr),
         .addr_i(addr),.wdata_i(wd),.idle_o(idle),.done_o(done),
         .error_o(error),.rdata_o(rd),.full_o(full),
+`ifdef POLICY_OTP
+        .otp_start_o(adapter_start),.otp_program_o(adapter_program),.otp_slot_o(adapter_slot),
+        .otp_data_o(adapter_data),.otp_data_i(adapter_result),.otp_quiet_i(adapter_quiet),
+        .otp_done_i(adapter_done),.otp_error_i(adapter_error),
+`else
         .otp_start_o(otp_start),.otp_program_o(otp_program),.otp_slot_o(slot),
         .otp_data_o(payload),.otp_data_i(response),.otp_quiet_i(!reply),
         .otp_done_i(reply),.otp_error_i(otp_error),
+`endif
         .cs_no(cs_n),.sck_o(sck),.mosi_o(mosi),.miso_i(miso)
     );
     always @(posedge clk) begin
@@ -154,6 +175,30 @@ module tb_policy_fram;
         for (int i=0;i<Slots;i++) otp[i]=0;
         reboot(); blocked(); // Missing factory root.
         otp[0]={~32'd7,32'd7};
+`ifdef POLICY_OTP
+        // Independent devices cut on each edge from the first request
+        // through blank sense, burn, both readbacks and confirmation.
+        begin : publication_sweep
+            integer cuts;
+            logic reached;
+            reached=0;
+            for (cuts=0; cuts<32 && !reached; cuts=cuts+1) begin
+                boot(7); update();
+                while (!adapter_program && !fault) tick();
+                if (fault) $fatal(1,"publication never started");
+                repeat(cuts) tick();
+                if (fault || burns>1 || (confirmed && burns!=1))
+                    $fatal(1,"publication ordering at cut %d",cuts);
+                reached=confirmed;
+                boot(burns==1 ? 9 : 7);
+                cold=0; por=0; tick();
+                otp[1]=0; burns=0;
+                for (int i=0;i<49;i++) mem[i]=snapshot[i];
+            end
+            if (!reached) $fatal(1,"no confirmation");
+            $display("PASS: %0d reset points across OTP publication",cuts);
+        end
+`endif
         boot(7);
         update();
         while (!otp_program) tick();

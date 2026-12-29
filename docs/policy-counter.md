@@ -64,7 +64,53 @@ own protected controls. Storage tampering can still deny service. Physical
 OTP integrity, permanent factory isolation and power-loss behavior require
 platform qualification.
 
+## Runtime macro adapter
+
+Compile `-f rtl/rot/quarc_policy_otp.f` alongside the counter. The
+[adapter](../rtl/rot/quarc_policy_otp.sv) implements the client side of
+the macro binding for this floor log only. Connect the counter's
+`otp_start_o`, `otp_program_o`, `otp_slot_o` and `otp_data_o` to
+`start_i`, `write_i`, `slot_i` and `data_i`. Return `quiet_o`, `done_o`,
+`error_o` and `data_o` to the corresponding OTP inputs. Match `SlotBits`.
+Use the independent memory reset for `por_ni`, the same trusted access
+and program permissions as the counter, and
+`cold_ni && rst_ni && !abort_i` for `client_live_i`.
+
+The private macro has an exclusive 64-bit port. Its synchronous command
+and reply timing follows the OTP contract above. Capture the address,
+write flag and data on `macro_start_o`. Drive `macro_quiet_i` independently
+of start and keep it low until no older response can arrive, including
+after reset. A programming reply permits another sense operation.
+Report uncertain data or lost ownership on `macro_error_i`. The macro
+must independently enforce irreversibility, exclusive programming,
+valid power and pulse timing. Never connect this port to host software.
+
+The adapter rejects runtime writes to slot zero, zero floors, malformed
+complements and nonblank destinations. It checks permission throughout
+the write, senses the slot before burning and verifies the entire record
+with a new read before acknowledging. The counter still checks monotonic
+order, chooses the slot and reads the entry again before publication.
+The adapter assumes the counter is its only client.
+
+Client reset blocks new macro commands immediately. The next client
+waits for the macro to drain and rescans the log. A previously launched
+burn can still become durable. A sampled error latches until memory
+reset. Keep the clock running for recovery. The default 16-bit timeout
+covers one adapter transaction, including all three macro operations,
+or a wait for quiet. Size the adapter and upstream budgets together
+using the selected macro's worst-case latencies. A real macro binding
+and physical qualification remain open.
+
 ## Verification
+
+* `make test-policy-otp` runs [protocol tests](../tb/tb_policy_otp.sv)
+  and repeats the managed counter and SPI F-RAM tests through the adapter.
+  A reset sweep covers all 19 edges from the append request through
+  confirmation with the single-cycle reply model. Each cold boot must
+  select the old floor before the burn or the new floor after it.
+* `make formal-policy_otp` checks permission, slot isolation, blank
+  checks, reset drain, reply qualification and readback ordering.
+  Covers include a read, a verified write and a readback mismatch.
 
 * `make test-policy-counter` connects the managed controller to the
   [SPI pin model and modeled OTP](../tb/tb_policy_fram.sv). It exercises

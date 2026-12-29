@@ -3,7 +3,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module rot_nor_device #(parameter integer A=4096) (
-    input wire cold, cs, sck, mosi,
+    input wire cold, abort_read, cs, sck, mosi,
     output logic miso
 );
     logic [31:0] mem[0:A+2047], answer;
@@ -41,7 +41,9 @@ module rot_nor_device #(parameter integer A=4096) (
                 if (n!=8) $fatal(1,"enable length");
                 wel=!refuse;
             end
-            3: if (n!=64) $fatal(1,"read length");
+            // Policy failure can deassert CS while reading the journal.
+            3: if (n!=64 && !(abort_read && n>=8 && n<64))
+                $fatal(1,"read length %0d, abort=%b",n,abort_read);
             8'h20, 2: begin
                 if (!wel) $fatal(1,"missing write enable");
                 wel=0; busy=2;

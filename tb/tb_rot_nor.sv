@@ -25,7 +25,7 @@ module tb_rot_nor;
     localparam integer BaseB=(1<<AddrBits)+2;
     localparam integer Stride=(1<<AddrBits)+1024;
     localparam integer A=2*Stride, B=A+1024;
-    rot_nor_device #(.A(A)) device (.cold(cold), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso));
+    rot_nor_device #(.A(A)) device (.cold(cold), .abort_read(1'b0), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso));
     task automatic tick;
         @(negedge clk);
     endtask

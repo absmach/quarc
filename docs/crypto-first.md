@@ -1,18 +1,74 @@
-# Delivery order for Crypto and SE
+# Delivery order for RoT, Crypto, software and SE
 
-**Decision, 28 December 2026.** Finish Quarc Crypto on FPGA, qualify
-Crypto as ASIC IP, then complete Quarc SE on FPGA and take the standalone
-SE through ASIC implementation. SE remains the intended chip. Crypto
-ASIC work delivers reusable IP and a reference implementation. A separate
-Crypto tapeout is outside this plan.
+**Decision, 29 December 2026.** Complete the work that can be verified
+without a board in dependency order. Start with the shared RoT, then
+Crypto, then firmware and host software. Keep tests and reference peers
+with the RTL they verify. Track each physical test separately so a
+missing board never blocks an independent engineering task.
 
-Keep the shared design in SystemVerilog. Use 25 MHz and single-worker
-builds as the baseline. Keep board fixtures, memory bindings, analog
-sources and technology cells outside the portable core. Maintain RoT
-and complete the dependencies required by Crypto as part of this work.
-Defer SE-only features and further SE routing experiments until their
-respective phases. A simulated peripheral, a routed image and a measured
-board result are separate evidence.
+The 28 December product decision still applies. Qualify Crypto on FPGA
+and then as reusable ASIC IP. Integrate the standalone SE on FPGA before
+full-chip ASIC implementation. SE remains the intended chip. A separate
+Crypto tapeout is outside the plan. Keep shared RTL in SystemVerilog,
+use 25 MHz and single-worker builds as the baseline, and isolate board
+and technology bindings from portable IP.
+
+## Work without a board
+
+### 1. RoT — active
+
+1. **Protected storage.** Verify the [OTP adapter](policy-counter.md#runtime-macro-adapter),
+   monotonic counter, private NVM interface and retained media models.
+   Include blank checks, lost acknowledgements, torn writes, timeouts,
+   denied programming, stale replies and replay of previously valid media.
+2. **Integrated boot.** Connect the protected floor to signed A/B boot,
+   trial health, confirmation and independent recovery. Sweep resets
+   between every durable change. Require a matching authorized image,
+   fail closed on inconsistent state and never restore a lower floor.
+3. **Ownership and retirement.** Exercise factory lockout, anchor
+   provisioning, rotation, revocation and RMA across cold resets.
+   Verify debug gating, wipe acknowledgements and access isolation.
+   Keep the host protection contract CPU-independent. Validate it on
+   the Ibex reference host through observable interfaces.
+4. **Exit evidence.** Run the isolated package tests and formal suite,
+   integration regressions, lint and synthesis. Publish reproducible
+   inputs, fault coverage, port contracts, remaining assumptions and
+   the physical test procedure. Track open items in the [roadmap](roadmap.md).
+
+### 2. Crypto
+
+1. Exercise TRNG health checks, conditioning, HMAC_DRBG instantiation,
+   reseeding and failure isolation with deterministic sources, published
+   vectors and injected failures. Record the assumed entropy budget.
+2. Integrate durable encrypted key records with trusted authorization,
+   modeled roots, rotation, revocation and interrupted-write recovery.
+3. Implement private session handles and derivation, general AES-256-GCM
+   packet processing and X25519. Check independent reference vectors,
+   nonce handling, invalid peers, stale handles and erasure.
+4. Specify and review the authenticated hybrid protocol before integration.
+   Bind the transcript and peer identity to ML-KEM and X25519, derive
+   independent directional keys and test replay, abort and teardown with
+   a separate peer. Run the combined regressions and package checks.
+
+### 3. Software
+
+1. Finish boot, update and recovery firmware, provisioning tools and
+   signed image tooling against simulated storage and the RoT contract.
+2. Complete the embedded driver and external host SDK against a versioned
+   transport model. Test framing, deadlines, cancellation, ownership
+   transfer, error mapping and session teardown. Keep private keys in RTL.
+3. Ship runnable examples, negative tests, compatibility fixtures and
+   reproducible builds. Exercise the host client against the simulated
+   device, including interrupted updates, retries and incompatible versions.
+
+### Evidence that still requires hardware
+
+Keep measured OTP programming, power loss, retention and endurance,
+physical entropy qualification, real I/O and timing, leakage, fault
+injection and tamper response open until measured on the relevant
+hardware. Macro selection and electrical signoff also need the selected
+technology's models and constraints. Preserve exact bitstream, firmware,
+vector and board identifiers with each measurement.
 
 ## Required capabilities and ownership
 
@@ -45,7 +101,7 @@ dependencies in Crypto before committing its ASIC interface.
 | Central alert controller | Aggregate faults, define escalation and verify isolation, wipe acknowledgments and restart policy. |
 | Tamper response | Exercise digital handling on FPGA. Qualify sensors, physical protections and fault response on silicon. |
 
-## 1. Crypto on FPGA — active
+## 1. Crypto on FPGA
 
 The [evaluation archive](crypto-package.md) provides the APB4 mailbox,
 private Ibex service, ML-KEM-768 engine and volatile slots. The
@@ -54,7 +110,8 @@ lifecycle transition. Its LEDs show command completion. Only simulation
 checks that the internal sessions match. The [full Crypto profile](ip-family.md#quarc-crypto--cryptographic-subsystem)
 includes the RoT authority and additional services.
 
-Work in this order. Record results against an exact revision and configuration.
+Use these FPGA release checks alongside the work order above. Record
+results against an exact revision and configuration.
 
 1. **Establish the baseline.** Run the mailbox, board loopback and
    integrated service tests. Check public transfers, private session

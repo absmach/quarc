@@ -1,8 +1,8 @@
 # Secure element roadmap
 
-[Delivery order](crypto-first.md) is Crypto FPGA → Crypto ASIC IP →
-SE FPGA → SE ASIC. Crypto FPGA is active. The sections below track
-scope and evidence for the individual products.
+[Current work order](crypto-first.md) while hardware is unavailable
+is RoT, then Crypto, then software. RoT storage and boot integration
+are active. Track physical qualification separately for each product.
 
 See the [IP release plan](release-plan.md) for milestones and exit criteria.
 
@@ -96,6 +96,14 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   and a pin model at 30 simulated power interruption points.
 - [x] Add an [OTP floor log](policy-counter.md) for Locked runtime, test
   replay with modeled OTP and route the storage block on ECP5.
+- [x] Add a [runtime OTP macro adapter](policy-counter.md#runtime-macro-adapter).
+  Test blank-only programming, permission loss, readback and reset drain
+  with the managed RoT, modeled OTP and SPI F-RAM.
+- [x] Run [signed boot with an OTP floor](rot-boot.md#signed-boot-with-an-otp-floor)
+  on simulated Ibex with SPI F-RAM and NOR. Verify A before the append,
+  B after publication, recovery with erased or torn journal B, and halt
+  on stale policy media. The separate managed counter test covers 19
+  reset points during floor publication.
 - [x] Integrate the [ULX3S standalone SE storage fixture](guides/ulx3s-policy.md)
   and simulate Ibex boot, warm recovery and rejection of replayed media.
   The full lab bitstream routed at 26.99 MHz with +2.95 ns slack at 25 MHz.

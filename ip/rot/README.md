@@ -35,6 +35,7 @@ CPU submodule or network access is required.
 | Cold-boot fallback | Add `-f rtl/rot/quarc_rot_fallback.f` to sequence preferred and recovery boots | `docs/rot-fallback.md` |
 | Trial watchdog | Add `-f rtl/rot/quarc_rot_health.f` to qualify independent health replies | `docs/rot-health.md` |
 | Recovery verification | Add `-f rtl/rot/quarc_rot_recovery.f` to qualify commit evidence | `docs/rot-recovery.md` |
+| Runtime OTP macro adapter | Add `-f rtl/rot/quarc_policy_otp.f` behind the floor counter | [Adapter contract](docs/policy-counter.md#runtime-macro-adapter) |
 | Locked runtime with OTP floor | Add `-f rtl/rot/quarc_policy_counter.f` to managed or combined boot | [Counter contract](docs/policy-counter.md) |
 | SPI F-RAM evaluation | Add `-f rtl/rot/quarc_policy_fram.f` behind the private NVM controller | [FM25V02A integration](docs/policy-fram.md) |
 | Private NVM controller | Add `-f rtl/rot/quarc_policy_media.f` behind the policy word port | [Media contract](docs/policy-nvm.md#private-media-controller) |

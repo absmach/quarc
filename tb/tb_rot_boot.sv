@@ -16,7 +16,12 @@ module tb_rot_boot;
     logic [31:0] attempt=0, policy[0:6], media[0:LastWord], payload[0:63];
     logic [255:0] measurement[0:0];
     bit restore_test = $test$plusargs("restore");
+`ifdef QUARC_BOOT_OTP
+    localparam bit nor_test = 1;
+    logic replay_media=0, authorized_commit, saw_replay_fault;
+`else
     bit nor_test = $test$plusargs("repair-nor");
+`endif
     bit repair_test = $test$plusargs("repair");
     bit update = $test$plusargs("confirm") || $test$plusargs("restore") || $test$plusargs("repair");
     logic restore_mode=0, repair_request=0;
@@ -50,8 +55,19 @@ module tb_rot_boot;
     wire slot_req, slot_write, policy_req, policy_write, policy_fault;
     wire [31:0] slot_addr, size, word_in, length, minimum;
     wire [2:0] policy_addr;
+`ifdef QUARC_BOOT_OTP
+    wire policy_done, policy_idle, policy_error;
+    wire [31:0] policy_read;
+    rot_policy_device storage (
+        .clk,.cold,.flush,.req(policy_req),.wr(policy_write),.addr(policy_addr),
+        .wd(policy_data),.idle(policy_idle),.done(policy_done),.error(policy_error),.rd(policy_read)
+    );
+`else
     logic policy_done;
     always_ff @(posedge clk) policy_done <= cold && policy_req && !policy_done;
+    wire policy_idle=1, policy_error=0;
+    wire [31:0] policy_read=policy[policy_addr];
+`endif
     wire [1:0] slot, source;
     wire rom, app, ready, verifying, trial, debug_en;
     wire protected_map, denied_probe;
@@ -99,7 +115,7 @@ module tb_rot_boot;
     );
 `endif
     rot_nor_device #(.A(2048)) device (
-        .cold(cold && nor_test), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
+        .cold(cold && nor_test), .abort_read(policy_error), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
     );
 
     quarc_rot_repair repair (
@@ -133,6 +149,7 @@ module tb_rot_boot;
 
 `ifdef QUARC_COMBINED
     // Recovery may be selected before the protected policy finishes sensing.
+    wire combined_fault, stream_ready;
     logic rescue_pending, rescue_issue, reported_fault;
     always_ff @(posedge clk) begin
         rescue_issue <= cold && !flush && rescue_pending && slot_ready;
@@ -141,7 +158,6 @@ module tb_rot_boot;
         else if (rescue_start) rescue_pending <= 1;
         else if (slot_ready) rescue_pending <= 0;
     end
-    wire combined_fault, stream_ready;
     assign accept = backup_boot && stream_ready;
     assign take = !backup_boot && stream_ready;
     assign locked = staged;
@@ -196,7 +212,7 @@ module tb_rot_boot;
         .factory_i(1'b0), .factory_grant_i(1'b0), .eligible_i(1'b0),
         .isolated_i(1'b0), .init_start_i(1'b0), .init_floor_i(0),
         .req_o(policy_req), .write_o(policy_write), .addr_o(policy_addr), .wdata_o(policy_data),
-        .idle_i(1'b1), .done_i(policy_done), .error_i(1'b0), .rdata_i(policy[policy_addr]),
+        .idle_i(policy_idle), .done_i(policy_done), .error_i(policy_error), .rdata_i(policy_read),
         .trust_valid_i(!recovery_fault), .pmp_locked_i(pmp),
         .wipe_done_i(1'b0), .debug_enable_o(debug_en),
         .rom_enable_o(rom), .app_enable_o(app), .verify_ready_o(verifying),
@@ -259,6 +275,17 @@ module tb_rot_boot;
         .fetch(fetch), .fetch_offset(offset), .marker(marker)
     );
 
+`ifdef QUARC_BOOT_OTP
+    always_ff @(posedge clk) begin
+        // Halt holds flush high and drops the clients' live fault outputs.
+        if (!cold) saw_replay_fault <= 0;
+        else if (replay_media && policy_error && combined_fault) saw_replay_fault <= 1;
+        if (cold && replay_media && (app || rom || fetch || marker || confirmed ||
+            policy_write || storage.burn || slot_write)) $fatal(1,"replayed policy granted access");
+        if (!cold || flush) authorized_commit <= 0;
+        else if (commit_req && healthy && recovery_ok && check_ok) authorized_commit <= 1;
+    end
+`endif
     logic approved, fetched;
     integer wipe_count;
 
@@ -295,7 +322,14 @@ module tb_rot_boot;
                 writes <= writes+1;
                 policy[policy_addr] <= policy_data;
             end
-            if ((slot_fault && !restoring) || policy_fault || image_fault ||
+`ifdef QUARC_BOOT_OTP
+            if (storage.burn && (!authorized_commit || !pause || !recovery_ok || writes!=3 ||
+                !check_ok || confirmed || app || rom)) $fatal(1,"unsafe OTP burn");
+            if (!replay_media && policy_fault) $fatal(1,"OTP policy fault");
+`else
+            if (policy_fault) $fatal(1,"policy fault");
+`endif
+            if ((slot_fault && !restoring) || image_fault ||
                 denied || debug_en || (rom && app)) $fatal(1,"boot isolation");
             if ((app || fetch || marker) && !(approved && (trial || healthy || confirmed) && locked && pmp))
                 $fatal(1,"unapproved application");
@@ -376,12 +410,26 @@ module tb_rot_boot;
         policy[6]=2; media[0]=1;
         media[1]=64;
         for (int i=0;i<64;i++) media[2+i]=old_payload[i];
+`ifdef QUARC_BOOT_OTP
+        device.mem[2048]=32'h0000ffff;
+        device.mem[3072]='1;
+        for (int i=0;i<65;i++) device.mem[i]=media[i+1];
+`endif
         cold=1;
-        while (!slot_ready) tick();
+        repeat (10000) begin
+            if (slot_ready) break;
+            tick();
+        end
+        if (!slot_ready) $fatal(1,"policy and slot startup timeout, floor=%d",minimum);
         select_slot=1; tick(); select_slot=0;
-        while (!ready) tick();
-        if (!staged || source!=1 || length!=64 || sent!=64 || minimum!=3)
+        repeat (200000) begin
+            if (ready) break;
+            tick();
+        end
+        if (!ready || !staged || source!=1 || length!=64 || sent!=64 || minimum!=3)
             $fatal(1,"incorrect staged release");
+        $display("Staged slot B at floor 3, verifying recovery and release");
+        $fflush();
         start=1; tick(); start=0; #1;
         while (!backup_verdict && !recovery_fault) tick();
         if (!backup_verdict || backup_ok==damage || backup_id!=attempt || backup_source!=2 ||
@@ -396,6 +444,8 @@ module tb_rot_boot;
             return;
         end
         if (!recovery_ok || recovery_version!=5) $fatal(1,"missing recovery");
+        $display("Verified independent recovery at version 5");
+        $fflush();
         while (!check_ready && failure==0) tick();
         if (!check_ready || !fetched || !trial) $fatal(1,"missing trial progress");
         repeat (8) begin
@@ -429,10 +479,24 @@ module tb_rot_boot;
         if (!confirmed || minimum!=5 || policy[6]!=1 || writes!=4 || media[0]!=1)
             $fatal(1,"policy publication failed");
         publish=1; tick(); publish=0;
+`ifdef QUARC_BOOT_OTP
+        // Let the one-cycle publish pulse deassert before sampling the
+        // combinational duplicate-command detector in the slot controller.
+        #1;
+        while (!published && !combined_fault) tick();
+        if (device.mem[3072]!==32'h0001fffe || storage.otp[1]!=={~32'd5,32'd5})
+            $fatal(1,"missing durable publication: journal=%h otp=%h fault=%b",
+                   device.mem[3072],storage.otp[1],combined_fault);
+`else
         repeat (6) tick();
+`endif
         if (!published || media[0]!=2 || !confirmed) $fatal(1,"slot publication failed");
         cold=0; pause=0; tick(); cold=1;
+`ifdef QUARC_BOOT_OTP
+        while (!slot_ready && !combined_fault) tick();
+`else
         repeat (30) tick();
+`endif
         if (minimum!=5 || !slot_ready || !preferred || recovery_ok || app || confirmed)
             $fatal(1,"cold restoration failed");
         $display("PASS: signed recovery, user trial, floor 3 -> 5, slot B and cold restore");
@@ -523,16 +587,56 @@ module tb_rot_boot;
         if (nor_test) $display("PASS: SPI NOR rollback rejection, authenticated repair and retained cold boot");
         $display("PASS: authorized recovery, signed replacement, unchanged floor and normal cold boot");
     endtask
+`ifdef QUARC_BOOT_OTP
+    task automatic replay_factory;
+        // Replay the complete factory F-RAM without changing OTP.
+        cold=0; restore_mode=1; tick(); replay_media=1; storage.factory_media(); cold=1;
+        repeat (2000) tick();
+        if (!cs || !saw_replay_fault || !flush || !retry_halt || storage.otp[1]!=={~32'd5,32'd5})
+            $fatal(1,"replay: cs=%b policy=%b boot=%b halt=%b otp=%h failure=%d",
+                   cs,policy_error,combined_fault,retry_halt,storage.otp[1],failure);
+        $display("PASS: OTP floor rejects stale SPI F-RAM and isolates NOR");
+    endtask
+`endif
     initial begin
+`ifdef QUARC_BOOT_OTP
+        if ($test$plusargs("replay-only")) begin
+            storage.otp[1]={~32'd5,32'd5};
+            device.mem[2048]=32'h0000ffff;
+            device.mem[3072]=32'haaaafffe;
+            replay_factory();
+            $finish;
+        end else
+`endif
         if (repair_test) begin
             repair_boot();
             $finish;
         end else if (restore_test) begin
             install(0,1);
             restore(0,0,0,1);
+`ifdef QUARC_BOOT_OTP
+            // A separate retained snapshot immediately before the burn:
+            // staged B is present but A remains the signed version 3 release.
+            cold=0; tick(); device.mem[3072]='1;
+            storage.otp[1]=0;
+            cold=1;
+            while (!marker && !retry_halt) tick();
+            if (!marker || !trial || !fetched || minimum!=3 || source!=0 || tag!=1 ||
+                data!=32'h50 || rejected_old) $fatal(1,"pre-burn boot lost A");
+            $display("PASS: staged release without OTP append boots signed A");
+            $fflush();
+            // Restore the journal at the floor/slot boundary. Old signed A
+            // must fail even though it remains the preferred firmware.
+            cold=0; tick(); storage.otp[1]={~32'd5,32'd5};
+            restore(1,0,0,2);
+            cold=0; tick(); device.mem[3072]=32'haaaafffe;
+            restore(1,0,0,2);
+            replay_factory();
+`else
             restore(1,1,1,0);
             restore(1,0,0,2);
             restore(1,1,0,2);
+`endif
             $finish;
         end else if (update) begin
             install(1,0);

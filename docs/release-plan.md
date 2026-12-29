@@ -1,8 +1,8 @@
 # Quarc IP release plan
 
-[Delivery order](crypto-first.md) is Crypto FPGA → Crypto ASIC IP →
-SE FPGA → SE ASIC. Crypto FPGA is active. The sections below track
-scope and evidence for the individual products.
+[Current work order](crypto-first.md) while hardware is unavailable
+is RoT, then Crypto, then software. RoT storage and boot integration
+are active. Track physical qualification separately for each product.
 
 These are proposed engineering milestones. A version here is a target,
 not a published release or a certification claim. Track delivered work

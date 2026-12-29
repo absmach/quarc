@@ -19,6 +19,7 @@ LISTS = {
     "quarc_rot_image": "rtl/rot/quarc_rot_image.f",
     "quarc_rot_recovery": "rtl/rot/quarc_rot_recovery.f",
     "quarc_policy_init": "rtl/rot/quarc_policy_init.f",
+    "quarc_policy_otp": "rtl/rot/quarc_policy_otp.f",
     "quarc_policy_counter": "rtl/rot/quarc_policy_counter.f",
     "quarc_policy_fram": "rtl/rot/quarc_policy_fram.f",
     "quarc_policy_media": "rtl/rot/quarc_policy_media.f",
@@ -42,6 +43,7 @@ rtl/rot/quarc_rot_slots.sv formal/rot_slots.sby tb/tb_rot_slots.sv docs/rot-slot
 rtl/rot/quarc_rot_image.sv formal/rot_image.sby tb/tb_rot_image.sv docs/rot-image.md
 rtl/rot/quarc_rot_recovery.sv formal/rot_recovery.sby docs/rot-recovery.md
 rtl/rot/quarc_policy_init.sv tb/tb_policy_init.sv formal/policy_init.sby
+rtl/rot/quarc_policy_otp.sv formal/policy_otp.sby tb/tb_policy_otp.sv
 rtl/rot/quarc_policy_counter.sv formal/policy_counter.sby docs/policy-counter.md
 rtl/rot/quarc_policy_fram.sv tb/tb_policy_fram.sv tb/policy_fram_device.svh docs/policy-fram.md
 rtl/rot/quarc_policy_media.sv tb/tb_policy_media.sv formal/policy_media.sby

@@ -22,7 +22,7 @@ module tb_rot_combined;
     localparam logic [33:0] Record={2'd2,32'd3};
     always #20 clk=!clk;
     rot_nor_device #(.A(2048)) device (
-        .cold(cold), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
+        .cold(cold), .abort_read(1'b0), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
     );
 `ifdef QUARC_ROT_STAGING_MACRO
     quarc_rot_boot #(.AddrBits(9)) dut (

@@ -14,7 +14,9 @@ run `make -j1 test-rot-confirm`. For cold boot and fallback, run
 `make -j1 test-rot-restore`. For repair from recovery, run
 `make -j1 test-rot-repair-boot`. To run the recovery path over SPI, use
 `make -j1 test-rot-nor-boot`. To test the combined ASIC top with the
-same SPI scenario, run `make -j1 test-rot-combined-boot`. These targets build the
+same SPI scenario, run `make -j1 test-rot-combined-boot`. For the combined
+controller with an OTP-backed policy floor, run `make -j1 test-rot-otp-boot`.
+These targets build the
 Rust verifier, generate the signed test inputs and compile the Ibex
 simulation with Verilator. They need no signing secrets. The public keys
 and signatures in the [vector generator](../tb/test_rot_rom.py) are for
@@ -189,6 +191,43 @@ written and verified. An earlier wrapper gated confirmation with the
 slot sequencer's staging indication, which drops at the start of
 publication. The combined controller keeps the confirmed image visible
 through readback while its lock and authorization remain valid.
+
+## Signed boot with an OTP floor
+
+`test-rot-otp-boot` connects the combined controller's policy port to
+the [floor counter and runtime adapter](policy-counter.md#runtime-macro-adapter).
+The [policy fixture](../tb/rot_policy_device.sv) models four OTP slots and
+a private SPI F-RAM. Firmware and the preference journal travel over
+the separate SPI NOR interface. The old logical arrays only monitor
+transactions in this configuration.
+
+The fixture starts Locked with floor 3 in OTP slot zero. It stages B,
+authenticates independent recovery and the release on Ibex, observes
+the user-mode trial and supplies the supervisor's approval. Programming
+slot one requires an authorized commit and three completed inactive-bank
+writes. The test checks the durable version-5 OTP entry and NOR journal
+after publication. It then resets the clients between independent
+retained-state examples and checks the executing image's marker.
+
+| Retained state | Observed result on Ibex |
+|---|---|
+| B published, floor 5 | B executes and writes `0x51` |
+| B staged, floor 3, A preferred | A executes and writes `0x50` |
+| Floor 5, B journal erased or partially programmed | Reject A, authenticate recovery and write `0x52` |
+| Factory F-RAM replayed while OTP retains floor 5 | Halt without firmware execution or a storage write |
+
+The full simulation passed. To reproduce only the stale-media case with
+a preloaded OTP record, run
+`make -j1 test-rot-otp-boot ROT_BOOT_ARGS="+restore +replay-only"`.
+The bench records the storage and boot faults before the supervisor
+holds the clients in reset. An active policy error permits chip select
+to terminate an in-flight NOR read early. All write lengths and ordinary
+read lengths remain checked.
+
+These are reconstructed device states. No runtime operation clears an
+OTP entry. The separate `make test-policy-otp` test resets the managed
+controller on each modeled edge of floor publication. Neither test
+models analog programming margins or measures physical power loss.
 
 ## Limits
 
