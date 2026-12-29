@@ -41,6 +41,7 @@ module tb_crypto_soc;
     quarc_top dut (
 `ifdef QUARC_CRYPTO_SIGN
 `ifdef QUARC_SIGN_AUTH
+        .lc_done(), .lc_error(),
         .sign_sealed, .sign_revoke, .sign_access, .sign_owner, .sign_anchor, .sign_nonce,
         .sign_challenge, .sign_request, .sign_payload, .sign_proof, .sign_proof_valid,
         .sign_proof_last, .sign_ready, .sign_proof_ready, .sign_done, .sign_fault, .sign_wiped,

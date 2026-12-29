@@ -426,9 +426,10 @@ exceeded 40 ns. Router2 cleared all conflicts on pass 165.
 
 The critical path starts in Ibex instruction decode and ends at the
 data request capture register. This result covers one out-of-context
-placement. The authenticated profile still needs board integration,
-pin timing and physical tests. The ULX3S lab fixture uses a different
-controller.
+placement. The [authenticated ULX3S image](guides/ulx3s-crypto.md#authenticated-image-results)
+uses lifecycle completion and error outputs to wait for Locked before
+requesting access. Its separate board route reached 26.31 MHz.
+Physical testing remains open.
 
 Run `make timing-auth-fetch` for the 25 MHz out-of-context check.
 Only a successful route publishes `build/route2/auth/report.json`.

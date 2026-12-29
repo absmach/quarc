@@ -29,6 +29,7 @@ module quarc_top #(
 `endif
 `ifdef QUARC_CRYPTO_SIGN
 `ifdef QUARC_SIGN_AUTH
+    output wire lc_done, lc_error,
     // Protected configuration and grant. No CPU or APB mapping.
     input wire sign_sealed, sign_revoke, sign_access,
     input wire [31:0] sign_owner,
@@ -413,7 +414,11 @@ module quarc_top #(
         .lc_transition(lc_transition), .lc_authorized(lc_authorized),
 `endif
         .lc_target(lc_target), .lc_root_valid(lc_root_valid),
+`ifdef QUARC_SIGN_AUTH
+        .lc_done, .lc_error,
+`else
         .lc_done(), .lc_error(),
+`endif
         // Ibex instruction port
 `ifdef QUARC_REGISTER_FETCH
         .instr_req    (fetch_req),

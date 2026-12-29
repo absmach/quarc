@@ -310,8 +310,12 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   at 25 MHz out of context. Seed 1 reached 27.09 MHz with +3.08 ns
   slack. The masked PMP comparison passed equivalence, lock and map
   proofs. OpenSSL verification and immediate retirement passed.
-- [ ] Integrate the authenticated profile into a board fixture and check
-  pin timing, signed requests, replay rejection and revocation on hardware.
+- [x] Build the [authenticated ULX3S fixture](guides/ulx3s-crypto.md#authenticated-signing-fixture).
+  Seed 1 reached 26.31 MHz with +1.99 ns slack. Simulation verified
+  a signed response, invalid proof rejection and live-key alarm cleanup.
+- [ ] Run the authenticated image on ULX3S and record hashes, board
+  revision, LED sequence and elapsed time. Exercise replay and revocation
+  on hardware with a controller capable of varying the request and grant.
 - [ ] Bind the sealed inputs to protected storage and a device-specific
   fresh boot nonce source. Test power loss, lock loss and retirement on
   hardware before relying on cross-boot replay protection.

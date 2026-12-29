@@ -102,6 +102,41 @@ module tb_ulx3s_crypto;
     // Exercise transport errors after a real command.
 `ifdef QUARC_CRYPTO_SIGN
     integer signature_bytes = 0;
+`ifdef QUARC_SIGN_AUTH
+    integer response_fd, proof_bytes = 0, generations = 0;
+    logic completed = 0, rejected = 0;
+    initial if (!$test$plusargs("sign_fault") && !$test$plusargs("sign_alarm")) begin
+        response_fd = $fopen("build/ulx3s-response.bin","wb");
+        if (!response_fd) $fatal(1,"response file");
+    end
+    always @(posedge clk) begin
+        if (dut.sign_fault && dut.grant) rejected <= 1;
+        if (dut.proof_step) begin
+            if (dut.count !== proof_bytes[12:0] || dut.proof_q !== dut.proof[proof_bytes])
+                $fatal(1,"proof ROM transfer at %d",proof_bytes);
+            proof_bytes <= proof_bytes + 1;
+        end
+        if (dut.soc.u_bus.signing_service.service.generate_start) begin
+            if (proof_bytes != 5261 || generations != 0 || $test$plusargs("sign_fault"))
+                $fatal(1,"unauthorized generation");
+            generations <= generations + 1;
+        end
+        if (dut.sign_valid) begin
+            if (generations != 1 || dut.soc.policy_state != 2 || !dut.soc.confirmed ||
+                dut.state != dut.Drain || dut.sign_last !== (signature_bytes == 5260))
+                $fatal(1,"invalid authenticated response");
+            if (response_fd) $fwrite(response_fd,"%c",dut.response);
+            signature_bytes <= signature_bytes + 1;
+        end
+        if (dut.sign_done) begin
+            if (!dut.sign_wiped || signature_bytes != 5261 || dut.state != dut.Wipe)
+                $fatal(1,"premature completion");
+            $fclose(response_fd);
+            completed <= 1;
+        end
+        if (dut.state == dut.Passed && !completed) $fatal(1,"missing completion");
+    end
+`else
     logic erased = 0;
     always @(posedge clk) begin
         if (dut.sign_valid) begin
@@ -119,14 +154,37 @@ module tb_ulx3s_crypto;
             $fatal(1,"incomplete signature or wipe");
     end
 `endif
+`endif
     logic injected = 0;
     integer expected_reports = 0;
     initial begin
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+        if ($test$plusargs("sign_alarm")) begin
+            // The public key has drained. Revoke before any signature transfer.
+            wait (signature_bytes == 1952);
+            @(negedge clk);
+            while (!dut.sign_valid) @(negedge clk);
+            if (!dut.soc.u_bus.signing_service.service.key_valid) $fatal(1,"no live key");
+            force dut.soc.u_bus.signing_raw_fail = 1;
+            #1;
+            if (!dut.sign_fault || dut.sign_valid || dut.response !== 0 ||
+                dut.soc.u_bus.signing_service.service.key_valid)
+                $fatal(1,"alarm failed to isolate signer");
+            expected_reports = 3;
+            injected = 1;
+        end else
+`endif
         if ($test$plusargs("sign_fault")) begin
+`ifdef QUARC_SIGN_AUTH
+            wait (dut.state == dut.Request);
+            @(negedge clk);
+            dut.proof[5260] = dut.proof[5260] ^ 8'h01;
+`else
             wait (dut.state == dut.Message && dut.msg_ready);
             @(negedge clk);
             force dut.soc.u_bus.signing_raw_fail = 1;
+`endif
             expected_reports = 3;
             injected = 1;
         end else
@@ -181,7 +239,7 @@ module tb_ulx3s_crypto;
     end
     initial begin
         wait (led == 3'b100 || led == 3'b010);
-        if (injected != ($test$plusargs("sign_fault") || $test$plusargs("restore_timeout") || $test$plusargs("bad_status") || $test$plusargs("timeout") ||
+        if (injected != ($test$plusargs("sign_alarm") || $test$plusargs("sign_fault") || $test$plusargs("restore_timeout") || $test$plusargs("bad_status") || $test$plusargs("timeout") ||
                          $test$plusargs("download_error") || $test$plusargs("upload_error")))
             $fatal(1,"expected fault injection");
         if (led != (injected ? 3'b100 : 3'b010) || reports != (injected ? expected_reports : 3) || dut.grant)
@@ -207,7 +265,28 @@ module tb_ulx3s_crypto;
         check_erased();
 `endif
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+        if ($test$plusargs("sign_alarm")) begin
+            if (!rejected || generations != 1 || signature_bytes != 1952)
+                $fatal(1,"signature released after alarm");
+            // The slot erases 4,032 bytes in parallel with the longer verifier scrub.
+            repeat (4100) @(posedge clk);
+        end
+        if ($test$plusargs("sign_fault") &&
+            (!rejected || proof_bytes != 5261 || generations != 0 || signature_bytes != 0))
+            $fatal(1,"bad proof was not tested");
+        if (generations == 1) for (int n=0;n<4032;n++)
+            if (dut.soc.u_bus.signing_service.service.signer.slot.sk[n] !== 0)
+                $fatal(1,"incomplete signature key wipe");
+        if ($test$plusargs("sign_alarm")) begin
+            // Allow the 5,200-cycle verifier scrub and control handoffs.
+            repeat (1120) @(posedge clk);
+            if (!dut.sign_wiped || dut.sign_valid || dut.sign_access)
+                $fatal(1,"alarm cleanup failed");
+        end
+`else
         if (injected && signature_bytes != 0) $fatal(1,"release after fault");
+`endif
         if (!injected) $display("PASS: verified signing and slot wipe");
 `endif
         if (injected) $display("PASS: ULX3S Crypto failure LED and grant revocation");

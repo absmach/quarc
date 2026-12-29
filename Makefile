@@ -705,19 +705,31 @@ timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing
 
 # Board-only lab fixture, excluded from the reusable IP packages.
 ULX_CRYPTO := boards/ulx3s_crypto.sv
-ULX_LAB := ulx3s-managed-kem ulx3s-crypto-sign
+ULX_LAB := ulx3s-managed-kem ulx3s-crypto-sign ulx3s-crypto-auth
 ULX_SIGN_FLAGS := $(SIGN_SOC_FLAGS) -DQUARC_SIGN_LANE_XOF -DQUARC_REGISTER_FETCH
 ULX_SIGN_RTL := $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) $(ULX_CRYPTO)
-ULX_SIGN_DEPS := build/pmp/ibex.v $(ULX_SIGN_RTL) fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
+ULX_SIGN_DEPS := $(ULX_SIGN_RTL) fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
+build/ulx3s-anchor.mem build/ulx3s-proof.mem &: build/soc-request.bin scripts/sign_supervisor.py
+	python3 scripts/sign_supervisor.py --board
 
-.PHONY: test-ulx3s-crypto-sign
-test-ulx3s-crypto-sign: SIM_OPT = -O2
-test-ulx3s-crypto-sign: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(SOC_SIM)) tb/tb_ulx3s_crypto.sv
-	$(call run-sim,ulx3s-crypto-sign,tb_ulx3s_crypto,$(ULX_SIGN_FLAGS) $(subst $(IBEX_V),build/pmp/ibex.v,$(SOC_SIM)) $(ULX_SIGN_RTL) tb/tb_ulx3s_crypto.sv)
-	$(if $(filter verilator,$(SIM)),build/vl/ulx3s-crypto-sign/Vtb_ulx3s_crypto,vvp build/sim_ulx3s-crypto-sign.vvp) +sign_fault
+ULX_SIGN_TESTS := test-ulx3s-crypto-sign test-ulx3s-crypto-auth
+ULX_SIGN_NETLISTS := build/ulx3s-crypto-sign.json build/ulx3s-crypto-auth.json
+test-ulx3s-crypto-sign build/ulx3s-crypto-sign.json: build/pmp/ibex.v
+test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: build/pmp/auth/ibex.v $(AUTH_RTL) build/ulx3s-anchor.mem build/ulx3s-proof.mem
+test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: private ULX_SIGN_FLAGS += -DQUARC_SIGN_AUTH
+test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: private ULX_SIGN_RTL += $(AUTH_RTL)
 
-build/ulx3s-crypto-sign.json: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(ALL_SRCS))
-	yosys -ql build/ulx3s-crypto-sign-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),build/pmp/ibex.v,$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(ULX_SIGN_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SIGN_RTL); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp; check -assert"
+.PHONY: $(ULX_SIGN_TESTS)
+$(ULX_SIGN_TESTS): SIM_OPT = -O2
+$(ULX_SIGN_TESTS): test-%: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(SOC_SIM)) tb/tb_ulx3s_crypto.sv
+	$(call run-sim,$*,tb_ulx3s_crypto,$(ULX_SIGN_FLAGS) $(subst $(IBEX_V),$(filter %/ibex.v,$^),$(SOC_SIM)) $(ULX_SIGN_RTL) tb/tb_ulx3s_crypto.sv)
+	$(if $(filter ulx3s-crypto-auth,$*),python3 scripts/sign_supervisor.py --board --check)
+	set -e; for fault in sign_fault $(if $(filter ulx3s-crypto-auth,$*),sign_alarm); do \
+		$(if $(filter verilator,$(SIM)),build/vl/$*/Vtb_ulx3s_crypto,vvp build/sim_$*.vvp) +$$fault; \
+	done
+
+$(ULX_SIGN_NETLISTS): build/%.json: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(ALL_SRCS))
+	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),$(filter %/ibex.v,$^),$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(ULX_SIGN_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SIGN_RTL); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp; check -assert"
 	mv $@.tmp $@
 
 ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained ulx3s-crypto-fram
@@ -758,11 +770,13 @@ define route-ulx-crypto
 	mv $(basename $@).config.tmp $(basename $@).config
 	mv $(basename $@).json.tmp $(basename $@).json
 endef
-ULX_SIGN_OUTPUTS := build/ulx3s-crypto-sign-seed%.json build/ulx3s-crypto-sign-seed%.config
-$(ULX_SIGN_OUTPUTS): private ULX_ROUTER := --threads 2 --parallel-refine --placer-heap-beta 0.55 --router router2 --router2-alt-weights
-$(ULX_SIGN_OUTPUTS) &: build/ulx3s-crypto-sign.json boards/ulx3s.lpf scripts/check_entropy_rings.py
-	python3 scripts/check_entropy_rings.py $<
-	$(route-ulx-crypto)
+define ulx-sign-route
+build/$(1)-seed%.json build/$(1)-seed%.config: private ULX_ROUTER := --threads 2 --parallel-refine --placer-heap-beta 0.55 --router router2 --router2-alt-weights
+build/$(1)-seed%.json build/$(1)-seed%.config &: build/$(1).json boards/ulx3s.lpf scripts/check_entropy_rings.py
+	python3 scripts/check_entropy_rings.py $$<
+	$$(route-ulx-crypto)
+endef
+$(foreach p,ulx3s-crypto-sign ulx3s-crypto-auth,$(eval $(call ulx-sign-route,$p)))
 build/ulx3s-crypto-seed%.json build/ulx3s-crypto-seed%.config &: build/ulx3s-crypto.json boards/ulx3s.lpf
 	$(route-ulx-crypto)
 build/ulx3s-crypto-fram-seed%.json build/ulx3s-crypto-fram-seed%.config &: build/ulx3s-crypto-fram.json build/se-fram.lpf

@@ -46,8 +46,31 @@ module ulx3s_crypto (
     assign led = {state == Failed, state == Passed, running};
 
 `ifdef QUARC_CRYPTO_SIGN
-    wire gen_ready, sign_ready, msg_ready, sign_valid, sign_last, sign_wiped, sign_fault;
+    wire sign_ready, sign_valid, sign_last, sign_wiped, sign_fault;
+`ifdef QUARC_SIGN_AUTH
+    // Public, fixed test vector. Never use this nonce for a host service.
+    localparam logic [191:0] Nonce = 192'h000102030405060708090a0b0c0d0e0f1011121314151617;
+    logic [255:0] anchor [0:0];
+    logic [7:0] proof [0:5260];
+    logic [7:0] proof_q;
+    logic [12:0] count = 0;
+    wire [255:0] challenge;
+    wire [7:0] response;
+    wire lc_done, lc_error, proof_ready, sign_done;
+    wire sign_access = state == Request || state == Message || state == Drain || state == Wipe;
+    wire proof_step = state == Message && proof_ready;
+    initial begin
+        $readmemh("build/ulx3s-anchor.mem", anchor);
+        $readmemh("build/ulx3s-proof.mem", proof);
+    end
+    // Prefetch byte zero while waiting for the grant. Hold through stalls.
+    always_ff @(posedge clk_25mhz)
+        if (state == Request || (proof_step && count != 5260))
+            proof_q <= proof[state == Request ? 13'd0 : count + 1'b1];
+`else
+    wire gen_ready, msg_ready;
     logic [11:0] count = 0;
+`endif
     wire transition = state == Transition || state == Lock;
     wire [1:0] target = state == Lock ? 2'd2 : 2'd1;
     localparam state_t AfterKem = Lock;
@@ -68,6 +91,16 @@ module ulx3s_crypto (
         .warm_reset_i(state == WarmReset),
 `endif
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+        .lc_done, .lc_error, .sign_sealed(1'b1), .sign_revoke(1'b0),
+        .sign_owner(32'd7), .sign_anchor(anchor[0]), .sign_nonce(Nonce),
+        .sign_access, .sign_challenge(challenge), .sign_request(state == Request),
+        .sign_payload(128'h000102030405060708090a0b0c0d0e0f),
+        .sign_proof(proof_q), .sign_proof_valid(state == Message),
+        .sign_proof_last(count == 5260), .sign_proof_ready(proof_ready),
+        .sign_ready, .sign_done, .sign_fault, .sign_wiped,
+        .sign_accept(state == Drain), .sign_byte(response), .sign_valid, .sign_last,
+`else
         .sign_access(grant), .sign_generate_grant(grant), .sign_grant(grant),
         .sign_owner(32'd1), .sign_wipe(state == Wipe),
         .sign_generate(state == Generate), .sign_generate_ready(gen_ready),
@@ -76,6 +109,7 @@ module ulx3s_crypto (
         .sign_length(32'd16), .sign_message(count[7:0]), .sign_message_last(count == 15),
         .sign_message_valid(state == Message), .sign_message_ready(msg_ready),
         .sign_accept(state == Drain), .sign_byte(), .sign_valid, .sign_last,
+`endif
 `endif
         .access_i(grant), .abort_i(1'b0), .slot_mask(8'h03),
         .timeout_o(timeout_fault), .lc_transition(transition),
@@ -166,6 +200,25 @@ module ulx3s_crypto (
             Transition, WarmReset: state <= Poll;
             Fetch: state <= Upload;
 `ifdef QUARC_CRYPTO_SIGN
+`ifdef QUARC_SIGN_AUTH
+            Lock: state <= Generate;
+            Generate: begin
+                if (lc_error) state <= Failed;
+                else if (lc_done) state <= Request;
+            end
+            Request: if (sign_ready)
+                state <= challenge == {Nonce,64'd1} ? Message : Failed;
+            Message: if (proof_step) begin
+                if (count == 5260) begin count <= 0; state <= Drain; end
+                else count <= count + 1'b1;
+            end
+            Drain: if (sign_valid) begin
+                if (sign_last != (count == 5260)) state <= Failed;
+                else if (sign_last) state <= Wipe;
+                else count <= count + 1'b1;
+            end
+            Wipe: if (sign_done && sign_wiped) state <= Passed;
+`else
             // Lock after the KEM session check. The managed service verifies
             // the signature internally before the first byte can be drained.
             Lock: state <= Generate;
@@ -181,6 +234,7 @@ module ulx3s_crypto (
                 else count <= count + 1'b1;
             end
             Wipe: if (sign_wiped) state <= Passed;
+`endif
 `endif
             Passed, Failed: ;
             default: state <= Failed;

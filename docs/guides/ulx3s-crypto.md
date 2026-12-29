@@ -117,6 +117,76 @@ for this build was
 `cb5a120cad18f12b6aedeff7f922b666f08f1b0a6492915d1d1bcaafa9b88c1d`.
 The image has yet to run on a physical board.
 
+## Authenticated signing fixture
+
+The separate `ulx3s-crypto-auth` image exercises the [one-shot
+supervisor](../managed-sign.md#authenticated-crypto-soc). It uses the
+same clock, LEDs and KEM sequence as the signing fixture above. Install
+OpenSSL with ML-DSA-65 support for vector generation and verification.
+
+```sh
+make -j1 test-ulx3s-crypto-auth
+make -j1 bitstream-ulx3s-crypto-auth
+sha256sum build/ulx3s-crypto-auth.bit build/soc-request.bin
+```
+
+The build generates a temporary authority key in memory. It retains
+only the public fingerprint, public key and signature in the request
+file. The [fixture generator](../../scripts/sign_supervisor.py) checks
+the fingerprint and writes the anchor and 5,261 proof bytes into
+separate ROM files. Regenerating the request changes the FPGA image
+and can change placement and timing. Keep the public request with
+the image for repeatable builds.
+
+After decapsulation the fixture waits for lifecycle publication, then
+requests access and checks the first challenge. It streams the public
+key and approval signature from synchronous ROM. LED 010 requires a
+5,261-byte response with the final marker in the expected position,
+completion and wipe acknowledgement. A signing error selects LED 100
+and revokes both grants. Only simulation reads the actual response.
+
+This self-test deliberately repeats a public nonce and owner 7 across
+configurations. It has no host request path. It cannot demonstrate
+freshness across power loss, device identity or protected provisioning.
+Use only on an isolated evaluation board.
+
+For a volatile run, load `build/ulx3s-crypto-auth.bit` with
+`openFPGALoader -b ulx3s build/ulx3s-crypto-auth.bit`. Record the board
+revision, image and request hashes, LED sequence and elapsed time.
+Expect 001 followed by 010 within the 2^26-clock deadline. Reconfigure
+to repeat. Leave the clock running after a failure so erasure can finish.
+
+### Authenticated image results
+
+Verilator completed the loopback in 8,086,045 clocks (323.44 ms at
+25 MHz). OpenSSL verified the response. A one-bit change to the proof
+triggered LED 100 before key generation. In a separate run, a signing
+entropy alarm after the public key blocked the first signature byte
+immediately. The test checked all 4,032 key bytes after 4,100 additional
+clocks and checked full cleanup after the longer verifier scrub.
+
+With the same ULX3S LPF and router settings as the signing image, seed 1
+cleared all wire conflicts on pass 305. The mapped design retained
+24 distinct entropy rings. This is a connectivity check only.
+
+| ECP5-85K measurement | Result |
+|---|---:|
+| Clock target | 25 MHz |
+| Routed maximum | 26.31 MHz |
+| Critical path | 38.015 ns |
+| Setup slack | +1.99 ns |
+| TRELLIS_COMB | 66,263 / 83,640 |
+| TRELLIS_FF | 24,805 |
+| DP16KD / MULT18X18D | 98 / 32 |
+
+The bitstream is 2,154,889 bytes. The SHA-256 hashes below identify
+the tested build inputs and packaged image. Physical validation is pending.
+
+```text
+3fe25b1b2c2d7d251d7d8f9187e4c27cf98775b8c39be1d69e96871dfd8eecd2  build/soc-request.bin
+deb549b3d8a6fe9aff95063d0f3e2acd5075628c9f04b52ee7ca69c14edda61e  build/ulx3s-crypto-auth.bit
+```
+
 ## Board build evidence, 26 December 2026
 
 Each build uses a shared netlist across placement seeds. The service ROM
