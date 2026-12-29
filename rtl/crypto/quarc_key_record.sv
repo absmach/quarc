@@ -105,16 +105,10 @@ module quarc_key_record #(
         .block_in(phase == BeginHash ? 128'b0 : {iv,phase == Mask ? 32'd1 : ctr}),
         .done(aes_done), .block_out(aes_out)
     );
-    // Four bits of the GHASH product per cycle, MSB first.
-    logic [127:0] vz, zz;
-    always_comb begin
-        vz = v;
-        zz = z;
-        for (integer j=0;j<4;j++) begin
-            zz = zz ^ (vz & {128{x[127-j]}});
-            vz = (vz >> 1) ^ (128'he1000000000000000000000000000000 & {128{vz[0]}});
-        end
-    end
+    wire [127:0] vz, zz;
+    quarc_ghash_step multiply (
+        .bits_i(x[127:124]), .v_i(v), .z_i(z), .v_o(vz), .z_o(zz)
+    );
     // No plaintext stream until the full record authenticates. Reset
     // restarts the entire scrub, including a partially filled buffer.
     logic [127:0] quarantine [0:271];

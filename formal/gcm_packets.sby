@@ -1,0 +1,23 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv quarc_aes256.sv quarc_ghash_step.sv quarc_gcm.sv
+read_verilog -formal -sv quarc_gcm_packets.sv
+hierarchy -top quarc_gcm_packets
+proc
+# Model any possible engine availability pattern.
+select -assert-count 1 quarc_gcm_packets/c:engine
+cutpoint quarc_gcm_packets/c:engine
+prep -top quarc_gcm_packets
+select -assert-any quarc_gcm_packets/t:$check
+
+[files]
+rtl/crypto/quarc_aes256.sv
+rtl/crypto/quarc_ghash_step.sv
+rtl/crypto/quarc_gcm.sv
+rtl/crypto/quarc_gcm_packets.sv

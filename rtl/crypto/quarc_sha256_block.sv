@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // FIPS 180-4, one SHA-256 compression block, most significant byte first.
-// The caller owns padding. All state is private to the random subsystem.
+// The caller owns padding. Keep each instance private to its caller.
 `default_nettype none
 `timescale 1ns/1ps
 module quarc_sha256_block #(

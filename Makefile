@@ -43,7 +43,31 @@ SRC_mlkem-masked  := rtl/cbd_masked.sv rtl/range_masked.sv tb/tb_mlkem_masked.sv
 SRC_mask-prng     := $(KMASK_SIM) tb/tb_mask_prng.sv
 SRC_sha3-masked   := $(KMASK_SIM) tb/tb_sha3_masked.sv
 SRC_kue           := $(KUE_SV) tb/tb_kue.sv
-KEY_RECORD_SV     := rtl/crypto/quarc_aes256.sv rtl/crypto/quarc_key_record.sv
+GCM_SV            := rtl/crypto/quarc_aes256.sv rtl/crypto/quarc_ghash_step.sv
+KEY_RECORD_SV     := $(GCM_SV) rtl/crypto/quarc_key_record.sv
+SESSION_SV        := rtl/crypto/quarc_sha256_block.sv rtl/crypto/quarc_session.sv
+SRC_session       := $(SESSION_SV) tb/tb_session.sv
+test-session sim-session: tb/vectors/session.mem
+build/session.json: $(SESSION_SV) | build
+	yosys -ql build/session-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_session -json $@.tmp; check -assert"
+	mv $@.tmp $@
+SRC_x25519        := rtl/crypto/quarc_x25519.sv tb/tb_x25519.sv
+test-x25519 sim-x25519: tb/vectors/x25519.mem
+build/x25519.json: rtl/crypto/quarc_x25519.sv | build
+	yosys -ql build/x25519-synth.log -p "read_verilog -sv $<; synth_ecp5 -top quarc_x25519 -json $@.tmp; check -assert"
+	mv $@.tmp $@
+GCM_PACKETS_SV    := $(GCM_SV) rtl/crypto/quarc_gcm.sv rtl/crypto/quarc_gcm_packets.sv
+PACKETS_SV        := $(SESSION_SV) $(GCM_PACKETS_SV) rtl/crypto/quarc_session_packets.sv
+SRC_packets       := $(PACKETS_SV) tb/tb_packets.sv
+test-packets sim-packets: tb/vectors/packets.mem
+build/packets.json: $(PACKETS_SV) | build
+	yosys -ql build/packets-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_session_packets -json $@.tmp; check -assert"
+	mv $@.tmp $@
+SRC_gcm           := $(GCM_PACKETS_SV) tb/tb_gcm.sv
+test-gcm sim-gcm: tb/vectors/gcm.mem
+build/gcm.json: $(GCM_SV) rtl/crypto/quarc_gcm.sv | build
+	yosys -ql build/gcm-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_gcm -json $@.tmp; check -assert"
+	mv $@.tmp $@
 SRC_key-record    := $(KEY_RECORD_SV) tb/tb_key_record.sv
 SRC_key-fram      := rtl/crypto/quarc_key_fram.sv tb/tb_key_fram.sv
 PERSISTENT_KEM_SV := $(filter-out rtl/kem_private.sv,$(KEM_SV)) $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_persistent_kem.sv
@@ -75,6 +99,9 @@ SRC_shake-sampler := $(KECCAK) rtl/sha3.v rtl/sampling.v rtl/shake_sampler.v tb/
 SRC_mlkem-codec   := rtl/mlkem_codec.v tb/tb_mlkem_codec.sv
 MLDSA_COMMON := rtl/crypto/quarc_mldsa_xof.sv rtl/crypto/quarc_mldsa_poly.sv
 MLDSA_SV := $(MLDSA_COMMON) rtl/crypto/quarc_mldsa_verify.sv
+SRC_handshake := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) $(PACKETS_SV) rtl/keccak.v $(MLDSA_SV) rtl/crypto/quarc_x25519.sv rtl/crypto/quarc_handshake.sv tb/tb_handshake.sv
+sim-handshake: SIM_OPT = -O2
+test-handshake sim-handshake: tb/vectors/handshake.mem rtl/crypto/mldsa_zetas.mem
 SRC_mldsa-keygen := rtl/crypto/quarc_sha256_block.sv rtl/crypto/quarc_hmac_drbg.sv rtl/crypto/quarc_random.sv rtl/keccak.v $(MLDSA_COMMON) rtl/crypto/quarc_mldsa_keygen.sv tb/tb_mldsa_keygen.sv
 test-mldsa-keygen sim-mldsa-keygen: tb/vectors/mldsa-keygen.bin rtl/crypto/mldsa_zetas.mem
 MANAGED_SIGN := $(shell cat rtl/crypto/quarc_managed_sign.f)
@@ -108,7 +135,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem gcm x25519 session packets handshake key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -207,7 +234,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -680,7 +707,7 @@ build/mldsa-verify.json: rtl/keccak.v $(MLDSA_SV) rtl/crypto/mldsa_zetas.mem | b
 	yosys -ql build/mldsa-verify-synth.log -p "read_verilog -sv $(filter %.v %.sv,$^); synth_ecp5 -top quarc_mldsa_verify -json $@.tmp; check -assert"
 	mv $@.tmp $@
 
-.PHONY: timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem
+.PHONY: timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem
 build/managed-kem.json: $(NTT_V) $(KEM_NTT_V) $(KMASK_V) $(MANAGED_KEM_SV) | build
 	yosys -ql build/managed-kem-synth.log -p "read_verilog -I rtl $(filter %.v,$^); read_verilog -sv -I rtl $(MANAGED_KEM_SV); synth_ecp5 -top quarc_managed_kem -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
@@ -697,13 +724,13 @@ build/key-record.json: $(KEY_RECORD_SV) | build
 	yosys -ql build/key-record-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_key_record -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
 
-build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json build/managed-kem-route.json build/managed-sign-route.json build/mldsa-verify-route.json build/mldsa-boot-route.json build/mldsa-recovery-route.json: build/%-route.json: build/%.json
+build/packets-route.json build/session-route.json build/x25519-route.json build/gcm-route.json build/key-record-route.json build/persistent-kem-route.json build/otp-kem-route.json build/managed-kem-route.json build/managed-sign-route.json build/mldsa-verify-route.json build/mldsa-boot-route.json build/mldsa-recovery-route.json: build/%-route.json: build/%.json
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 \
 		--router router1 --freq 25 --seed $(if $(filter persistent-kem mldsa-boot mldsa-recovery,$*),2,1) --json $< --report $@.tmp \
 		>build/$*-route.log 2>&1 || { tail -20 build/$*-route.log; exit 1; }
 	mv $@.tmp $@
 
-timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing-managed-sign timing-managed-sign-shared timing-mldsa-verify: timing-%: build/%-route.json
+timing-packets timing-session timing-x25519 timing-gcm timing-key-record timing-persistent-kem timing-otp-kem timing-managed-kem timing-managed-sign timing-managed-sign-shared timing-mldsa-verify: timing-%: build/%-route.json
 	python3 scripts/rot_ecp5.py --clock clk $<
 
 # Board-only lab fixture, excluded from the reusable IP packages.

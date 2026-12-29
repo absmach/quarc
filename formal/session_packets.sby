@@ -1,0 +1,26 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv quarc_sha256_block.sv quarc_session.sv quarc_aes256.sv quarc_ghash_step.sv quarc_gcm.sv quarc_gcm_packets.sv
+read_verilog -formal -sv quarc_session_packets.sv
+hierarchy -top quarc_session_packets
+proc
+# Keep the real slot and packet controllers. Abstract arithmetic only.
+select -assert-count 3 quarc_session/c:hash */c:aes */c:multiply
+cutpoint quarc_session/c:hash */c:aes */c:multiply
+prep -top quarc_session_packets
+select -assert-any quarc_session_packets/t:$check
+
+[files]
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_session.sv
+rtl/crypto/quarc_aes256.sv
+rtl/crypto/quarc_ghash_step.sv
+rtl/crypto/quarc_gcm.sv
+rtl/crypto/quarc_gcm_packets.sv
+rtl/crypto/quarc_session_packets.sv

@@ -1,0 +1,26 @@
+[options]
+mode prove
+depth 6
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv keccak.v quarc_mldsa_xof.sv quarc_mldsa_poly.sv quarc_mldsa_verify.sv quarc_x25519.sv quarc_sha256_block.sv
+read_verilog -formal -sv quarc_handshake.sv
+hierarchy -top quarc_handshake
+proc
+select -assert-count 3 quarc_handshake/c:agreement quarc_handshake/c:verifier quarc_handshake/c:hash
+cutpoint quarc_handshake/c:agreement quarc_handshake/c:verifier quarc_handshake/c:hash
+prep -top quarc_handshake
+select -assert-any quarc_handshake/t:$check
+
+[files]
+rtl/keccak.v
+rtl/crypto/quarc_mldsa_xof.sv
+rtl/crypto/quarc_mldsa_poly.sv
+rtl/crypto/quarc_mldsa_verify.sv
+rtl/crypto/mldsa_zetas.mem rtl/crypto/mldsa_zetas.mem
+rtl/crypto/quarc_x25519.sv
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_handshake.sv

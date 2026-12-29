@@ -224,10 +224,20 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 
 - [ ] Implement the SystemVerilog SPI transport, authenticated dispatcher and
   host SDK. Exercise every command in each lifecycle state.
-- [ ] Connect the private session to key derivation and authenticated
-  encryption. Implement the planned hybrid ML-KEM and X25519 handshake,
-  AES-GCM, replay protection, and session teardown. Test that neither CPU
-  nor host can read raw session keys.
+- [x] Implement [AES-256-GCM packets](gcm.md) with separate AAD,
+  authenticated release, abort cleanup and transmit nonce sequencing.
+- [x] Verify standalone [X25519](x25519.md) public key generation and
+  private agreement, including all-zero rejection and grant withdrawal.
+- [x] Verify the standalone [private session slot](session.md) with
+  provisional HKDF-SHA-256 derivation and revocable handles.
+- [x] Bind [session packets](session-packets.md) to the slot and verify
+  replay rejection, cancellation and teardown with a software peer.
+- [x] Exercise live ML-KEM and X25519 with a [pinned peer proof](handshake.md)
+  and decrypt a software peer command in simulation.
+- [ ] Bind the KEM public key and ciphertext directly to their trusted
+  streams, source fresh scalars internally and enforce timeouts.
+- [ ] Review the hybrid protocol, add device authentication and key
+  confirmation, then test CPU and host isolation of every private path.
 
 ## 3. ML-DSA-65
 

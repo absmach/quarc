@@ -1,0 +1,21 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv quarc_sha256_block.sv
+read_verilog -formal -sv quarc_session.sv
+hierarchy -top quarc_session
+proc
+# Arbitrary hash results and completion timing for the slot controller.
+select -assert-count 1 quarc_session/c:hash
+cutpoint quarc_session/c:hash
+prep -top quarc_session
+select -assert-any quarc_session/t:$check
+
+[files]
+rtl/crypto/quarc_sha256_block.sv
+rtl/crypto/quarc_session.sv

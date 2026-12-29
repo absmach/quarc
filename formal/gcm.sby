@@ -1,0 +1,21 @@
+[options]
+mode prove
+depth 5
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -sv quarc_aes256.sv quarc_ghash_step.sv
+read_verilog -formal -sv quarc_gcm.sv
+hierarchy -top quarc_gcm
+proc
+# Verify control for arbitrary arithmetic results and AES response timing.
+cutpoint quarc_gcm/w:aes_out quarc_gcm/w:aes_done quarc_gcm/w:next_v quarc_gcm/w:next_z
+prep -top quarc_gcm
+select -assert-any quarc_gcm/t:$check
+
+[files]
+rtl/crypto/quarc_aes256.sv
+rtl/crypto/quarc_ghash_step.sv
+rtl/crypto/quarc_gcm.sv
