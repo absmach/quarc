@@ -12,6 +12,9 @@ module quarc_se_host #(
     output wire clk, eligible, platform_fault,
     output wire cleanup_done, fatal, escalated,
     input wire storage_ack, storage_fault,
+    input wire record_valid_i,
+    input wire [31:0] record_owner_i,
+    input wire [255:0] record_device_i, record_signer_i,
     output wire storage_req, storage_retire,
     input wire authorized, generate_grant_i, generate_i, enroll_i,
     input wire negotiation_i, status_grant,
@@ -35,8 +38,8 @@ module quarc_se_host #(
         .se_eligible_o(eligible), .se_fault_o(platform_fault)
     );
 
-    wire [255:0] device_id, pinned_signer, peer;
-    quarc_se_enrollment enrollment (.*);
+    wire [255:0] device_id, pinned_signer, peer, public_id;
+    quarc_se_enrollment #(.HasStorage(HasStorage)) enrollment (.*);
     wire grant, kem_clean, exchange_clean, slot_clean, gcm_clean;
     quarc_se_alert #(.HasStorage(HasStorage)) alerts (
         .retire_allowed, .storage_ack, .storage_fault, .storage_req, .storage_retire,

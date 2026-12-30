@@ -13,6 +13,9 @@ module tb_se_host;
     logic [31:0] raw_word=1000, sign_raw_word=0, entropy_word=370;
     logic generate_i=0, enroll_i=1, negotiation_i=0, status_grant=1;
     logic [255:0] device_i=0, signer_i=0;
+    logic record_valid_i=0;
+    logic [31:0] record_owner_i=7;
+    logic [255:0] record_device_i=0, record_signer_i=0;
     logic [10:0] public_addr=0;
     wire [7:0] public_byte;
     // Model a protected backend with an acknowledgement held until
@@ -189,7 +192,22 @@ module tb_se_host;
         $display(""); $fflush();
         for (int j=0;j<32;j++) device_i[255-8*j-:8]=host_byte();
         for (int j=0;j<32;j++) signer_i[255-8*j-:8]=host_byte();
+        if (dut.public_id !== device_i || enroll_ready) $fatal(1,"generated identity");
+        record_device_i=device_i; record_signer_i=signer_i;
+        record_valid_i=1; record_owner_i=8; tick();
+        if (enroll_ready) $fatal(1,"wrong owner");
+        record_owner_i=7; record_device_i[0]=!record_device_i[0]; tick();
+        if (enroll_ready) $fatal(1,"wrong stored device");
+        record_device_i=device_i; tick();
         if (!enroll_ready) $fatal(1,"enrollment unavailable");
+        device_i[255]=!device_i[255]; enroll_i=1; tick();
+        if (enrolled || enroll_ready) $fatal(1,"wrong device accepted");
+        device_i=record_device_i; enroll_i=0; tick();
+        signer_i[0]=!signer_i[0]; enroll_i=1; tick();
+        if (enrolled || enroll_ready) $fatal(1,"wrong peer accepted");
+        signer_i=record_signer_i; tick();
+        if (enrolled) $fatal(1,"held enrollment");
+        enroll_i=0; tick();
         enroll_i=1; tick(); enroll_i=0;
         device_i=0; signer_i=0;
         repeat (8) tick();
@@ -220,7 +238,7 @@ module tb_se_host;
         if ({dut.soc.bank0,dut.soc.bank1,dut.soc.selector}!==saved_policy)
             $fatal(1,"policy changed on alert");
         if (!fatal || escalated || !cleanup_done || !platform_fault || !wiped || key_valid || enrolled || connected ||
-            dut.device_id!==0 || dut.pinned_signer!==0 || dut.endpoint.packet!==0 ||
+            dut.public_id!==0 || dut.device_id!==0 || dut.pinned_signer!==0 || dut.endpoint.packet!==0 ||
             dut.channel.core.packets.slot.tx_key!==0 || dut.channel.core.packets.slot.rx_key!==0)
             $fatal(1,"revoked state");
         $display("PASS channel complete");

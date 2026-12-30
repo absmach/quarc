@@ -20,7 +20,7 @@ module quarc_mldsa_sign (
     output wire signature_valid, signature_last,
     input wire signature_ready
 );
-    quarc_mldsa_sign_core impl (.xof_request(), .xof_response(10'b0), .*);
+    quarc_mldsa_sign_core impl (.public_id(), .xof_request(), .xof_response(10'b0), .*);
 endmodule
 
 // Internal client. The private byte channel must stay inside the service.
@@ -40,6 +40,7 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
     output wire [7:0] signature_byte,
     output wire signature_valid, signature_last,
     input wire signature_ready,
+    output wire [255:0] public_id,
     output wire [12:0] xof_request,
     input wire [9:0] xof_response
 );
@@ -91,7 +92,7 @@ module quarc_mldsa_sign_core #(parameter bit ExternalXof = 0) (
         .clk, .rst_n, .wipe_i(wipe_i || phase == Halt),
         .random_fail, .random_valid, .random_word, .random_ready(kg_request),
         .start(generate_i && generate_ready), .idle(kg_idle), .key_valid,
-        .public_addr, .public_byte, .signer_byte(sk), .signer_addr(header_read ? header_addr : source),
+        .public_addr, .public_byte, .public_id, .signer_byte(sk), .signer_addr(header_read ? header_addr : source),
         .signer_read(header_read || phase == SecretRead));
 
     // The XOF absorbs one domain-specific prefix per job.

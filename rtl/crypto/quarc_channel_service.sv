@@ -18,6 +18,9 @@ module quarc_channel_service #(
     output wire generate_ready, key_valid, fault, wiped,
     input wire [10:0] public_addr,
     output wire [7:0] public_byte,
+`ifdef QUARC_CHANNEL_SHARED
+    output wire [255:0] public_id,
+`endif
     // These are three distinct entropy streams. Never duplicate a sample.
     input wire raw_valid, raw_fail, sign_raw_valid, sign_raw_fail, entropy_valid, entropy_fail,
     input wire [31:0] raw_word, sign_raw_word, entropy_word,

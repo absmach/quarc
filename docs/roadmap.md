@@ -44,6 +44,9 @@ The SE uses the same policy primitives with its own boot sequence.
 - [x] Require a [fresh storage acknowledgement](se-integration.md#storage-cleanup-interface)
   for storage-enabled host builds. Verify ordinary cleanup and RMA retirement
   with a simulated backend and prove acknowledgement sequencing.
+- [x] Match enrollment to the generated ML-DSA public key digest. Require
+  matching owner, device and peer pins from the [protected record port](se-integration.md#enrollment-record)
+  in storage-enabled builds. Verify both profiles with arbitrary inputs.
 - [ ] Connect a protected backend with authenticated recovery, working-key
   cleanup and restartable retirement. Test interruption across cold boots.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.

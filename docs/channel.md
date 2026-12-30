@@ -50,8 +50,11 @@ verifier. The application cannot select a profile at runtime.
 * Generate the volatile signing identity with `generate_i` on
   `generate_ready`. Once `key_valid` is set and the signer is idle,
   read the 1,952 public bytes with the synchronous public address port.
-  Enrollment must authenticate this key out of band. Set `device_id`
-  to the first 32 bytes of SHAKE256 of this public key. Configure
+  Enrollment must authenticate this key out of band. The shared service
+  exposes `public_id`, the first 32 bytes of SHAKE256 of this public key,
+  with the first byte in bits 255 through 248. It captures the digest
+  during key generation and outputs zero while `key_valid` is low.
+  Compare the authenticated `device_id` against this value. Configure
   `pinned_signer` in the same way for the authorized peer's ML-DSA-65
   key. Never take either pin from an unverified incoming request.
   The peer must verify the device signature against its enrolled key.
@@ -263,6 +266,8 @@ an encrypted reply and grant withdrawal. This is one deterministic test
 case. Signing time varies.
 
 ## ECP5 integration measurements
+
+These routing results predate the public key identifier output.
 
 **The service with the packet watchdog passed 25 MHz at 28.69 MHz**
 with +5.14 ns setup slack in an out-of-context ECP5-85K route.

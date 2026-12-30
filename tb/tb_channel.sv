@@ -37,6 +37,9 @@ module tb_channel #(parameter integer NegotiationBits=23);
     `include "tb/se_status.svh"
 `endif
     quarc_channel_service #(.BlockBits(2), .TimeoutBits(NegotiationBits), .PacketTimeoutBits(PacketBits)) dut (
+`ifdef QUARC_CHANNEL_SHARED
+        .public_id(),
+`endif
 `ifdef QUARC_SE_STATUS
         .begin_exchange(se_begin), .peer(se_peer), .close_session(se_close),
         .pk_ready(se_pk_ready), .ct_valid(se_ct_valid), .ct_word(se_ct_word),

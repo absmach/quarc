@@ -64,7 +64,7 @@ docs/rot-provision.md docs/rot-retire.md docs/rot-ecp5.md docs/rot-design-record
 docs/policy-store.md docs/ip-decisions.md docs/policy-nvm.md
 """.split()
 EXCLUDED_LINKS = {"docs/ip-family.md", "docs/rot-rom.md", "docs/rot-managed-asic.md", "docs/boot.md",
-                  "rtl/boot_guard.sv", "fw/pmp.h"}
+                  "docs/crypto-core.md", "docs/crypto-package.md", "rtl/boot_guard.sv", "fw/pmp.h"}
 
 
 def collect():

@@ -14,7 +14,7 @@ module quarc_mldsa_keygen (
     input wire [11:0] signer_addr,
     output wire [7:0] signer_byte
 );
-    quarc_mldsa_keygen_core impl (.xof_request(), .xof_response(10'b0), .*);
+    quarc_mldsa_keygen_core impl (.public_id(), .xof_request(), .xof_response(10'b0), .*);
 endmodule
 
 // Internal client. The private byte channel must stay inside the service.
@@ -28,6 +28,7 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
     input wire signer_read,
     input wire [11:0] signer_addr,
     output wire [7:0] signer_byte,
+    output wire [255:0] public_id,
     output wire [12:0] xof_request,
     input wire [9:0] xof_response
 );
@@ -116,6 +117,14 @@ module quarc_mldsa_keygen_core #(parameter bit ExternalXof = 0) (
     wire write_rho = phase == Expand && valid && pos < 32;
     wire write_key = phase == Expand && valid && pos >= 96;
     wire write_tr = phase == Tr && valid;
+    // tr is SHAKE256(pk, 64). QuarcH02 uses its first 32 bytes,
+    // most significant byte first. Capture only this public digest.
+    logic [255:0] id_q;
+    always_ff @(posedge clk) begin
+        if (!live || phase == Erase) id_q <= 0;
+        else if (write_tr && pos < 32) id_q <= {id_q[247:0],octet};
+    end
+    assign public_id = key_valid ? id_q : 0;
     wire write_small = accept && idx[0];
     wire write_low = phase == PackRow && low_bits >= 8;
     wire write_high = phase == PackRow && high_bits >= 8;

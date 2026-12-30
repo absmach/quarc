@@ -8,7 +8,7 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     input wire proof_use, verify_start, verify_valid, verify_last,
     input wire [7:0] verify_byte,
     output wire parked_key, proof_idle, proof_ready, proof_done, proof_ok,
-    output wire [255:0] proof_id,
+    output wire [255:0] proof_id, public_id,
 `elsif QUARC_SIGN_AUTH
     // Private verifier port for the one-shot supervisor, only while empty.
     input wire auth_use, auth_start, auth_valid, auth_last,
@@ -74,7 +74,8 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
     // Keep their RAM-to-alarm path out of the peer exchange grant.
     assign parked_key = phase == Loaded && healthy && occupied && core_key;
     wire borrowing = phase == Loaded && proof_use;
-    wire [255:0] peer_id;
+    wire [255:0] peer_id, generated_id;
+    assign public_id = key_valid ? generated_id : 0;
     logic checking;
     wire interrupted = checking && !borrowing;
     always_ff @(posedge clk) begin
@@ -143,6 +144,11 @@ module quarc_managed_sign #(parameter bit SharedXof = 0) (
         assign verify_response = 0;
     end
     quarc_mldsa_sign_core #(.ExternalXof(SharedXof)) signer (
+`ifdef QUARC_CHANNEL_SHARED
+        .public_id(generated_id),
+`else
+        .public_id(),
+`endif
         .xof_request(sign_request), .xof_response(sign_response),
         .clk, .rst_n, .wipe_i(engine_cancel), .random_fail(1'b0),
         .random_valid, .random_ready, .random_word,

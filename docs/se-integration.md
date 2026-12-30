@@ -111,19 +111,45 @@ diagnostic signals internal and synchronous to the exported clock.
    `generate_grant_i` through generation and pulse `generate_i` when
    `generate_ready` is high. This creates a volatile signing identity.
 2. After `key_valid`, read the 1,952 public bytes via the synchronous
-   address port. The trusted provisioner must authenticate this key,
-   compute the [device and peer identifiers](channel.md#provisioning-and-ownership)
-   and authorize the owner. The RTL trusts this port. It cannot verify
-   the external authority or recompute the supplied identifiers.
-3. Keep `enroll_i` low until `enroll_ready`. Pulse it for one cycle with
-   nonzero `device_i` and `signer_i`. The active binding is immutable.
-   An invalid request needs a new low cycle. A held request cannot cross
-   boot, generation or revocation.
+   address port. The trusted provisioner authenticates the key and
+   supplies the [device and peer identifiers](channel.md#provisioning-and-ownership).
+   Hardware compares `device_i` with the first 32 bytes of the SHAKE256
+   public key digest captured inside the ML-DSA key generator.
+3. For storage-enabled builds, supply the protected record described
+   below. Keep `enroll_i` low until `enroll_ready`. Pulse it for one cycle
+   with nonzero `device_i` and `signer_i`. A mismatch consumes the request.
+   A held request cannot cross boot, generation or revocation.
 4. After enrollment assert `negotiation_i` for the whole exchange and
    supply `status_grant` for this peer by confirmation. Status withdrawal
    drops the pending response. Negotiation withdrawal closes the channel.
    Loss of eligibility or authorization also revokes the signing identity.
    Owner changes invalidate enrollment. Clock all scrubbers through cleanup.
+
+## Enrollment record
+
+Both profiles require a live signing key and a matching device identifier.
+The default volatile profile trusts the provisioner to select the peer.
+With `HasStorage=1`, a separate internal record port constrains that choice.
+
+| Input | Meaning |
+|---|---|
+| `record_valid_i` | Backend has authenticated the complete current record and checked its epoch and retirement status. |
+| `record_owner_i` | Nonzero 32-bit owner matching the current grant. |
+| `record_device_i` | 256-bit device identifier matching the live public key digest. |
+| `record_signer_i` | Nonzero 256-bit peer identifier matching the enrollment request. |
+
+Keep the record stable and valid throughout use. Withdrawal or a change
+to the owner, live key digest or peer immediately masks the binding and
+closes SPI access. A sampled mismatch clears enrollment. The record
+port belongs to the protected backend. Never drive it from SPI, CPU
+writes or raw external memory. Tie it low in the volatile profile.
+
+The [enrollment proof](../formal/se_enrollment.sv) checks both profiles
+with arbitrary requests and record values. The host bench models record
+recovery and checks the public key digest against the Python host.
+The backend still has to authenticate its stored bytes. Reusing an
+identity across cold boots also requires protected recovery of the
+signing key. A newly generated key cannot use the old device record.
 
 ## Host alerts and cleanup
 
