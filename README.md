@@ -68,7 +68,7 @@ The [renderer](scripts/render_rot.py) reads all four final GDSII files and write
 | Configuration | What it provides | Start here |
 | --- | --- | --- |
 | **Quarc RoT** | CPU-independent boot authorization, lifecycle control and rollback protection. The host supplies trusted verification and protected storage. | [Integration contract](docs/rot.md) · [Evaluation package](docs/rot-package.md) |
-| **Quarc Crypto** | An APB mailbox for ML-KEM-768 operations. Hardware enforces key usage and keeps private keys in volatile slots. | [Mailbox](docs/crypto-mailbox.md) · [Evaluation package](docs/crypto-package.md) |
+| **Quarc Crypto** | An Ibex-backed ML-KEM service and a separate CPU-independent authenticated channel. | [v0.1 baseline](docs/crypto-baseline.md) · [Evaluation archives](docs/crypto-package.md) |
 | **Quarc SE** | A standalone FPGA prototype with a dedicated Ibex processor, fixed-ROM boot checks and 16 locked memory protection regions. | [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
 
 In the [private ML-KEM engine](docs/key-slots.md), firmware exchanges public keys, ciphertexts and status. Session shares stay in hardware. The separate C reference uses CPU memory.

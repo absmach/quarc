@@ -1,8 +1,9 @@
 # Quarc IP release plan
 
-[Current work order](crypto-first.md) while hardware is unavailable
-is RoT, then Crypto, then software. Crypto is active against the
-[RoT draft.2 baseline](rot-package.md#board-independent-baseline-and-hardware-handoff).
+The active milestone is SE integration, using the
+[RoT draft.2 handoff](rot-package.md#board-independent-baseline-and-hardware-handoff)
+and [Crypto v0.1 evaluation baseline](crypto-baseline.md).
+Develop firmware and host software alongside the SE interfaces.
 Track physical qualification separately for each product.
 
 These are proposed engineering milestones. A version here is a target,

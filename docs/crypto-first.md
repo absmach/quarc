@@ -1,5 +1,10 @@
 # Delivery order for RoT, Crypto, software and SE
 
+**Transition, 30 December 2026.** [Crypto v0.1](crypto-baseline.md)
+is the board-independent evaluation baseline for SE integration.
+Continue firmware and host development with SE. Keep independent protocol
+review, real storage, entropy and hardware qualification open.
+
 **Decision, 29 December 2026.** Complete the work that can be verified
 without a board in dependency order. Start with the shared RoT, then
 Crypto, then firmware and host software. Keep tests and reference peers
@@ -42,7 +47,7 @@ uses the Crypto verifier alongside the generic RoT package.
    inputs, fault coverage, port contracts, remaining assumptions and
    the physical test procedure. Track open items in the [roadmap](roadmap.md).
 
-### 2. Crypto — active
+### 2. Crypto — evaluation baseline
 
 1. Exercise TRNG health checks, conditioning, HMAC_DRBG instantiation,
    reseeding and failure isolation with deterministic sources, published
@@ -57,7 +62,7 @@ uses the Crypto verifier alongside the generic RoT package.
    independent directional keys and test replay, abort and teardown with
    a separate peer. Run the combined regressions and package checks.
 
-### 3. Software
+### 3. Software — active with SE
 
 1. Finish boot, update and recovery firmware, provisioning tools and
    signed image tooling against simulated storage and the RoT contract.
