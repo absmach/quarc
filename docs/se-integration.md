@@ -21,9 +21,9 @@ Keep product transport, manufacturing and identity decisions here.
 An external SPI master has no APB bridge into the private SoC. The
 [embedded Crypto service](crypto-core.md) contains no CPU. The historical
 Ibex mailbox profile remains a separate regression reference.
-The existing ML-KEM block and the channel's private engine need an explicit
-ownership and arbitration decision before the combined build. Measure
-memory ports, area, cleanup latency and timing before choosing sharing.
+The host and APB evaluation builds each instantiate one private ML-KEM
+engine. The channel owns it in the host build. Simultaneous APB and
+channel requests would require arbitration and a cleanup protocol.
 The channel alone used 63,007 of 83,640 ECP5 logic cells. Fit of the
 complete product remains open.
 
@@ -52,7 +52,7 @@ The active Ibex configuration determines which alert sources can fire.
 An injected alert checks wiring and response only.
 
 `se_eligible_o` is a prerequisite for negotiation. It confers no command
-permission. There is no host consumer yet. SPI output remains tied low.
+permission. The base SoC ties SPI low. The host profile supplies its own endpoint.
 This stage does not reset Ibex on an alert or acknowledge global erasure.
 
 ## Hardware command dispatch
@@ -91,11 +91,45 @@ engine check, not whole-chip erasure evidence.
 ## Public SPI transport
 
 The [SPI v1 prototype](se-spi.md) buffers one complete public exchange.
-Its Python host and RTL pass simulation with synthetic responses. The
-[authenticated status endpoint](se-spi.md#authenticated-status) connects
-this interface to the Crypto channel after confirmation in a separate
-bench. The SoC pins remain disconnected pending trusted grants and
-negotiation over SPI.
+The [endpoint](se-spi.md#negotiation-over-spi) connects the Python host
+to the Crypto channel for negotiation, mutual confirmation and encrypted
+status. The base build keeps its SPI pins inactive.
+
+## SE host profile
+
+Build [quarc_se_host](../rtl/se/quarc_se_host.sv) with
+`QUARC_SE_HOST` and `QUARC_SE_ADMISSION`. This optional top connects
+the measured boot SoC, [volatile enrollment](../rtl/se/quarc_se_enrollment.sv),
+the Crypto channel and the SPI endpoint. The CPU has no channel MMIO.
+The host profile removes the direct CPU KEM and excludes both
+`QUARC_SE_CRYPTO` and `QUARC_CRYPTO`. The external board wrapper must
+use `miso_oe` for pad control. Keep supervisor, enrollment, entropy and
+diagnostic signals internal and synchronous to the exported clock.
+
+1. Supply three independent entropy streams and a nonzero owner. Wait for
+   measured boot and Locked eligibility. Assert `authorized`, hold
+   `generate_grant_i` through generation and pulse `generate_i` when
+   `generate_ready` is high. This creates a volatile signing identity.
+2. After `key_valid`, read the 1,952 public bytes via the synchronous
+   address port. The trusted provisioner must authenticate this key,
+   compute the [device and peer identifiers](channel.md#provisioning-and-ownership)
+   and authorize the owner. The RTL trusts this port. It cannot verify
+   the external authority or recompute the supplied identifiers.
+3. Keep `enroll_i` low until `enroll_ready`. Pulse it for one cycle with
+   nonzero `device_i` and `signer_i`. The active binding is immutable.
+   An invalid request needs a new low cycle. A held request cannot cross
+   boot, generation or revocation.
+4. After enrollment assert `negotiation_i` for the whole exchange and
+   supply `status_grant` for this peer by confirmation. Status withdrawal
+   drops the pending response. Negotiation withdrawal closes the channel.
+   Loss of eligibility or authorization also revokes the signing identity.
+   Owner changes invalidate enrollment. Clock all scrubbers through cleanup.
+
+The `wiped` output reports signer cleanup only. Lifecycle transition and
+global wipe acknowledgement stay blocked in this profile until every
+private client can report completion. The default firmware, board image
+and APB profile retain their existing behavior. Durable provisioning,
+physical entropy qualification and combined FPGA timing remain open.
 
 ## Implementation and acceptance order
 
@@ -125,11 +159,17 @@ negotiation over SPI.
 
 ```sh
 make -j1 test-se-spi
-make -j1 formal-se_admission
+make -j1 formal-se_admission formal-se_enrollment
+make -j1 test-se-host
 make -j1 test-se-admission test-se-crypto SIM=verilator
 ```
 
-The [integration bench](../tb/tb_se_admission.sv) initializes a test
-policy record and injects faults in simulation. The proof covers the
-gate in isolation. Keep processor-level assurance, independent review
+The [admission bench](../tb/tb_se_admission.sv) initializes a test
+policy record and injects faults in simulation. The [host bench](../tb/tb_se_host.sv)
+uses deterministic entropy, a test owner and simulated out-of-band
+enrollment. It runs the [Python exchange](../tb/test_se_status.py) over SPI
+and injects an Ibex alert with an encrypted response pending. It checks
+signer wipe completion and directly inspects the session key registers
+and pin outputs. The two formal proofs cover admission and enrollment in
+isolation. Keep processor-level assurance, independent review
 and physical validation separate.

@@ -27,10 +27,13 @@ The SE uses the same policy primitives with its own boot sequence.
 - [x] Verify [authenticated status over SPI](se-spi.md#authenticated-status)
   after channel confirmation. Test invalid tags, replay, unknown commands,
   lifecycle denial, grant withdrawal and session teardown.
-- [ ] Carry negotiation over SPI and test the complete host exchange
-  before enabling commands with side effects.
-- [ ] Bind platform eligibility to trusted enrollment and session grants.
-  Verify that loss of eligibility cancels commands and starts cleanup.
+- [x] Carry [negotiation over SPI](se-spi.md#negotiation-over-spi)
+  and test the complete host exchange with the hardware channel.
+- [x] Bind platform eligibility to [volatile enrollment and session grants](se-integration.md#se-host-profile).
+  Verify Manufacturing isolation and an Ibex alert with a pending SPI reply.
+- [ ] Aggregate security alerts and cleanup completion across private clients.
+  Test stalled erasure, escalation and safe restart before acknowledging wipe.
+- [ ] Authenticate durable enrollment and bind it to protected owner storage.
 
 ## ASIC implementation
 

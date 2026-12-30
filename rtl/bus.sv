@@ -229,7 +229,9 @@ module quarc_bus #(
     wire policy_match = policy_ready && policy_state == lc_state;
     wire blocked = !policy_match || !boot_confirmed || lc_fault || lc_state == 3;
     wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5) && !blocked;
-`ifdef QUARC_SE_CRYPTO
+`ifdef QUARC_SE_HOST
+    wire kem_sel = 1'b0;
+`elsif QUARC_SE_CRYPTO
     // Unmap the processor command aperture. Only the sequencer can submit.
     wire kem_sel = 1'b0;
 `else
@@ -503,6 +505,7 @@ module quarc_bus #(
     // session registers until a channel engine consumes it. No CPU readback.
     wire kue_ack, kue_done, kue_error;
     wire [31:0] kue_rdata;
+`ifndef QUARC_SE_HOST
     wire kem_valid, kem_fail, kem_ready;
     wire [31:0] kem_word;
     (* keep *) wire session_valid;
@@ -529,6 +532,7 @@ module quarc_bus #(
         .clk(clk), .rst_n(rst_n), .ready(kem_ready), .valid(kem_valid),
         .fail(kem_fail), .word_out(kem_word)
     );
+`endif
 `endif
 `ifdef QUARC_CRYPTO
     wire pending;
@@ -558,7 +562,17 @@ module quarc_bus #(
     assign service_err = 0;
     assign service_rdata = 0;
 `endif
-`ifdef QUARC_SE_CRYPTO
+`ifdef QUARC_SE_HOST
+    // Only the channel owns a KEM. Do not acknowledge global erasure
+    // or a lifecycle transition until channel cleanup is aggregated.
+    assign kem_idle = 0;
+    assign slot_valid = 0;
+    assign kem_commit = 0;
+    assign kue_ack = 0;
+    assign kue_done = 0;
+    assign kue_error = 0;
+    assign kue_rdata = 0;
+`elsif QUARC_SE_CRYPTO
     assign kue_ack = 0;
     assign kue_done = 0;
     assign kue_error = 0;

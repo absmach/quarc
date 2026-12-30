@@ -37,6 +37,11 @@ module tb_channel #(parameter integer NegotiationBits=23);
 `endif
     quarc_channel_service #(.BlockBits(2), .TimeoutBits(NegotiationBits), .PacketTimeoutBits(PacketBits)) dut (
 `ifdef QUARC_SE_STATUS
+        .begin_exchange(se_begin), .peer(se_peer), .close_session(se_close),
+        .pk_ready(se_pk_ready), .ct_valid(se_ct_valid), .ct_word(se_ct_word),
+        .proof_valid(se_proof_valid), .proof_byte(se_proof_byte),
+        .response_ready(se_response_ready), .finish_ready(se_finish_ready),
+        .confirm_valid(se_confirm_valid), .confirm_tag(se_confirm_tag),
         .requested_handle, .aad_bytes, .data_bytes, .in_aad, .in_last,
         .start(se_start), .decrypt(se_decrypt), .abort_op(se_abort), .rx_iv(se_iv),
         .expected_tag(se_tag), .in_data(se_data), .in_valid(se_valid), .out_ready(se_ready),
@@ -86,7 +91,9 @@ module tb_channel #(parameter integer NegotiationBits=23);
         $display(""); $fflush();
         for (int j=0;j<32;j++) device_id[255-8*j-:8]=host_byte();
         for (int j=0;j<32;j++) pinned_signer[255-8*j-:8]=host_byte();
+`ifndef QUARC_SE_STATUS
         for (int j=0;j<32;j++) peer[8*j+:8]=host_byte();
+`endif
     endtask
     task automatic check_reply;
         logic [95:0] nonce;
@@ -248,6 +255,10 @@ module tb_channel #(parameter integer NegotiationBits=23);
         generate_i=1; tick(); generate_i=0;
         while (!available) tick();
         if (host) enroll();
+`ifdef QUARC_SE_STATUS
+        status_loop();
+        $finish; tick();
+`endif
         begin_exchange=1; tick(); begin_exchange=0;
         {device_id,pinned_signer,peer}=0;
         if (stall) begin
@@ -364,10 +375,6 @@ module tb_channel #(parameter integer NegotiationBits=23);
             if (!connected || failed) $fatal(1,"no channel");
             if (host) begin
                 $display("connected"); $fflush();
-`ifdef QUARC_SE_STATUS
-                status_loop();
-                $finish; tick();
-`endif
                 for (int j=0;j<12;j++) rx_iv[95-8*j-:8]=host_byte();
                 in_data=0;
                 for (int j=0;j<4;j++) in_data[127-8*j-:8]=host_byte();

@@ -93,6 +93,11 @@ module quarc_top #(
     // Internal status for the SE supervisor. Never a command grant.
     output wire se_eligible_o, se_fault_o,
 `endif
+`ifdef QUARC_SE_HOST
+    // Internal signals for the enclosing SE host profile.
+    output wire se_clk_o, se_por_no,
+    output wire [1:0] se_policy_o, se_lifecycle_o,
+`endif
     input  wire         clk_25mhz,
     input  wire         uart_rx,
     output logic        uart_tx,
@@ -109,6 +114,18 @@ module quarc_top #(
 `endif
 `ifdef QUARC_CRYPTO
     `error "Select either the Ibex mailbox reference or SE hardware dispatch"
+`endif
+`endif
+
+`ifdef QUARC_SE_HOST
+`ifndef QUARC_SE_ADMISSION
+    `error "QUARC_SE_HOST requires QUARC_SE_ADMISSION"
+`endif
+`ifdef QUARC_SE_CRYPTO
+    `error "The channel and APB service are exclusive KEM owners"
+`endif
+`ifdef QUARC_CRYPTO
+    `error "The channel and Ibex mailbox cannot share the KEM"
 `endif
 `endif
 
@@ -394,6 +411,12 @@ module quarc_top #(
     );
     assign data_gnt = rst_n && bus_gnt;
 `ifdef QUARC_SE_ADMISSION
+`ifdef QUARC_SE_HOST
+    assign se_clk_o = clk;
+    assign se_por_no = por_n;
+    assign se_policy_o = policy_state;
+    assign se_lifecycle_o = se_lifecycle;
+`endif
     quarc_se_admission u_se_admission (
         .clk, .cold_n(por_n), .run(rst_n), .confirmed, .boot_failed,
         .policy_ready, .policy_fault(policy_error), .policy_state,

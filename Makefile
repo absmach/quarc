@@ -222,7 +222,7 @@ timing-se-spi timing-se-status: timing-se-%: | build
 
 SE_STATUS_SIM := build/vl/se-status/Vtb_channel
 SE_STATUS_RTL := rtl/se/quarc_se_admission.sv $(SE_SPI_RTL) rtl/se/quarc_se_status.sv
-$(SE_STATUS_SIM): $(SE_STATUS_RTL) tb/se_status.svh $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_channel.sv rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem
+$(SE_STATUS_SIM): $(SE_STATUS_RTL) tb/se_status.svh tb/se_spi_transfer.svh $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_channel.sv rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem
 	mkdir -p $(@D)
 	verilator --binary --timing --assert -j 1 -Wno-fatal -Wno-lint -Wno-style -CFLAGS -O2 \
 		-DQUARC_SIM -DQUARC_SE_STATUS --top-module tb_channel -GNegotiationBits=26 \
@@ -232,6 +232,26 @@ $(SE_STATUS_SIM): $(SE_STATUS_RTL) tb/se_status.svh $(filter rtl/%,$(CHANNEL_INP
 test-se-status: $(SE_STATUS_SIM)
 	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
+
+SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
+SE_HOST_SOC := $(IBEX_V) $(filter-out $(KEM_SV),$(SYS_SV))
+SE_HOST_FLAGS := -DQUARC_SE_HOST -DQUARC_SE_ADMISSION -Irtl -f $(CHANNEL_FILELIST)
+.PHONY: lint-se-host
+lint-se-host: $(IBEX_V)
+	verilator --lint-only -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD --top-module quarc_se_host \
+		-DQUARC_SIM $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL)
+
+SE_HOST_SIM := build/vl/se-host/Vtb_se_host
+$(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_se_host.sv tb/se_spi_transfer.svh rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem | build
+	mkdir -p $(@D)
+	verilator --binary --timing --assert -j 1 -Wno-fatal -Wno-lint -Wno-style -CFLAGS -O2 \
+		-DQUARC_SIM --top-module tb_se_host -Mdir $(@D) $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL) tb/tb_se_host.sv
+
+.PHONY: test-se-host
+test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
+	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
+	$(SE_HOST_SIM) +mfg
+	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
 
 .PHONY: test-se-spi
 test-se-spi: rtl/se/quarc_se_spi.sv tb/tb_se_spi.sv | build
@@ -291,7 +311,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-se_admission formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby

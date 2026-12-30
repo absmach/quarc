@@ -2,7 +2,8 @@
 
 The [SystemVerilog front end](../rtl/se/quarc_se_spi.sv) and
 [Python adapter](../drivers/se/quarc_spi.py) implement a single outstanding
-exchange. The standalone SE still holds its host output low. This draft
+exchange. The [SE host profile](se-integration.md#se-host-profile) owns
+the external SPI port. The base SoC still holds its output low. This draft
 replaces the earlier plain command sketch for prototype development.
 There is no SPI access to APB, processor memory or key slots.
 
@@ -80,6 +81,44 @@ block RAMs with 27.72 ns internal slack at 25 MHz. The estimated internal
 limit was 81.41 MHz. The simulation covers SCK up to 2 MHz. Physical pin
 timing, CDC review and the 10 MHz SPI product target remain open.
 
+## Negotiation over SPI
+
+The [SE endpoint](../rtl/se/quarc_se_status.sv) drives the public ports
+of the [Crypto channel](channel.md). After trusted enrollment the host
+uses the same SPI link for negotiation and status.
+
+```python
+from quarc_channel import connect
+from quarc_spi import SPITransport, read_status
+
+link = SPITransport(transfer, timeout=5.0)
+session = connect(link, trusted_device_key, host_signer)
+try:
+    lifecycle = read_status(link, session)
+finally:
+    session.close()
+```
+
+The example assumes an exclusive bounded transfer callback and previously
+provisioned credentials. The host must discard the link on failure.
+Closing the Python session clears local state only. The supervisor must
+provide device-side teardown.
+
+The endpoint accepts 11, 12, 13 and 14 in order. It streams the ML-KEM
+words least significant byte first and forwards the proof under channel
+backpressure. The signature and device confirmation share a single
+reply. Only an established channel with a nonzero handle can acknowledge
+the host confirmation. Wrong-order frames are drained and rejected
+without advancing negotiation. The channel's negotiation deadline includes
+SPI transfers and host delays.
+
+The supervisor supplies device identity and peer pin on a separate
+trusted path and holds `negotiation_grant` throughout the session.
+Withdrawal of that grant or platform eligibility asserts `close_session`
+and disables SPI. Channel failure discards the buffered exchange. A
+status grant must be available when acknowledging confirmation. Revoking
+only that grant drops pending status data while retaining the channel.
+
 ## Authenticated status
 
 The [status endpoint](../rtl/se/quarc_se_status.sv) owns the channel
@@ -88,9 +127,9 @@ Locked-only eligibility and a status grant specific to the authenticated
 peer and session. The endpoint binds the SPI buffer to the current
 nonzero channel handle. A handle change, disconnect or withdrawal gates
 output immediately and invalidates the pending exchange on the next
-clock. The supervisor must also revoke the channel to destroy its keys.
+clock. Full key cleanup requires channel teardown.
 
-This profile accepts only opcode 15 with a 32-byte record and no external
+After confirmation this profile accepts only opcode 15 with a 32-byte record and no external
 AAD. The four plaintext bytes have the following meanings.
 
 | Direction | Bytes in wire order | Meaning |
@@ -109,13 +148,14 @@ reply and closes the local session on error.
 
 Run `make -j1 test-se-status` with Verilator and the Python dependencies
 for [the channel](channel.md). The [host test](../tb/test_se_status.py)
-negotiates through the existing simulation bridge, then drives SPI for
-application records. The bench provides test credentials, entropy and
-supervisor events. It uses the hardware admission gate with modeled
-policy and lifecycle inputs. The handshake over SPI, trusted enrollment
-and full SoC wiring remain separate work.
+drives all five exchanges through simulated SPI, including the full
+5,261-byte proof and the encrypted status command. The bench provides
+test credentials, entropy and supervisor events. It uses the hardware admission gate with modeled
+policy and lifecycle inputs. Use `make -j1 test-se-host` to run the same
+Python application against the measured Ibex boot path and a volatile
+enrollment port. Both builds depend on an external provisioning authority.
 
-Run `make -j1 timing-se-status` to route the combined SPI and status
-logic under the same ECP5 settings. It used 1,031 combinational cells,
-460 flip-flops and three block RAMs with 26.08 ns slack at 25 MHz.
+Run `make -j1 timing-se-status` to route the combined SPI, negotiation and
+status logic under the same ECP5 settings. It used 1,837 combinational cells,
+484 flip-flops and three block RAMs with 21.14 ns slack at 25 MHz.
 The channel, admission gate, processor and pad timing are outside this run.

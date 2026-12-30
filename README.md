@@ -48,7 +48,7 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 
 - **RoT** supplies boot and lifecycle policy. Embedded Crypto accepts those decisions from the trusted host fabric.
 - **Crypto** runs without a processor. Signing, encrypted sessions and the private random generator have [separate evaluation builds](#features-and-verification).
-- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. A separate simulation verifies [authenticated status over SPI](docs/se-spi.md#authenticated-status) after channel confirmation. SPI negotiation and full SoC integration remain open.
+- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The [SE host simulation](docs/se-integration.md#se-host-profile) boots Ibex, enrolls a volatile identity and exchanges encrypted status over SPI. An injected CPU alert revokes the session.
 
 **Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 
@@ -159,9 +159,9 @@ Run `scripts/asic_crypto.sh render` to recheck existing Crypto results and regen
 | Random generation | The [optional private path](docs/crypto-random.md) combines SHA-256 conditioning and HMAC_DRBG with reseeding. The physical noise source still needs qualification. |
 | Persistent keys | The [encrypted record prototype](docs/key-record.md) protects ML-KEM slot 1 with AES-256-GCM and tests recovery after interrupted writes. Its SPI F-RAM profile uses an FPGA-resident wrapping key and anchor. |
 | Hybrid sessions | The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and derives directional keys with [HKDF-SHA-256](docs/session.md). AES-256-GCM traffic starts after key confirmation. |
-| Host software | The [C99 APB driver](docs/crypto-mailbox.md#portable-c-driver) supports polling and interrupts. The [Python client](docs/channel.md#experimental-python-host) completed a simulated exchange using test enrollment and entropy. |
+| Host software | The [C99 APB driver](docs/crypto-mailbox.md#portable-c-driver) supports polling and interrupts. The [Python client](docs/channel.md#experimental-python-host) and [SPI adapter](docs/se-spi.md) completed a simulated handshake and encrypted status exchange using test enrollment and entropy. |
 
-The [CPU-independent APB test](tb/tb_quarc_crypto.sv) checks known answers, slot permissions, lifecycle changes, revocation and timeout. The [earlier evaluation baseline](docs/crypto-baseline.md) records the Ibex reference and channel results. The optional profiles above are separate builds. The [standalone SE](docs/ip-family.md) still needs trusted provisioning, persistent rollback protection, signed field updates, host-accessible signing and an authenticated SPI transport. Its FPGA image stays in Manufacturing. See the [security comparison](docs/security-comparison.md) for prototype limits.
+The [CPU-independent APB test](tb/tb_quarc_crypto.sv) checks known answers, slot permissions, lifecycle changes, revocation and timeout. The [earlier evaluation baseline](docs/crypto-baseline.md) records the Ibex reference and channel results. The optional profiles above are separate builds. The [standalone SE](docs/ip-family.md) still needs trusted provisioning, persistent rollback protection, signed field updates, host-accessible signing and whole-chip wipe confirmation. Its FPGA image stays in Manufacturing. See the [security comparison](docs/security-comparison.md) for prototype limits.
 
 ## Quick start
 

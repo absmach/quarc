@@ -15,14 +15,27 @@ quarc_se_admission admission (
     .eligible, .fault()
 );
 wire miso, miso_oe;
+wire se_begin, se_close, se_pk_ready, se_ct_valid, se_proof_valid;
+wire se_response_ready, se_finish_ready, se_confirm_valid;
+wire [255:0] se_peer;
+wire [31:0] se_ct_word;
+wire [7:0] se_proof_byte;
+wire [127:0] se_confirm_tag;
 quarc_se_status endpoint (
+    .negotiation_grant(grant),
+    .begin_exchange(se_begin), .peer(se_peer), .close_session(se_close),
+    .pk_ready(se_pk_ready), .ct_valid(se_ct_valid), .ct_word(se_ct_word),
+    .proof_valid(se_proof_valid), .proof_byte(se_proof_byte),
+    .response_ready(se_response_ready), .finish_ready(se_finish_ready),
+    .confirm_valid(se_confirm_valid), .confirm_tag(se_confirm_tag),
     .start(se_start), .decrypt(se_decrypt), .abort_op(se_abort), .rx_iv(se_iv),
     .expected_tag(se_tag), .in_data(se_data), .in_valid(se_valid), .out_ready(se_ready), .*
 );
 
+wire expect_oe = eligible && grant && (!connected || status_grant);
+`include "tb/se_spi_transfer.svh"
 task automatic status_loop;
     integer n;
-    logic [7:0] value, captured;
     repeat (12) tick();
     while ($fscanf(32'h80000000,"%d",n)==1) begin
         if (n==0) break;
@@ -42,28 +55,7 @@ task automatic status_loop;
             repeat (12) tick();
             $display("event"); $fflush();
         end else begin
-            if (n>35) $fatal(1,"SPI test size");
-            cs_n=0;
-            repeat (8) tick();
-            $write("spi ");
-            repeat (n) begin
-                value=host_byte();
-                for (int b=7;b>=0;b--) begin
-                    mosi=value[b];
-                    repeat (7) tick();
-                    if (miso_oe !== (eligible && connected && status_grant))
-                        $fatal(1,"SPI output enable");
-                    captured[b]=miso;
-                    sck=1;
-                    repeat (7) tick();
-                    sck=0;
-                end
-                $write("%02x",captured);
-            end
-            repeat (8) tick();
-            cs_n=1;
-            repeat (8) tick();
-            $display(""); $fflush();
+            transfer(n);
         end
     end
     if (connected || endpoint.packet!==0 || dut.core.packets.slot.tx_key!==0 ||
