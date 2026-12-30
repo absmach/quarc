@@ -52,6 +52,24 @@ and **−2.4351 ns hold** slack. The worst hold path starts at
 `slot_mask[6]`. The report also lists 3,502 slew and 63 capacitance
 violations. **The service has not closed timing.**
 
+The diagnostic global route generated guides for 157,401 nets with
+16.60 m of estimated wire. OpenROAD used 29.99% of available routing
+capacity overall, but local demand exceeded capacity on all five layers.
+Metal 2 accounted for 22,905 of the 53,667 total overflow units.
+
+| Global routing estimate | Result |
+| --- | ---: |
+| Worst setup slack | +3.3839 ns |
+| Worst hold slack | −2.9264 ns |
+| Total negative hold slack | −44.2353 ns |
+| Slew violations | 14,152 |
+| Capacitance violations | 803 |
+
+The worst hold path still starts at `slot_mask[6]`. The router allows
+congestion to preserve diagnostic reports, so a successful script exit
+does not establish routing closure. Resolve congestion and electrical
+violations before detailed routing, extraction, DRC and LVS.
+
 ## Reproduction
 
 Use the [development tools](guides/development.md), the pinned Ibex
@@ -62,6 +80,7 @@ sizes, then run the service flow.
 ```sh
 make -j1 synth-asic-rot-counter synth-asic-rot-sram se-ntt-views
 scripts/crypto_service_layout.sh
+python3 scripts/se_route_report.py build/asic-crypto/service
 ```
 
 The [synthesis recipe](../asic/crypto/service.mk) checks the library

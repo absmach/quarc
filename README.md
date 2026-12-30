@@ -64,13 +64,14 @@ The [complete Crypto APB service](docs/crypto-layout.md) brings Ibex, PMP, the m
   <em>4.2 × 4.9 mm evaluation window · 45 SRAMs · placement after hold repair</em>
 </p>
 
-| Full service at 25 MHz | Placement estimate |
-| --- | ---: |
-| Standard cells after clock synthesis and hold repair | 159,368 |
-| Worst setup slack | +6.178 ns |
-| Worst hold slack | **−2.435 ns** |
+The service passed placement and power connectivity checks with **159,368 standard cells**. Global routing found congestion, especially on metal 2. Hold timing, electrical checks and detailed routing remain open.
 
-The placement and power connectivity checks passed. Hold timing, electrical violations and detailed routing remain open. The [authenticated channel](docs/channel.md) is a separate configuration.
+| Full service at 25 MHz | Placement estimate | Global routing estimate |
+| --- | ---: | ---: |
+| Worst setup slack | +6.178 ns | +3.384 ns |
+| Worst hold slack | **−2.435 ns** | **−2.926 ns** |
+
+The [authenticated channel](docs/channel.md) is a separate configuration.
 
 #### Routed block details
 
