@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_gcm;
+    wire gcm_clean;
     logic clk=0, rst_n=0, grant=1, abort_op=0, start=0, decrypt;
     logic [255:0] key, k;
     logic [95:0] iv, nonce;

@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_handshake;
+    wire exchange_clean, slot_clean, gcm_clean;
     logic clk=0, por_n=0, rst_n=0, grant=1, close_session=0;
     logic bus_req=0, bus_we=0;
     logic [3:0] bus_be=15;

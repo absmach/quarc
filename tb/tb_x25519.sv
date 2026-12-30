@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_x25519;
+    wire x_clean;
     logic clk=0, rst_n=0, grant=1, abort_op=0, start=0, public_op;
     logic [255:0] scalar, peer, k, u, expected, alice, alice_public;
     wire ready, done, error;

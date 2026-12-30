@@ -65,6 +65,16 @@ verifier. The application cannot select a profile at runtime.
   streams and startup health remain physical integration requirements.
   Any entropy alarm cancels access. Do not recover with repeated seeds.
 
+## Cleanup signals
+
+Use named ports for the service and its component modules. The service
+exposes `kem_clean`, `exchange_clean`, `slot_clean` and `gcm_clean`
+alongside the signer's `wiped` signal. These are individual idle or
+cleanup levels. Revoke access and keep the clock running before sampling
+them together. No single signal acknowledges full cleanup. The service
+holds the channel grant low during `wipe_i`, which also resets the scalar
+generator. Supply new seed material before reuse.
+
 ## Exchange
 
 Each transfer uses a rising edge with valid and ready asserted. Keep

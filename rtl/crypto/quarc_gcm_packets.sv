@@ -6,6 +6,7 @@
 module quarc_gcm_packets #(
     parameter integer BlockBits = 8
 ) (
+    output wire gcm_clean,
     input wire clk, por_n, rst_n, grant, abort_op, start, decrypt,
     input wire [255:0] key,
     input wire [31:0] tx_domain,

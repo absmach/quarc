@@ -6,6 +6,7 @@
 module quarc_channel_service #(
     parameter integer BlockBits = 8, TimeoutBits = 26, PacketTimeoutBits = TimeoutBits
 ) (
+    output wire kem_clean, exchange_clean, slot_clean, gcm_clean,
     input wire clk, por_n, rst_n, grant, close_session, begin_exchange,
     input wire [255:0] pinned_signer, device_id, peer,
     output wire available, failed, connected,

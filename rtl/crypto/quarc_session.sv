@@ -9,6 +9,7 @@ module quarc_session (
     input wire sha_done,
     input wire [255:0] sha_digest,
 `endif
+    output wire slot_clean,
     input wire clk, por_n, rst_n, grant, close_session,
     input wire start, authenticated, kem_valid, x_valid,
     input wire [255:0] session0, session1, shared, transcript,
@@ -31,6 +32,7 @@ module quarc_session (
     logic [511:0] ikm;
     wire live = por_n && rst_n && grant && !close_session;
     assign exhausted = &serial;
+    assign slot_clean = state == Idle;
     assign ready = live && state == Idle && !exhausted;
     assign active = live && state == Open;
     assign handle = active ? serial : 0;

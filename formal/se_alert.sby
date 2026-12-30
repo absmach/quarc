@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal -sv quarc_se_alert.sv se_alert.sv
+prep -top se_alert
+select -assert-any se_alert/t:$check
+
+[files]
+rtl/se/quarc_se_alert.sv
+formal/se_alert.sv

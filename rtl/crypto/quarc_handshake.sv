@@ -16,6 +16,7 @@ module quarc_handshake #(parameter logic [63:0] Profile = "QuarcH01") (
     input wire sha_done,
     input wire [255:0] sha_digest,
 `endif
+    output wire exchange_clean,
     input wire clk, por_n, rst_n, grant, close_session,
     input wire start, fresh_scalar, kem_result,
     input wire [255:0] scalar, peer, pinned_signer, kem_binding, share0, share1,
@@ -52,7 +53,10 @@ module quarc_handshake #(parameter logic [63:0] Profile = "QuarcH01") (
         else if (accept) serial <= serial + 1'b1;
     end
 
+    wire x_clean;
+    assign exchange_clean = phase == Idle && x_clean;
     quarc_x25519 agreement (
+        .x_clean,
         .clk, .rst_n(por_n && rst_n), .grant(live), .abort_op(1'b0),
         .start(phase == PublicStart || phase == AgreeStart), .public_op(phase == PublicStart),
         .scalar(secret), .peer(remote), .ready(x_ready), .done(x_done), .error(x_error),

@@ -5,6 +5,7 @@ module tb_se_host;
     logic clk_25mhz=0, cs_n=1, sck=0, mosi=0;
     always #20 clk_25mhz=!clk_25mhz;
     wire clk, eligible, platform_fault, miso, miso_oe;
+    wire cleanup_done, fatal, escalated;
     wire enrolled, connected, key_valid, fault, wiped, generate_ready, enroll_ready;
     wire raw_ready, sign_raw_ready, entropy_ready;
     logic [31:0] raw_word=1000, sign_raw_word=0, entropy_word=370;
@@ -48,8 +49,11 @@ module tb_se_host;
             $display("PASS SE host isolated in Manufacturing");
             $finish; tick();
         end
-        if (!eligible || platform_fault) $fatal(1,"boot");
-        while (!generate_ready) tick();
+        if (!eligible || platform_fault || fatal) $fatal(1,"boot");
+        while (!generate_ready) begin
+            if (fatal || escalated) $fatal(1,"startup cleanup");
+            tick();
+        end
         generate_i=1; tick(); generate_i=0;
         while (!key_valid) tick();
         if (enrolled || enroll_ready || fault) $fatal(1,"stale enrollment request");
@@ -86,10 +90,10 @@ module tb_se_host;
             end
         end
         repeat (100000) begin
-            if (wiped) break;
+            if (cleanup_done) break;
             tick();
         end
-        if (!platform_fault || !wiped || key_valid || enrolled || connected ||
+        if (!fatal || escalated || !cleanup_done || !platform_fault || !wiped || key_valid || enrolled || connected ||
             dut.device_id!==0 || dut.pinned_signer!==0 || dut.endpoint.packet!==0 ||
             dut.channel.core.packets.slot.tx_key!==0 || dut.channel.core.packets.slot.rx_key!==0)
             $fatal(1,"revoked state");

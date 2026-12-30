@@ -31,8 +31,10 @@ The SE uses the same policy primitives with its own boot sequence.
   and test the complete host exchange with the hardware channel.
 - [x] Bind platform eligibility to [volatile enrollment and session grants](se-integration.md#se-host-profile).
   Verify Manufacturing isolation and an Ibex alert with a pending SPI reply.
-- [ ] Aggregate security alerts and cleanup completion across private clients.
-  Test stalled erasure, escalation and safe restart before acknowledging wipe.
+- [x] Coordinate [host alerts and cleanup](se-integration.md#host-alerts-and-cleanup)
+  across five channel clients. Test stalled cleanup, escalation and reauthorization.
+- [ ] Extend the wipe boundary to processor state, private RAM and retained
+  storage. Verify lifecycle acknowledgement and restart across the whole SE.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.
 
 ## ASIC implementation

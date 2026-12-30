@@ -4,6 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_x25519 (
+    output wire x_clean,
     input wire clk, rst_n, grant, abort_op, start, public_op,
     // RFC 7748 discards the high peer bit and overrides five scalar bits.
     /* verilator lint_off UNUSEDSIGNAL */
@@ -26,6 +27,7 @@ module quarc_x25519 (
     logic [3:0] column;
     logic previous, publish, pending, second;
     wire live = rst_n && grant && !abort_op;
+    assign x_clean = phase == Idle;
     assign ready = live && phase == Idle;
     wire ending = live && phase == Result;
     assign done = ending && |acc;

@@ -3,6 +3,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module quarc_channel_kem (
+    output wire kem_clean,
     input wire clk, por_n, kem_enable,
     input wire entropy_valid, entropy_fail,
     input wire [31:0] entropy_word,
@@ -25,6 +26,8 @@ module quarc_channel_kem (
     // Pulse reset on either boundary, then keep clocking the private RAM sweep.
     logic running;
     always_ff @(posedge clk) running <= por_n && live;
+    // running falls on the reset edge. Idle returns only after BootClean.
+    assign kem_clean = por_n && !live && !running && idle && !slot_valid && !session_valid;
     assign kem_pk_valid = live && phase == SendKey;
     assign kem_pk_word = kem_pk_valid ? word_q : 0;
     assign kem_ct_ready = live && phase == Receive;

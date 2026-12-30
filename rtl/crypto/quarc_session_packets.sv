@@ -11,6 +11,7 @@ module quarc_session_packets #(
     input wire sha_done,
     input wire [255:0] sha_digest,
 `endif
+    output wire slot_clean, gcm_clean,
     input wire clk, por_n, rst_n, grant, close_session,
     input wire open_session, authenticated, kem_valid, x_valid,
     input wire [255:0] session0, session1, shared, transcript,

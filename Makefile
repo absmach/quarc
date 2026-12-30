@@ -233,7 +233,7 @@ test-se-status: $(SE_STATUS_SIM)
 	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
 
-SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
+SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_alert.sv rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
 SE_HOST_SOC := $(IBEX_V) $(filter-out $(KEM_SV),$(SYS_SV))
 SE_HOST_FLAGS := -DQUARC_SE_HOST -DQUARC_SE_ADMISSION -Irtl -f $(CHANNEL_FILELIST)
 .PHONY: lint-se-host
@@ -252,6 +252,12 @@ test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
 	$(SE_HOST_SIM) +mfg
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
+
+.PHONY: test-se-alert
+test-se-alert: rtl/se/quarc_se_alert.sv tb/tb_se_alert.sv | build
+	verilator --lint-only -Wall $<
+	iverilog -g2012 -s tb_se_alert -o build/se-alert.vvp $^
+	vvp build/se-alert.vvp
 
 .PHONY: test-se-spi
 test-se-spi: rtl/se/quarc_se_spi.sv tb/tb_se_spi.sv | build
@@ -311,7 +317,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-se_alert formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby

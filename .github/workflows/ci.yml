@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y verilator iverilog
-      - run: make -j1 test-rot-package test-crypto-mailbox test-se-spi
+      - run: make -j1 test-rot-package test-crypto-mailbox test-se-spi test-se-alert
       - run: make lint
 
   test-verilator:

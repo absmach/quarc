@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_channel #(parameter integer NegotiationBits=23);
+    wire kem_clean, exchange_clean, slot_clean, gcm_clean;
     logic clk=0, por_n=0, rst_n=0, grant=1, close_session=0, begin_exchange=0;
     logic [255:0] pinned_signer, device_id, peer;
     wire available, failed, connected;

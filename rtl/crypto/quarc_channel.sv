@@ -5,6 +5,8 @@
 module quarc_channel #(
     parameter integer BlockBits = 8, TimeoutBits = 26, PacketTimeoutBits = TimeoutBits
 ) (
+    output wire exchange_clean, slot_clean, gcm_clean,
+    input wire wipe_i,
     input wire clk, por_n, rst_n, grant, close_session, begin_exchange,
     input wire [255:0] pinned_signer, device_id, peer,
     output wire available, failed, connected,
@@ -96,7 +98,7 @@ module quarc_channel #(
 
     // Advance the DRBG across session close. Never reuse a partially drawn scalar.
     wire draw = kem_enable && !seeded;
-    quarc_random rng (.clk, .rst_n(por_n && rst_n), .raw_valid, .raw_fail, .raw_word,
+    quarc_random rng (.clk, .rst_n(por_n && rst_n && !wipe_i), .raw_valid, .raw_fail, .raw_word,
         .raw_ready, .ready(draw), .valid(random_valid), .fail(random_fail), .word_out(random_word));
     always_ff @(posedge clk) begin
         if (!kem_enable) begin draws <= 0; seeded <= 0; scalar <= 0; end
@@ -166,7 +168,7 @@ module quarc_channel #(
         .proof_use, .verify_start, .verify_valid, .verify_last, .verify_byte,
         .proof_idle, .verify_ready, .proof_done, .proof_ok, .proof_id,
 `endif
-        .clk, .por_n, .rst_n, .grant(exchange_live), .close_session, .start(admit),
+        .exchange_clean, .clk, .por_n, .rst_n, .grant(exchange_live), .close_session, .start(admit),
         .fresh_scalar(seeded), .kem_result, .scalar, .peer(remote), .pinned_signer(pin),
         .kem_binding(binding), .share0, .share1, .ready(hs_ready), .error(hs_error),
         .exhausted(spent), .challenge_valid, .challenge_id, .public_key, .proof_valid,
@@ -212,7 +214,7 @@ module quarc_channel #(
         .sha_block(kdf_block), .sha_done(kdf_owner && sha_done),
         .sha_digest(kdf_owner ? sha_digest : 256'b0),
 `endif
-        .clk, .por_n, .rst_n, .grant(live), .close_session, .open_session,
+        .slot_clean, .gcm_clean, .clk, .por_n, .rst_n, .grant(live), .close_session, .open_session,
         .authenticated, .kem_valid, .x_valid, .session0, .session1, .shared, .transcript,
         .open_ready(slot_ready), .active(slot_active), .handles_exhausted, .open_error,
         .handle(slot_handle), .requested_handle(connected ? requested_handle : slot_handle),

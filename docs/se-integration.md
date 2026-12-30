@@ -125,11 +125,44 @@ diagnostic signals internal and synchronous to the exported clock.
    Loss of eligibility or authorization also revokes the signing identity.
    Owner changes invalidate enrollment. Clock all scrubbers through cleanup.
 
-The `wiped` output reports signer cleanup only. Lifecycle transition and
-global wipe acknowledgement stay blocked in this profile until every
-private client can report completion. The default firmware, board image
-and APB profile retain their existing behavior. Durable provisioning,
-physical entropy qualification and combined FPGA timing remain open.
+## Host alerts and cleanup
+
+The [alert controller](../rtl/se/quarc_se_alert.sv) owns the channel
+grant. It waits for cleanup at cold start and after loss of eligibility,
+authorization or a nonzero owner. Keep clocks running throughout cleanup.
+A platform or entropy fault closes the grant immediately. A signer fault
+blocks its own outputs immediately and the controller samples it while
+granted. These faults latch `fatal` until cold reset. Rejected peer
+messages follow the channel protocol and do not by themselves trigger
+a device-wide fault.
+
+| Completion input | Condition during isolation |
+| --- | --- |
+| `wiped` | Managed signer reports an empty slot and idle verifier |
+| `kem_clean` | Private KEM reset boundary passed, engine idle, slots and session invalid |
+| `exchange_clean` | Handshake and X25519 state machines idle |
+| `slot_clean` | Session derivation and traffic key slot idle |
+| `gcm_clean` | AES-GCM quarantine sweep finished |
+
+The controller requires all five inputs together on two consecutive
+clock edges while isolated. A client that withdraws completion prevents
+release. The default deadline is 1,048,576 clocks per cleanup attempt,
+about 41.94 ms at 25 MHz. This is a prototype watchdog setting. A timeout
+asserts `escalated` and `fatal` and blocks restart and `cleanup_done`
+until cold reset, even if a late completion arrives.
+
+For a nonfatal revocation, hold `authorized` low through cleanup. A high
+request held across revocation cannot restart the channel. After
+`cleanup_done`, reauthorize, regenerate and enroll a fresh identity.
+Ordinary session close preserves the scalar generator stream. A full
+host wipe resets the generator and requires fresh entropy.
+
+`cleanup_done` covers the five channel clients above. It can coexist
+with a latched fatal alert and never grants access. CPU registers,
+processor RAM, retained storage and physical erasure verification remain
+outside this boundary. Lifecycle transitions and global wipe acknowledgement
+stay blocked in this profile. The default firmware, board image and APB
+profile retain their existing behavior.
 
 ## Implementation and acceptance order
 
@@ -158,8 +191,8 @@ physical entropy qualification and combined FPGA timing remain open.
 ## Reproduction
 
 ```sh
-make -j1 test-se-spi
-make -j1 formal-se_admission formal-se_enrollment
+make -j1 test-se-spi test-se-alert
+make -j1 formal-se_admission formal-se_enrollment formal-se_alert
 make -j1 test-se-host
 make -j1 test-se-admission test-se-crypto SIM=verilator
 ```
@@ -169,7 +202,9 @@ policy record and injects faults in simulation. The [host bench](../tb/tb_se_hos
 uses deterministic entropy, a test owner and simulated out-of-band
 enrollment. It runs the [Python exchange](../tb/test_se_status.py) over SPI
 and injects an Ibex alert with an encrypted response pending. It checks
-signer wipe completion and directly inspects the session key registers
-and pin outputs. The two formal proofs cover admission and enrollment in
-isolation. Keep processor-level assurance, independent review
+aggregate completion and directly inspects the session key registers
+and pin outputs. The [controller test](../tb/tb_se_alert.sv) stalls each
+client individually. The [alert proof](../formal/se_alert.sv) uses a
+three-bit deadline with arbitrary completion inputs. Admission and
+enrollment have separate proofs. Keep processor-level assurance, independent review
 and physical validation separate.

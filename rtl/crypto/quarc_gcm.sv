@@ -5,6 +5,7 @@
 module quarc_gcm #(
     parameter integer BlockBits = 8 // 1..12, 16 bytes per block
 ) (
+    output wire gcm_clean,
     input wire clk, rst_n, grant, abort_op, start, decrypt,
     input wire [255:0] key,
     input wire [95:0] iv,
@@ -46,6 +47,7 @@ module quarc_gcm #(
                   (phase == Check && reading && tag != tag_in));
     wire finish = (phase == Check && reading && size == 0) ||
                   (out_valid && out_ready && out_last);
+    assign gcm_clean = phase == Idle;
     assign ready = live && phase == Idle;
     assign in_ready = live && (phase == Header || phase == Payload);
     assign out_valid = live && (phase == Send || phase == Tag);

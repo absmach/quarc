@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_packets;
+    wire slot_clean, gcm_clean;
     logic clk=0, por_n=0, rst_n=0, grant=1, close_session=0;
     logic open_session=0, authenticated=1, kem_valid=1, x_valid=1;
     logic [255:0] session0, session1, shared, transcript;

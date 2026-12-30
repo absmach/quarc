@@ -8,6 +8,7 @@ module quarc_se_host (
     output wire uart_tx, miso, miso_oe,
     output wire [2:0] led,
     output wire clk, eligible, platform_fault,
+    output wire cleanup_done, fatal, escalated,
     input wire authorized, generate_grant_i, generate_i, enroll_i,
     input wire negotiation_i, status_grant,
     input wire [31:0] owner_i,
@@ -31,7 +32,13 @@ module quarc_se_host (
 
     wire [255:0] device_id, pinned_signer, peer;
     quarc_se_enrollment enrollment (.*);
-    wire grant = eligible && authorized && |owner_i;
+    wire grant, kem_clean, exchange_clean, slot_clean, gcm_clean;
+    quarc_se_alert alerts (
+        .clk, .por_n, .authorized, .eligible, .owner_valid(|owner_i),
+        .platform_fault, .entropy_fault(raw_fail || sign_raw_fail || entropy_fail),
+        .signer_fault(fault), .clean({wiped,kem_clean,exchange_clean,slot_clean,gcm_clean}),
+        .grant, .cleanup_done, .fatal, .escalated
+    );
     wire negotiation_grant = enrolled && negotiation_i;
     // Break the signer fault feedback path. The endpoint still closes immediately.
     logic enrolled_q;
