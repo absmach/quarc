@@ -210,6 +210,20 @@ test-se-crypto: $(SOC_SIM) $(SE_CRYPTO_SV) $(FW_HEX) $(FW_HEX).pin kat/kem_priva
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
 	$(call run-sim,se-crypto,tb_se_crypto,-DQUARC_SE_ADMISSION -DQUARC_SE_CRYPTO $(SOC_SIM) $(SE_CRYPTO_SV) tb/tb_se_crypto.sv)
 
+.PHONY: timing-se-spi
+timing-se-spi: rtl/se/quarc_se_spi.sv | build
+	yosys -ql build/se-spi-synth.log -p 'read_verilog -sv $<; synth_ecp5 -top quarc_se_spi -json build/se-spi.json; check -assert; stat'
+	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --freq 25 --seed 1 \
+		--json build/se-spi.json --report build/se-spi-route.json >build/se-spi-route.log 2>&1
+	python3 scripts/rot_ecp5.py --clock clk build/se-spi-route.json
+
+.PHONY: test-se-spi
+test-se-spi: rtl/se/quarc_se_spi.sv tb/tb_se_spi.sv | build
+	verilator --lint-only -Wall rtl/se/quarc_se_spi.sv
+	iverilog -g2012 -s tb_se_spi -o build/se-spi.vvp $^
+	vvp build/se-spi.vvp
+	PYTHONPATH=drivers/se python3 tb/test_se_spi.py
+
 .PHONY: test-se-admission sim-se-admission
 SE_ADMISSION_SIM = $(if $(filter verilator,$(SIM)),build/vl/se-admission/Vtb_se_admission,vvp build/sim_se-admission.vvp)
 test-se-admission: $(SOC_SIM) $(FW_HEX) $(FW_HEX).pin | build

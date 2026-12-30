@@ -14,6 +14,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [crypto-first.md](crypto-first.md) | RoT, Crypto and software work without hardware, then physical qualification |
 | [managed-sign.md](managed-sign.md) | Volatile ML-DSA-65 signing, one-shot request authentication, FPGA measurements and optional Crypto SoC integration |
 | [rot-boot.md](rot-boot.md) | Signed trial execution from A/B storage on Ibex |
+| [se-spi.md](se-spi.md) | SE host SPI framing, Python transport and FPGA timing |
 | [se-silicon.md](se-silicon.md) | Standalone product strategy, shuttle fit, measured operation cycles and ASIC clock sweep |
 | [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |
 | [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |

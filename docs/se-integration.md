@@ -88,6 +88,12 @@ immediate revocation on a transition and a CPU alert during execution,
 followed by engine cleanup with the fault latched. This is a focused
 engine check, not whole-chip erasure evidence.
 
+## Public SPI transport
+
+The [SPI v1 prototype](se-spi.md) buffers one complete public exchange.
+Its Python host and RTL pass simulation with synthetic responses. The
+SE pins remain disconnected pending authenticated dispatch.
+
 ## Implementation and acceptance order
 
 1. **Boot and admission.** Verify real ROM execution, confirmation,
@@ -115,6 +121,7 @@ engine check, not whole-chip erasure evidence.
 ## Reproduction
 
 ```sh
+make -j1 test-se-spi
 make -j1 formal-se_admission
 make -j1 test-se-admission test-se-crypto SIM=verilator
 ```

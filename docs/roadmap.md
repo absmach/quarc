@@ -22,8 +22,10 @@ The SE uses the same policy primitives with its own boot sequence.
 - [x] Connect the [hardware command controller](se-integration.md#hardware-command-dispatch)
   behind SE admission. Verify Locked-state encapsulation, CPU access
   denial, transition revocation and alert cleanup in simulation.
-- [ ] Define the versioned SPI transaction contract and verify the
-  SystemVerilog transport before connecting the authenticated dispatcher.
+- [x] Define [SPI v1](se-spi.md) and verify the standalone SystemVerilog
+  transport with a Python host.
+- [ ] Connect an authenticated status exchange and test denial, session
+  loss and cleanup before enabling commands with side effects.
 - [ ] Bind platform eligibility to trusted enrollment and session grants.
   Verify that loss of eligibility cancels commands and starts cleanup.
 

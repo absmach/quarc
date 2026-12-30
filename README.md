@@ -37,18 +37,18 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 | TRNG interface and HMAC_DRBG | — | ✅ | Inherited |
 | Hardware key slots | — | ✅ | Inherited |
 | Hardware command controller | — | ✅ | Inherited |
-| **Dedicated Ibex** | — | — | ✅ |
+| Dedicated Ibex | — | — | ✅ |
 | Locked PMP | — | — | ✅ |
 | Private boot ROM | — | — | ✅ |
 | 32 KiB processor RAM | — | — | ✅ |
 | Private firmware | — | — | ✅ |
-| External host SPI | — | — | Planned |
+| External host SPI | — | — | ✅ |
 
 ✅ Native component · **Inherited** Shared IP in the target design · **—** Outside this configuration
 
 - **RoT** supplies boot and lifecycle policy. Embedded Crypto accepts those decisions from the trusted host fabric.
 - **Crypto** runs without a processor. Signing, encrypted sessions and the private random generator have [separate evaluation builds](#features-and-verification).
-- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The remaining Crypto profiles and authenticated host SPI still need integration.
+- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The [SPI front end](docs/se-spi.md) runs in standalone simulation. Authenticated dispatch and the remaining Crypto profiles still need integration.
 
 **Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 
