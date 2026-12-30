@@ -6,7 +6,13 @@ module tb_se_alert;
     logic platform_fault=0, entropy_fault=0, signer_fault=0;
     logic [5:0] clean=0;
     wire hold, grant, cleanup_done, fatal, escalated;
-    quarc_se_alert #(.TimeoutBits(3)) dut (.ram_clean(clean[5]), .clean(clean[4:0]), .*);
+    logic storage_ack=0, storage_fault=0, retire_allowed=0;
+    wire storage_req, storage_retire, pending_hold, access, complete, alarm, timeout_hit;
+    quarc_se_alert #(.TimeoutBits(3), .HasStorage(0)) dut (
+        .storage_req(), .storage_retire(), .ram_clean(clean[5]), .clean(clean[4:0]), .*);
+    quarc_se_alert #(.TimeoutBits(5)) backed (
+        .ram_clean(clean[5]), .clean(clean[4:0]), .hold(pending_hold), .grant(access),
+        .cleanup_done(complete), .fatal(alarm), .escalated(timeout_hit), .*);
     always #20 clk=!clk;
     task automatic tick;
         @(negedge clk);
@@ -61,7 +67,35 @@ module tb_se_alert;
         if (grant) $fatal(1,"RMA grant");
         authorized=0; repeat (8) tick();
         if (!hold || !cleanup_done || fatal) $fatal(1,"RMA release");
-        $display("PASS SE alert isolation, six cleanup deadlines, sticky faults and fresh restart");
+        // An acknowledgement left high across reset cannot count.
+        rma=0; authorized=1; storage_ack=1;
+        boot();
+        if (storage_req || complete || access) $fatal(1,"stale backend ack");
+        storage_ack=0; tick();
+        if (!storage_req || storage_retire) $fatal(1,"ordinary cleanup");
+        storage_ack=1; tick(); storage_ack=0; tick();
+        if (!storage_req || complete) $fatal(1,"short ack");
+        storage_ack=1; repeat (4) tick();
+        if (storage_req || complete || !pending_hold) $fatal(1,"ack not released");
+        storage_ack=0; repeat (5) tick();
+        if (!access || pending_hold) $fatal(1,"backend blocked boot");
+        authorized=0; repeat (2) tick();
+        if (!storage_req || storage_retire) $fatal(1,"revocation scope");
+        storage_ack=1; tick();
+        rma=1; repeat (3) tick();
+        if (storage_req || storage_retire || complete) $fatal(1,"unverified RMA");
+        retire_allowed=1; repeat (2) tick();
+        if (storage_req || complete) $fatal(1,"reused ordinary ack");
+        storage_ack=0; tick();
+        if (!storage_req || !storage_retire) $fatal(1,"missing retirement");
+        storage_ack=1; repeat (2) tick(); storage_ack=0; repeat (4) tick();
+        if (!complete || !pending_hold || access || alarm) $fatal(1,"retirement");
+        rma=0; authorized=1; boot();
+        repeat (32) tick();
+        storage_ack=1; repeat (3) tick();
+        if (!alarm || !timeout_hit || storage_req || complete || access)
+            $fatal(1,"late storage completion");
+        $display("PASS SE alert isolation, cleanup deadlines, fresh storage ack and RMA scope");
         $finish;
     end
 endmodule

@@ -15,7 +15,27 @@ module tb_se_host;
     logic [255:0] device_i=0, signer_i=0;
     logic [10:0] public_addr=0;
     wire [7:0] public_byte;
-    quarc_se_host dut (
+    // Model a protected backend with an acknowledgement held until
+    // request release. Durable ownership survives ordinary isolation.
+    wire storage_req, storage_retire;
+    logic storage_ack=0, storage_fault=0, retained=1;
+    logic [14:0] delay_q=0;
+    always @(posedge clk) begin
+        if (!storage_req) begin
+            storage_ack <= 0;
+            delay_q <= 0;
+        end else if (!storage_ack) begin
+            if (storage_retire && (!$test$plusargs("rma") || !dut.retire_allowed))
+                $fatal(1,"unauthorized retirement");
+            if (delay_q == 17000) begin
+                if (storage_retire) retained <= 0;
+                storage_ack <= 1;
+            end else delay_q <= delay_q+1;
+        end
+        if (cleanup_done && (storage_req || storage_ack || retained == $test$plusargs("rma")))
+            $fatal(1,"storage cleanup scope");
+    end
+    quarc_se_host #(.HasStorage(1)) dut (
         .uart_rx(1'b1), .uart_tx(), .led(),
         .authorized, .owner_i(32'd7), .generate_grant_i(1'b1),
         .raw_valid(1'b1), .sign_raw_valid(1'b1), .entropy_valid(1'b1),
@@ -100,6 +120,17 @@ module tb_se_host;
             $display("PASS peripheral readback failure blocks boot and cleanup acknowledgement");
             $finish;
         end
+        if ($test$plusargs("storage-fault")) begin
+            wait(storage_req); tick();
+            storage_fault=1; tick(); storage_fault=0;
+            repeat (18000) tick();
+            if (!fatal || !dut.se_hold || storage_req || cleanup_done || measurements!=0)
+                $fatal(1,"storage failure reopened");
+            $display("PASS storage failure blocks boot and cleanup acknowledgement");
+            $finish; tick();
+        end
+        wait(dut.se_ram_clean); tick();
+        if (!storage_req || cleanup_done || !dut.se_hold) $fatal(1,"early storage release");
         wait(cleanup_done); check_clean();
         if ($test$plusargs("rma")) begin
             if (!dut.soc.se_wipe) $fatal(1,"missing RMA wipe");

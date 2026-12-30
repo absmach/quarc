@@ -261,6 +261,7 @@ $(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) 
 .PHONY: test-se-host
 test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
+	$(SE_HOST_SIM) +storage-fault
 	$(SE_HOST_SIM) +sha-fault
 	$(SE_HOST_SIM) +ntt-fault
 	$(SE_HOST_SIM) +rma

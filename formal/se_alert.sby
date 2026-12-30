@@ -1,9 +1,8 @@
 [options]
 mode prove
-depth 12
 
 [engines]
-smtbmc yices
+abc pdr
 
 [script]
 read_verilog -formal -sv quarc_se_alert.sv se_alert.sv

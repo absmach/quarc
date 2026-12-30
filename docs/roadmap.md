@@ -41,8 +41,11 @@ The SE uses the same policy primitives with its own boot sequence.
   by readback and propagate failure to the FPGA supervisor.
 - [x] Overwrite and verify both [encrypted F-RAM record banks](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
   in the separate lab profile. Restart interrupted sweeps on cold reset.
-- [ ] Require erasure confirmation from any retained key backend before
-  enabling it in the host profile.
+- [x] Require a [fresh storage acknowledgement](se-integration.md#storage-cleanup-interface)
+  for storage-enabled host builds. Verify ordinary cleanup and RMA retirement
+  with a simulated backend and prove acknowledgement sequencing.
+- [ ] Connect a protected backend with authenticated recovery, working-key
+  cleanup and restartable retirement. Test interruption across cold boots.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.
 
 ## ASIC implementation

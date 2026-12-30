@@ -98,7 +98,7 @@ module quarc_top #(
     // Internal signals for the enclosing SE host profile.
     input wire se_hold, se_cleanup_done,
     output wire se_ram_clean, se_ram_fault,
-    output wire se_clk_o, se_por_no,
+    output wire se_clk_o, se_por_no, se_retire_allowed_o,
     output wire [1:0] se_policy_o, se_lifecycle_o,
 `endif
     input  wire         clk_25mhz,
@@ -425,6 +425,11 @@ module quarc_top #(
     assign se_por_no = por_n;
     assign se_policy_o = policy_state;
     assign se_lifecycle_o = se_lifecycle;
+    // Invalid lifecycle encodings also decode to RMA for access denial.
+    // Permanent retirement requires independently recovered policy.
+    assign se_retire_allowed_o = por_n && recovered && policy_ready && !policy_error &&
+                                 !se_lc_fault && !se_transition &&
+                                 policy_state == 2'd3 && se_lifecycle == 2'd3;
 `endif
     quarc_se_admission u_se_admission (
         .clk, .cold_n(por_n), .run(rst_n), .confirmed, .boot_failed,

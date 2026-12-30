@@ -152,6 +152,39 @@ about 41.94 ms at 25 MHz. This is a prototype watchdog setting. A timeout
 asserts `escalated` and `fatal` and blocks restart and `cleanup_done`
 until cold reset, even if a late completion arrives.
 
+## Storage cleanup interface
+
+The default `quarc_se_host` has volatile credentials and `HasStorage=0`.
+Tie both storage inputs low in that configuration. For any retained
+backend set `HasStorage=1` and connect these internal synchronous signals.
+Keep the backend running on the exported clock while Ibex is reset.
+
+| Signal | Direction at host | Contract |
+|---|---|---|
+| `storage_req` | Output | Isolate storage clients, drain accepted work and clear volatile working keys. |
+| `storage_retire` | Output | While requested, additionally retire the durable binding and verify retirement. |
+| `storage_ack` | Input | Assert only after the requested work completes. Hold high until request drops, then return low. |
+| `storage_fault` | Input | Report an unverified result or storage failure. This blocks grant and completion until cold reset. |
+
+The host waits for a low acknowledgement before raising the request.
+It samples acknowledgement high twice, drops the request and waits
+for acknowledgement to return low. Only then can the six other inputs
+qualify cleanup. The same deadline covers the entire exchange. Keep
+the backend isolated until a new grant. A falling request alone gives
+no permission to use a key.
+
+Ordinary reset, grant loss and alerts preserve the durable binding.
+Retirement requires recovered RMA policy and matching, fault-free
+lifecycle state outside a transition. A scope change cancels the
+outstanding handshake. The backend must drain any accepted work and
+support idempotent retirement after interruption. A stale or stuck
+acknowledgement cannot complete the new request.
+
+The host bench uses a delayed storage model. It retains a binding
+through a restart, retires it during RMA and tests a storage fault
+during boot. The model checks control sequencing only. It supplies
+neither authenticated enrollment nor persistent key storage.
+
 ## Processor reset and verified RAM cleanup
 
 The host profile holds Ibex and the boot guard in reset at cold start
@@ -197,8 +230,8 @@ The [F-RAM lab profile](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile
 also verifies its two record banks. Its volatile root requires clearing
 both banks at cold startup. Durable enrollment must survive ordinary
 reboots and distinguish session cleanup from permanent retirement.
-Before enabling any backend, connect its fault and fresh erase
-acknowledgement to the host controller.
+The lab profile cannot serve as a durable identity store. A backend
+adapter must implement the [storage handshake](#storage-cleanup-interface).
 
 Only the SE host build enables Ibex's existing `ResetAll` logic for
 fetch, prefetch, FIFO and writeback registers. The [build adapter](../scripts/se_ibex.py)
@@ -257,6 +290,8 @@ then injects SHA-3 and NTT readback errors in separate runs. The
 cleanup, missing acknowledgement, delayed completion and a nonzero
 final coefficient. The [controller test](../tb/tb_se_alert.sv) stalls each
 client individually. The [alert proof](../formal/se_alert.sv) uses a
-three-bit deadline with arbitrary completion inputs. Admission and
+three-bit deadline and arbitrary completion inputs. ABC PDR checks
+that completion requires two acknowledged request cycles during
+the current hold with the same retirement scope. Admission and
 enrollment have separate proofs. Keep processor-level assurance, independent review
 and physical validation separate.
