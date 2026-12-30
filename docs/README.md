@@ -7,6 +7,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [crypto-layout.md](crypto-layout.md) | Full APB service placement, SRAM footprint and timing limits on SKY130 HD |
 | [key-record.md](key-record.md) | Encrypted ML-KEM key records, protected metadata and power-loss tests |
 | [crypto-random.md](crypto-random.md) | Private SHA-256 conditioner, HMAC_DRBG and FPGA evaluation |
 | [crypto-first.md](crypto-first.md) | RoT, Crypto and software work without hardware, then physical qualification |

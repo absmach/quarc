@@ -46,5 +46,6 @@ foreach {terminal rail} {vccd1 VDD vssd1 VSS} {
         if {$sides != 2} {error "Unexpected SRAM supply geometry"}
     }
 }
-if {$checked != 172} {error "Expected 172 ring sides, found $checked"}
+if {![info exists ring_sides]} {set ring_sides 172}
+if {$checked != $ring_sides} {error "Expected $ring_sides ring sides, found $checked"}
 puts "Verified $checked SRAM supply ring sides, minimum $minimum vias per side"

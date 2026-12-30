@@ -12,7 +12,10 @@ foreach {path name} [list /large $large /small $small] {
 }
 read_verilog /work/digital.v
 link_design quarc_top
-initialize_floorplan -die_area {0 0 3540 4230} -core_area {10 10 3530 4220} -site unithd
+if {![info exists window]} {set window {3540 4230}}
+lassign $window width height
+initialize_floorplan -die_area [list 0 0 $width $height] \
+    -core_area [list 10 10 [expr {$width-10}] [expr {$height-10}]] -site unithd
 source $pdk/make_tracks.tcl
 set block [ord::get_db_block]
 set scale [$block getDbUnitsPerMicron]
@@ -32,14 +35,16 @@ foreach inst [$block getInsts] {
         set cells [expr {$cells + $area}]
     }
 }
-if {[llength $banks($large)] != 35 || [llength $banks($small)] != 8} {
+if {![info exists large_count]} {set large_count 35}
+if {[llength $banks($large)] != $large_count || [llength $banks($small)] != 8} {
     error "Unexpected SRAM population"
 }
-# Dictionary order gives 16 CPU banks, ciphertext, public key, vector,
-# then eight banks per share. Keep each share on its own side of the core.
+# Dictionary order gives 16 CPU banks, three KEM buffers, then both shares.
 set positions {}
 set channels [expr {[info exists ::env(SE_LAYOUT)] && $::env(SE_LAYOUT) eq "channels"}]
-if {$channels} {
+if {[info exists service_positions]} {
+    set positions $service_positions
+} elseif {$channels} {
     # Mirror the CPU banks so the primary ports face the central logic.
     foreach y {20 490 960 1430} {
         foreach x {20 744 2113 2836} {lappend positions [list $x $y]}
@@ -67,6 +72,7 @@ if {$channels} {
     set sides {{524 1416} {20 1926} {524 1926} {2536 1926} {3040 1926}
                {2536 1416} {20 1416} {3040 1416}}
 }
+if {[llength $positions] != $large_count || [llength $sides] != 8} {error "Missing macro locations"}
 set boxes {}
 set out [open /work/macros.tsv w]
 puts $out "instance\tx_um\ty_um\twidth_um\theight_um"
@@ -80,7 +86,7 @@ foreach {type slots} [list $large $positions $small $sides] {
         set y [expr {double([$rect yMin]) / $scale}]
         set r [expr {double([$rect xMax]) / $scale}]
         set t [expr {double([$rect yMax]) / $scale}]
-        if {$x < 15 || $y < 15 || $r > 3525 || $t > 4215} {error "Outside core halo: $name"}
+        if {$x < 15 || $y < 15 || $r > $width-15 || $t > $height-15} {error "Outside core halo: $name"}
         foreach box $boxes {
             lassign $box x0 y0 r0 t0
             if {$x < $r0+10 && $r+10 > $x0 && $y < $t0+10 && $t+10 > $y0} {
@@ -100,7 +106,7 @@ foreach row [$block getRows] {
     set rows [expr {$rows + double([$box dx])*[$box dy]/($scale*$scale)}]
 }
 if {$cells <= 0 || $rows < $cells} {error "Insufficient standard-cell row area"}
-puts [format "43 SRAMs %.4f mm2, cells %.4f mm2, rows %.4f mm2, row utilization %.2f%%" \
-      [expr {$macros/1e6}] [expr {$cells/1e6}] [expr {$rows/1e6}] [expr {100*$cells/$rows}]]
+puts [format "%d SRAMs %.4f mm2, cells %.4f mm2, rows %.4f mm2, row utilization %.2f%%" \
+      [llength $boxes] [expr {$macros/1e6}] [expr {$cells/1e6}] [expr {$rows/1e6}] [expr {100*$cells/$rows}]]
 write_def /work/floorplan.def
 write_db /work/floorplan.odb

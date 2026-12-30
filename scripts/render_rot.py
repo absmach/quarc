@@ -15,7 +15,7 @@ def render(profile, top, suffix=""):
     render_gds(gds, top, f"docs/assets/{top}{suffix}.png")
 
 
-def render_gds(gds, top, output):
+def render_gds(gds, top, output, width=1440):
     view = lay.LayoutView()
     view.load_layout(str(gds))
     cell = view.active_cellview().cell
@@ -33,20 +33,21 @@ def render_gds(gds, top, output):
             layer.dither_pattern = 0
     box = cell.dbbox()
     print(top, box)
-    view.save_image_with_options(output, 1440, round(1440 * box.height() / box.width()), 1, 2, 1,
+    view.save_image_with_options(output, width, round(width * box.height() / box.width()), 1, 2, 1,
                                  box.enlarged(box.width() * 0.02), False)
 
 
-if len(sys.argv) == 3 and sys.argv[1] == "--crypto":
-    name = sys.argv[2]
-    render_gds(Path(f"/work/results/sky130hd/{name}/base/6_final.gds"),
-               name, f"docs/assets/quarc_crypto_{name}.png")
-elif sys.argv[1:] == ["--counter"]:
-    render("counter", "quarc_policy_counter")
-elif sys.argv[1:] == ["--sram"]:
-    render("sram32", "quarc_rot_boot", "_sram")
-else:
-    render("mc", "quarc_rot_v1")
-    render("managed", "quarc_rot_managed")
-    render("nor", "quarc_rot_nor_storage")
-    render("boot", "quarc_rot_boot")
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--crypto":
+        name = sys.argv[2]
+        render_gds(Path(f"/work/results/sky130hd/{name}/base/6_final.gds"),
+                   name, f"docs/assets/quarc_crypto_{name}.png")
+    elif sys.argv[1:] == ["--counter"]:
+        render("counter", "quarc_policy_counter")
+    elif sys.argv[1:] == ["--sram"]:
+        render("sram32", "quarc_rot_boot", "_sram")
+    else:
+        render("mc", "quarc_rot_v1")
+        render("managed", "quarc_rot_managed")
+        render("nor", "quarc_rot_nor_storage")
+        render("boot", "quarc_rot_boot")

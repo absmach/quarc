@@ -2,23 +2,33 @@
 
 <h1><img src="docs/assets/quarc.svg" width="344" alt="Quarc"></h1>
 
-**Open hardware for secure boot and post-quantum key exchange**
+**Open hardware for secure boot and post-quantum cryptography**
 
-A family of SystemVerilog security cores by [Abstract Machines](https://absmach.eu/)
+Developed by [Abstract Machines](https://absmach.eu/)
 
 [![CI](https://github.com/absmach/quarc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/absmach/quarc/actions/workflows/ci.yml)
 [![RTL license](https://img.shields.io/badge/RTL-CERN--OHL--P--2.0-087f85)](LICENSE-HARDWARE)
 [![Software license](https://img.shields.io/badge/Software-Apache--2.0-2563eb)](LICENSE)
 
-[Quick start](#quick-start) · [IP family](#ip-family) · [Physical design](#physical-design) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
+[Quick start](#quick-start) · [IP family](#ip-family) · [Features](#features-and-verification) · [Physical design](#physical-design) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
 
 </div>
 
-Quarc gives chip designers hardware control over **which firmware can run** and **how private keys can be used**. Integrate the root of trust with an existing processor, add a cryptographic subsystem, or explore the standalone secure element built around Ibex.
+Quarc gives SoC designers hardware control over **which firmware can run** and **how private keys can be used**. The three configurations share SystemVerilog IP and expose different integration interfaces.
+
+## IP family
+
+| Configuration | What it provides | Start here |
+| --- | --- | --- |
+| **Quarc RoT** | CPU-independent boot authorization, lifecycle control and rollback protection. The host supplies trusted verification and protected storage. | [Integration contract](docs/rot.md) · [Evaluation package](docs/rot-package.md) |
+| **Quarc Crypto** | An APB4 service for ML-KEM-768 with private Ibex, memory and key slots. A separate authenticated channel runs without a CPU. | [v0.1 baseline](docs/crypto-baseline.md) · [Evaluation archives](docs/crypto-package.md) |
+| **Quarc SE** | A standalone FPGA prototype with its own Ibex, fixed-ROM boot checks and 16 locked PMP regions. | [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
+
+**Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 
 ## Physical design
 
-Select any layout to inspect the wiring at full resolution. KLayout rendered each block from its final OpenROAD GDSII file at an independent scale.
+Select any layout to inspect the wiring at full resolution. The KLayout views use independent scales. The RoT gallery and Crypto detail views show routed GDSII. The full Crypto service view shows placement and power distribution.
 
 ### Quarc RoT
 
@@ -46,7 +56,25 @@ A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window e
 
 ### Quarc Crypto
 
-Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently. Timing for the complete Crypto subsystem remains open.
+The [complete Crypto APB service](docs/crypto-layout.md) brings Ibex, PMP, the measured boot ROM, the APB mailbox and the private ML-KEM engine into one SKY130 HD layout. Its 45 SRAMs include 32 KiB of processor data RAM and storage for eight volatile key slots. Key generation is restricted to slots 1–7.
+
+<p align="center">
+  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="520" alt="Quarc Crypto APB service after placement and clock-tree synthesis on SKY130 HD"></a>
+  <br>
+  <em>4.2 × 4.9 mm evaluation window · 45 SRAMs · placement after hold repair</em>
+</p>
+
+| Full service at 25 MHz | Placement estimate |
+| --- | ---: |
+| Standard cells after clock synthesis and hold repair | 159,368 |
+| Worst setup slack | +6.178 ns |
+| Worst hold slack | **−2.435 ns** |
+
+The placement and power connectivity checks passed. Hold timing, electrical violations and detailed routing remain open. The [authenticated channel](docs/channel.md) is a separate configuration.
+
+#### Routed block details
+
+Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently.
 
 | SKY130 HD | [NTT modular multiplier](rtl/ntt_mulmod.sv) | [Masked noise sampler](rtl/cbd_masked.sv) | [Mask generator](rtl/mask_prng.sv) |
 | --- | :---: | :---: | :---: |
@@ -68,7 +96,7 @@ Separate out-of-context ECP5-85K builds exceeded the **25 MHz** target. The [RoT
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>
 
-Follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The builds use one CPU each and can take several hours.
+For the full Crypto service, follow the [SRAM preparation and placement steps](docs/crypto-layout.md#reproduction). For the routed blocks, follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The builds use one CPU each and can take several hours.
 
 ```sh
 make -j1 check-asic-rot-mc
@@ -81,23 +109,25 @@ scripts/asic_rot.sh render
 scripts/asic_crypto.sh
 ```
 
-Run `scripts/asic_crypto.sh render` to recheck existing Crypto results and regenerate the images. The [renderer](scripts/render_rot.py) reads the final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
+Run `scripts/asic_crypto.sh render` to recheck existing Crypto results and regenerate the images. For the routed blocks, the [renderer](scripts/render_rot.py) reads the final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
 
 </details>
 
-## IP family
+## Features and verification
 
-| Configuration | What it provides | Start here |
-| --- | --- | --- |
-| **Quarc RoT** | CPU-independent boot authorization, lifecycle control and rollback protection. The host supplies trusted verification and protected storage. | [Integration contract](docs/rot.md) · [Evaluation package](docs/rot-package.md) |
-| **Quarc Crypto** | An Ibex-backed ML-KEM service and a separate CPU-independent authenticated channel. | [v0.1 baseline](docs/crypto-baseline.md) · [Evaluation archives](docs/crypto-package.md) |
-| **Quarc SE** | A standalone FPGA prototype with a dedicated Ibex processor, fixed-ROM boot checks and 16 locked memory protection regions. | [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
+| Capability | What has been demonstrated |
+| --- | --- |
+| Boot and memory protection | The [standalone SE](docs/boot.md) measures the version and fixed ROM with SHA3-256 before releasing Ibex. Sixteen locked PMP regions restrict memory access. |
+| Lifecycle and rollback | [Managed RoT](docs/rot-managed.md) controls factory initialization, policy recovery and the minimum firmware version. Tests cover interrupted writes, [signing-key retirement](docs/rot-retire.md) and [OTP-backed selection](docs/policy-counter.md) with modeled storage. |
+| Signed firmware | The [Ibex reference integration](docs/rot-boot.md) exercises signed A/B trial boot, confirmation, fallback and recovery. An [optional ML-DSA-65 boot profile](docs/mldsa-boot.md) gates instruction fetch in simulation. |
+| ML-KEM-768 | The [private hardware engine](docs/key-slots.md) generates keys, encapsulates and decapsulates. Firmware exchanges public data and status. Private keys and session shares stay in hardware. The separate C reference uses CPU memory. |
+| ML-DSA-65 | Standalone RTL implements [verification](docs/mldsa-verify.md), [key generation and signing](docs/mldsa-sign.md). OpenSSL verified simulated signatures. The [managed signer](docs/managed-sign.md) adds a volatile slot and one-shot authorization. |
+| Random generation | The [optional private path](docs/crypto-random.md) combines SHA-256 conditioning and HMAC_DRBG with reseeding. The physical noise source still needs qualification. |
+| Persistent keys | The [encrypted record prototype](docs/key-record.md) protects ML-KEM slot 1 with AES-256-GCM and tests recovery after interrupted writes. Its SPI F-RAM profile uses an FPGA-resident wrapping key and anchor. |
+| Hybrid sessions | The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and derives directional keys with [HKDF-SHA-256](docs/session.md). AES-256-GCM traffic starts after key confirmation. |
+| Host software | The [C99 APB driver](docs/crypto-mailbox.md#portable-c-driver) supports polling and interrupts. The [Python client](docs/channel.md#experimental-python-host) completed a simulated exchange using test enrollment and entropy. |
 
-In the [private ML-KEM engine](docs/key-slots.md), firmware exchanges public keys, ciphertexts and status. Session shares stay in hardware. The separate C reference uses CPU memory.
-
-The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and gates AES-256-GCM application traffic on key confirmation. An [experimental Python host](docs/channel.md#experimental-python-host) verified a live exchange over simulated public ports. The protocol still needs independent review and board validation.
-
-The standalone board remains in Manufacturing until trusted provisioning is available. The optional [ML-DSA-65 boot profile](docs/mldsa-boot.md) verifies locked firmware and gates instruction fetch in simulation. The standalone [ML-DSA-65 signer](docs/mldsa-sign.md) generates keys and produces signatures verified by OpenSSL in simulation. Persistent rollback protection, signed field updates, on-device signing and a secure host channel are [development goals](docs/ip-family.md). See the [security comparison](docs/security-comparison.md) for the limits of the current prototypes.
+The [Crypto evaluation baseline](docs/crypto-baseline.md) records package tests, formal checks and end-to-end simulations for each profile. The optional profiles above are separate builds. The [standalone SE](docs/ip-family.md) still needs trusted provisioning, persistent rollback protection, signed field updates, host-accessible signing and an authenticated SPI transport. Its FPGA image stays in Manufacturing. See the [security comparison](docs/security-comparison.md) for prototype limits.
 
 ## Quick start
 
