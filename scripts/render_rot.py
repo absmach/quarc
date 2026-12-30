@@ -12,6 +12,10 @@ COLORS = {67: 0x102443, 68: 0x1C4071, 69: 0x407DD6, 70: 0x35F4D6,
 
 def render(profile, top, suffix=""):
     gds = Path(f"build/asic-rot-{profile}/results/sky130hd/{top}/base/6_final.gds")
+    render_gds(gds, top, f"docs/assets/{top}{suffix}.png")
+
+
+def render_gds(gds, top, output):
     view = lay.LayoutView()
     view.load_layout(str(gds))
     cell = view.active_cellview().cell
@@ -29,11 +33,15 @@ def render(profile, top, suffix=""):
             layer.dither_pattern = 0
     box = cell.dbbox()
     print(top, box)
-    view.save_image_with_options(f"docs/assets/{top}{suffix}.png", 1440, round(1440 * box.height() / box.width()), 1, 2, 1,
+    view.save_image_with_options(output, 1440, round(1440 * box.height() / box.width()), 1, 2, 1,
                                  box.enlarged(box.width() * 0.02), False)
 
 
-if sys.argv[1:] == ["--counter"]:
+if len(sys.argv) == 3 and sys.argv[1] == "--crypto":
+    name = sys.argv[2]
+    render_gds(Path(f"/work/results/sky130hd/{name}/base/6_final.gds"),
+               name, f"docs/assets/quarc_crypto_{name}.png")
+elif sys.argv[1:] == ["--counter"]:
     render("counter", "quarc_policy_counter")
 elif sys.argv[1:] == ["--sram"]:
     render("sram32", "quarc_rot_boot", "_sram")

@@ -18,14 +18,16 @@ Quarc gives chip designers hardware control over **which firmware can run** and 
 
 ## Physical design
 
+Select any layout to inspect the wiring at full resolution. KLayout rendered each block from its final OpenROAD GDSII file at an independent scale.
+
+### Quarc RoT
+
 Five Quarc RoT layouts meet **25 MHz across five SKY130 HD cell timing corners**. The combined boot controller brings together managed policy, SPI NOR storage and a locked 256-byte image window. The [Ibex simulation](docs/rot-boot.md#combined-controller-on-ibex) checks signed recovery, replacement and cold boot over SPI.
 
 | [RoT policy core](docs/rot-corners.md) | [Managed RoT](docs/rot-managed-asic.md) | [SPI NOR controller](docs/rot-nor-asic.md) | [Combined boot](docs/rot-combined-asic.md) | [Policy counter](docs/policy-counter-asic.md) |
 | :---: | :---: | :---: | :---: | :---: |
 | [![OpenROAD routing for the Quarc policy core](docs/assets/quarc_rot_v1.png)](docs/assets/quarc_rot_v1.png) | [![OpenROAD routing for the managed Quarc root of trust](docs/assets/quarc_rot_managed.png)](docs/assets/quarc_rot_managed.png) | [![OpenROAD routing for the SPI NOR controller](docs/assets/quarc_rot_nor_storage.png)](docs/assets/quarc_rot_nor_storage.png) | [![OpenROAD routing for the combined boot controller](docs/assets/quarc_rot_boot.png)](docs/assets/quarc_rot_boot.png) | [![OpenROAD routing for the policy counter](docs/assets/quarc_policy_counter.png)](docs/assets/quarc_policy_counter.png) |
 | 331.645 × 331.645 µm | 413.055 × 413.055 µm | 295.165 × 295.165 µm | 843.650 × 843.650 µm | 277.060 × 277.060 µm |
-
-KLayout rendered these views from the final OpenROAD GDSII files. Each block fills its frame at a different scale. Select any image to inspect the wiring at full resolution.
 
 | Post-route result | Policy core | Managed RoT | SPI NOR controller | Combined boot | Policy counter |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -40,9 +42,28 @@ KLayout rendered these views from the final OpenROAD GDSII files. Each block fil
 
 These are **pre-silicon block results**. The table uses OpenROAD finish margins. Each layout also passed independent timing checks with five cell libraries and one extracted wiring model. The combined layout uses flip-flops for staging. The protected policy memory, external flash, signature verifier, processor and pads remain outside the layout. Full-chip integration and foundry signoff remain open.
 
+A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window eightfold. Its routed layout meets 25 MHz at the typical corner with +9.286 ns setup and +0.079 ns hold slack. SRAM design-rule and transistor-level verification remain open.
+
+### Quarc Crypto
+
+Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently. Timing for the complete Crypto subsystem remains open.
+
+| SKY130 HD | [NTT modular multiplier](rtl/ntt_mulmod.sv) | [Masked noise sampler](rtl/cbd_masked.sv) | [Mask generator](rtl/mask_prng.sv) |
+| --- | :---: | :---: | :---: |
+| Routed layout | [![OpenROAD routing for the NTT modular multiplier](docs/assets/quarc_crypto_ntt_mulmod.png)](docs/assets/quarc_crypto_ntt_mulmod.png) | [![OpenROAD routing for the masked noise sampler](docs/assets/quarc_crypto_cbd_masked.png)](docs/assets/quarc_crypto_cbd_masked.png) | [![OpenROAD routing for the mask generator](docs/assets/quarc_crypto_mask_prng.png)](docs/assets/quarc_crypto_mask_prng.png) |
+| Block dimensions | 199.125 × 199.125 µm | 180.520 × 180.520 µm | 250.575 × 250.575 µm |
+| Worst setup slack at 25 MHz | +30.058 ns | +26.677 ns | +28.249 ns |
+| Worst hold slack at 25 MHz | +0.085 ns | +0.097 ns | +0.092 ns |
+
+All three layouts have zero routing and antenna violations. KLayout reported zero design-rule violations and matched each layout to its schematic.
+
+### Quarc SE
+
 The [standalone SE placement](docs/se-silicon.md#power-placement-and-clock-tree) includes 43 SRAMs and 142,396 standard cells in an exploratory 14.97 mm² window with 32 KiB of CPU RAM. The power connectivity and placement checks pass after clock synthesis and hold repair. Routing and electrical closure remain open.
 
-A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window eightfold. Its routed layout meets 25 MHz at the typical corner with +9.286 ns setup and +0.079 ns hold slack. SRAM design-rule and transistor-level verification remain open.
+### FPGA timing
+
+Separate out-of-context ECP5-85K builds exceeded the **25 MHz** target. The [RoT policy core and extended RoT](docs/rot-ecp5.md) reached **72.42 MHz** and **45.67 MHz** respectively. The [authenticated Crypto channel with packet watchdog](docs/channel.md#ecp5-integration-measurements) reached **28.69 MHz** with +5.14 ns setup slack at 25 MHz. These are post-route timing estimates. Physical board validation remains open.
 
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>
@@ -57,9 +78,10 @@ make -j1 check-asic-rot-boot
 make -j1 check-asic-rot-counter
 make -j1 render-asic-rot-counter
 scripts/asic_rot.sh render
+scripts/asic_crypto.sh
 ```
 
-The [renderer](scripts/render_rot.py) reads all four final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
+Run `scripts/asic_crypto.sh render` to recheck existing Crypto results and regenerate the images. The [renderer](scripts/render_rot.py) reads the final GDSII files and writes the PNGs in [docs/assets](docs/assets). Blue shows local interconnect and the first two metal layers, turquoise shows metal 3, and gold and copper show metals 4 and 5.
 
 </details>
 
@@ -73,7 +95,7 @@ The [renderer](scripts/render_rot.py) reads all four final GDSII files and write
 
 In the [private ML-KEM engine](docs/key-slots.md), firmware exchanges public keys, ciphertexts and status. Session shares stay in hardware. The separate C reference uses CPU memory.
 
-The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and gates AES-256-GCM application traffic on key confirmation. The complete channel service with packet watchdog [routed at 28.69 MHz](docs/channel.md#ecp5-integration-measurements) out of context on ECP5-85K, with +5.14 ns slack at 25 MHz. An [experimental Python host](docs/channel.md#experimental-python-host) verified a live exchange over simulated public ports. The protocol still needs independent review and board validation.
+The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and gates AES-256-GCM application traffic on key confirmation. An [experimental Python host](docs/channel.md#experimental-python-host) verified a live exchange over simulated public ports. The protocol still needs independent review and board validation.
 
 The standalone board remains in Manufacturing until trusted provisioning is available. The optional [ML-DSA-65 boot profile](docs/mldsa-boot.md) verifies locked firmware and gates instruction fetch in simulation. The standalone [ML-DSA-65 signer](docs/mldsa-sign.md) generates keys and produces signatures verified by OpenSSL in simulation. Persistent rollback protection, signed field updates, on-device signing and a secure host channel are [development goals](docs/ip-family.md). See the [security comparison](docs/security-comparison.md) for the limits of the current prototypes.
 
