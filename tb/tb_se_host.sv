@@ -39,7 +39,26 @@ module tb_se_host;
         if (dut.se_hold && (dut.soc.rst_n || eligible || dut.grant || miso_oe))
             $fatal(1,"processor hold");
     end
+    task automatic dirty_peripherals;
+        for (int i=0;i<32;i++) begin
+            dut.soc.u_bus.u_sha3.u_core.u_share0.mem[i]='1;
+            dut.soc.u_bus.u_sha3.u_core.u_share1.mem[i]='1;
+        end
+        for (int i=0;i<256;i++) begin
+            dut.soc.u_bus.u_ntt.u_core.gen_bank[0].u_ram.mem[i]='1;
+            dut.soc.u_bus.u_ntt.u_core.gen_bank[1].u_ram.mem[i]='1;
+        end
+    endtask
     task automatic check_clean;
+        if (!dut.soc.u_ibex.ResetAll ||
+            dut.soc.u_ibex.u_ibex_core.wb_stage_i.g_writeback_stage.rf_wdata_wb_q !== 0)
+            $fatal(1,"Ibex writeback reset");
+        for (int i=0;i<32;i++)
+            if (dut.soc.u_bus.u_sha3.u_core.u_share0.mem[i] !== 0 ||
+                dut.soc.u_bus.u_sha3.u_core.u_share1.mem[i] !== 0) $fatal(1,"SHA residue %d",i);
+        for (int i=0;i<256;i++)
+            if (dut.soc.u_bus.u_ntt.u_core.gen_bank[0].u_ram.mem[i] !== 0 ||
+                dut.soc.u_bus.u_ntt.u_core.gen_bank[1].u_ram.mem[i] !== 0) $fatal(1,"NTT residue %d",i);
         if (!cleanup_done || !dut.se_hold || !dut.se_ram_clean || dut.se_ram_fault ||
             dut.soc.u_ibex.gen_regfile_ff.register_file_i.rf_reg !== 0)
             $fatal(1,"CPU cleanup");
@@ -58,10 +77,29 @@ module tb_se_host;
         logic [137:0] saved_policy;
         tick();
         for (int i=0;i<8192;i++) dut.soc.u_bus.u_data_ram.ram.mem[i]=~i;
+        dirty_peripherals();
         if ($test$plusargs("rma"))
             dut.soc.bank0 = {~34'h3_0000_0001,34'h3_0000_0001};
         else if (!$test$plusargs("mfg"))
             dut.soc.bank0 = {~34'h2_0000_0001,34'h2_0000_0001};
+        if ($test$plusargs("sha-fault") || $test$plusargs("ntt-fault")) begin
+            if ($test$plusargs("sha-fault")) begin
+                wait(dut.soc.u_bus.sha_we);
+                wait(!dut.soc.u_bus.sha_we);
+                tick();
+                dut.soc.u_bus.u_sha3.u_core.u_share0.mem[31]='1;
+                dut.soc.u_bus.u_sha3.u_core.u_share1.mem[31]='1;
+            end else begin
+                wait(dut.soc.u_bus.ntt_done);
+                tick();
+                dut.soc.u_bus.u_ntt.u_core.gen_bank[0].u_ram.mem[255]='1;
+            end
+            repeat (17000) tick();
+            if (!fatal || !dut.se_ram_fault || !dut.se_hold || cleanup_done || measurements!=0)
+                $fatal(1,"peripheral fault handling");
+            $display("PASS peripheral readback failure blocks boot and cleanup acknowledgement");
+            $finish;
+        end
         wait(cleanup_done); check_clean();
         if ($test$plusargs("rma")) begin
             if (!dut.soc.se_wipe) $fatal(1,"missing RMA wipe");
@@ -95,6 +133,7 @@ module tb_se_host;
             tick();
             if (!dut.se_hold || dut.grant) $fatal(1,"late hold");
             for (int i=0;i<8192;i++) dut.soc.u_bus.u_data_ram.ram.mem[i]=i+1;
+            dirty_peripherals();
             wait(cleanup_done); check_clean();
             // The controller samples the low grant in the completed state.
             repeat (2) tick();

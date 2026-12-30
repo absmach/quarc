@@ -236,9 +236,11 @@ module quarc_top #(
     //   prim_ram_1p_pkg::ram_1p_cfg_t      -> [9:0]
     //   ibex_mubi_t                        -> [3:0]    (IbexMuBiOn = 4'b0101)
     // Unused outputs are left unconnected.
-    // Configuration: lowRISC's supported maxperf-pmp-bmbalanced. Change it only
-    // to another configuration that ibex_configs.yaml lists as supported.
+    // Base configuration is lowRISC maxperf-pmp-bmbalanced.
     ibex_top #(
+`ifdef QUARC_SE_HOST
+        .QuarcResetAll(1'b1),
+`endif
         .RegFile        (IBEX_REGFILE),
         .RV32M          (3),           // RV32MSingleCycle
         .RV32B          (1),           // RV32BBalanced

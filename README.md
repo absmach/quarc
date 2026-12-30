@@ -48,7 +48,7 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 
 - **RoT** supplies boot and lifecycle policy. Embedded Crypto accepts those decisions from the trusted host fabric.
 - **Crypto** runs without a processor. Signing, encrypted sessions and the private random generator have [separate evaluation builds](#features-and-verification).
-- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The [SE host simulation](docs/se-integration.md#se-host-profile) boots Ibex, enrolls a volatile identity and exchanges encrypted status over SPI. An injected CPU alert revokes the session. The [alert controller](docs/se-integration.md#host-alerts-and-cleanup) holds Ibex in reset while five channel clients clean up and hardware overwrites and verifies 32 KiB of private RAM.
+- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The [SE host simulation](docs/se-integration.md#se-host-profile) boots Ibex, enrolls a volatile identity and exchanges encrypted status over SPI. An injected CPU alert revokes the session. The [alert controller](docs/se-integration.md#host-alerts-and-cleanup) holds Ibex in reset while five channel clients clean up. Hardware overwrites and verifies 32 KiB of private RAM, both CPU SHA-3 shares and all 512 CPU NTT coefficients.
 
 **Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 

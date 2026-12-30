@@ -233,11 +233,20 @@ test-se-status: $(SE_STATUS_SIM)
 	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
 
-SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_ram.sv rtl/se/quarc_se_alert.sv rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
-SE_HOST_SOC := $(IBEX_V) $(filter-out $(KEM_SV),$(SYS_SV))
+# Keep the upstream checkout and the standard Ibex conversion unchanged.
+SE_IBEX_SV := $(filter-out $(IBEX_DIR)/rtl/ibex_top.sv,$(IBEX_SV)) build/se_ibex_top.sv
+build/se_ibex_top.sv: $(IBEX_DIR)/rtl/ibex_top.sv scripts/se_ibex.py | build
+	python3 scripts/se_ibex.py $< $@
+build/se-ibex.v: $(SE_IBEX_SV) $(IBEX_PKG) $(IBEX_TECH)
+	$(call convert_ibex,$(SE_IBEX_SV))
+
+SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_peripheral_scrub.sv \
+	rtl/se/quarc_se_ram.sv rtl/se/quarc_se_alert.sv \
+	rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
+SE_HOST_SOC := build/se-ibex.v $(filter-out $(KEM_SV),$(SYS_SV))
 SE_HOST_FLAGS := -DQUARC_SE_HOST -DQUARC_SE_ADMISSION -Irtl -f $(CHANNEL_FILELIST)
 .PHONY: lint-se-host
-lint-se-host: $(IBEX_V)
+lint-se-host: build/se-ibex.v
 	verilator --lint-only -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD --top-module quarc_se_host \
 		-DQUARC_SIM $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL)
 
@@ -250,10 +259,18 @@ $(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) 
 .PHONY: test-se-host
 test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
+	$(SE_HOST_SIM) +sha-fault
+	$(SE_HOST_SIM) +ntt-fault
 	$(SE_HOST_SIM) +rma
 	$(SE_HOST_SIM) +mfg
 	$(SE_HOST_SIM) +restart
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
+
+.PHONY: test-se-peripheral-scrub
+test-se-peripheral-scrub: rtl/se/quarc_se_peripheral_scrub.sv tb/tb_se_peripheral_scrub.sv | build
+	verilator --lint-only -Wall $<
+	iverilog -g2012 -s tb_se_peripheral_scrub -o build/se-peripheral-scrub.vvp $^
+	vvp build/se-peripheral-scrub.vvp
 
 .PHONY: test-se-ram
 test-se-ram: rtl/data_ram.sv rtl/se/quarc_se_ram.sv tb/tb_se_ram.sv | build

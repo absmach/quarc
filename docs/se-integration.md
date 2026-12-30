@@ -143,7 +143,7 @@ a device-wide fault.
 | `exchange_clean` | Handshake and X25519 state machines idle |
 | `slot_clean` | Session derivation and traffic key slot idle |
 | `gcm_clean` | AES-GCM quarantine sweep finished |
-| `ram_clean` | Every processor RAM word overwritten and read back as zero while Ibex is reset |
+| `ram_clean` | Processor RAM, both CPU SHA-3 shares and both CPU NTT banks overwritten and verified zero |
 
 The controller requires all six inputs together on two consecutive
 clock edges while isolated. A client that withdraws completion prevents
@@ -165,6 +165,17 @@ An interrupted sweep restarts at word zero. At 25 MHz the 32 KiB pass
 takes 16,385 clocks (about 655 µs), excluding other clients and release
 qualification. The compact RAM test covers 16 KiB separately.
 
+The [peripheral controller](../rtl/se/quarc_se_peripheral_scrub.sv)
+runs in parallel with processor RAM cleanup. It overwrites all 64
+half-lanes in each CPU SHA-3 share, including unused addresses. It
+checks both shares independently so equal nonzero values cannot cancel.
+It also starts the CPU NTT's existing wipe operation, waits for completion
+and reads all 512 coefficients through the client port. Each response
+gets its own cycle because the read pointer advances on that edge.
+The controller suppresses the wipe interrupt to Ibex and returns the
+NTT to reset. A missing request acknowledgement or failed readback
+latches a fault. A stalled wipe trips the aggregate deadline.
+
 `cleanup_done` is sampled while the processor is held. It can coexist
 with a latched fatal alert and never grants access. For a nonfatal
 revocation, keep `authorized` low through a rising edge with
@@ -183,12 +194,17 @@ Erasing them would lose the security policy. The channel has no retained
 key backend in this build. The separate retained-slot and encrypted
 record prototypes require their own erasure handshake before integration.
 
-The host uses the flip-flop register file. Simulation inspects its
-architectural registers during reset and checks the PMP configuration
-after boot. The Ibex configuration does not enable ResetAll. Internal
-pipeline remnants, other peripheral memories, external NVM and physical
-erasure verification remain outside the cleanup claim. The default
-firmware, board image and APB profile retain their existing behavior.
+Only the SE host build enables Ibex's existing `ResetAll` logic for
+fetch, prefetch, FIFO and writeback registers. The [build adapter](../scripts/se_ibex.py)
+exposes this option in a generated copy of `ibex_top.sv` before conversion.
+It checks the two upstream declarations it changes. The upstream checkout,
+default FPGA image and APB profile remain unchanged. Lockstep and bus
+integrity are disabled in this configuration.
+
+Simulation checks the flip-flop register file and writeback data during
+reset and the PMP policy after boot. These checks cover selected registers
+and the listed memories. Public SPI buffers are invalidated logically.
+Whole-chip physical erasure and external NVM remain unverified.
 
 ## Implementation and acceptance order
 
@@ -217,7 +233,7 @@ firmware, board image and APB profile retain their existing behavior.
 ## Reproduction
 
 ```sh
-make -j1 test-se-spi test-se-alert test-se-ram
+make -j1 test-se-spi test-se-alert test-se-ram test-se-peripheral-scrub
 make -j1 formal-se_admission formal-se_enrollment formal-se_alert
 make -j1 test-se-host
 make -j1 test-se-admission test-se-crypto SIM=verilator
@@ -229,7 +245,11 @@ uses deterministic entropy, a test owner and simulated out-of-band
 enrollment. It runs the [Python exchange](../tb/test_se_status.py) over SPI
 and injects an Ibex alert with an encrypted response pending. It checks
 aggregate completion and directly inspects the session key registers
-and pin outputs. The [controller test](../tb/tb_se_alert.sv) stalls each
+and pin outputs. It seeds the CPU memories before startup and restart,
+then injects SHA-3 and NTT readback errors in separate runs. The
+[peripheral test](../tb/tb_se_peripheral_scrub.sv) checks interrupted
+cleanup, missing acknowledgement, delayed completion and a nonzero
+final coefficient. The [controller test](../tb/tb_se_alert.sv) stalls each
 client individually. The [alert proof](../formal/se_alert.sv) uses a
 three-bit deadline with arbitrary completion inputs. Admission and
 enrollment have separate proofs. Keep processor-level assurance, independent review

@@ -30,6 +30,11 @@
 `timescale 1ns/1ps
 
 module sha3_masked (
+`ifdef QUARC_SE_HOST
+    input wire scrub, scrub_we,
+    input wire [5:0] scrub_addr,
+    output wire scrub_bad,
+`endif
     input  wire         clk,
     input  wire         rst_n,
     input  wire         bus_req,
@@ -243,11 +248,20 @@ module sha3_masked (
         .ready(core_ready || s_we || (acc && rd_rnd)), .rnd(rnd)
     );
 
+`ifdef QUARC_SE_HOST
+    // Compare each share independently, including equal nonzero shares.
+    assign scrub_bad = core_busy || |sr0 || |sr1;
+`else
+    localparam bit scrub = 0, scrub_we = 0;
+    localparam logic [5:0] scrub_addr = 0;
+`endif
     keccak_masked u_core (
         .clk(clk), .rst_n(rst_n),
         .start(start), .busy(core_busy), .done(core_done),
-        .s_we(s_we), .s_xor(st != CLEAR), .s_addr(s_addr),
-        .s_wdata0(d0 ^ rnd[31:0]), .s_wdata1(d1 ^ rnd[31:0]),
+        .s_we(scrub ? scrub_we : s_we), .s_xor(!scrub && st != CLEAR),
+        .s_addr(scrub ? scrub_addr : s_addr),
+        .s_wdata0(scrub ? 32'b0 : d0 ^ rnd[31:0]),
+        .s_wdata1(scrub ? 32'b0 : d1 ^ rnd[31:0]),
         .s_rdata0(sr0), .s_rdata1(sr1),
         .rnd_valid(rnd_valid), .rnd_ready(core_ready), .rnd(rnd)
     );

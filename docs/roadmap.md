@@ -35,8 +35,10 @@ The SE uses the same policy primitives with its own boot sequence.
   across five channel clients. Test stalled cleanup, escalation and reauthorization.
 - [x] Hold Ibex in reset through [RAM overwrite and readback](se-integration.md#processor-reset-and-verified-ram-cleanup).
   Verify RMA acknowledgement, policy retention, fresh measured boot and PMP after restart.
-- [ ] Audit residual processor and peripheral state. Require erasure confirmation
-  from any retained key backend before enabling it in the host profile.
+- [x] Enable Ibex pipeline reset in the host build and verify cleanup of both
+  CPU SHA-3 shares and all 512 CPU NTT coefficients.
+- [ ] Require erasure confirmation from any retained key backend before
+  enabling it in the host profile.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.
 
 ## ASIC implementation

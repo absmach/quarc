@@ -317,7 +317,27 @@ module quarc_bus #(
     logic [31:0] sha3_rdata;
     logic        sha3_irq;
 
+`ifdef QUARC_SE_HOST
+    wire ram_clean, ram_fault, peripheral_clean, peripheral_fault;
+    wire sha_we, sha_bad, ntt_enable, ntt_req, ntt_we, scrub_ack;
+    wire [5:0] sha_addr;
+    wire [31:0] scrub_rdata;
+    wire ntt_done;
+    assign ntt_irq = !se_hold && ntt_done;
+    assign se_ram_clean = ram_clean && peripheral_clean;
+    assign se_ram_fault = ram_fault || peripheral_fault;
+    quarc_se_peripheral_scrub scrubber (
+        .clk, .por_n(se_por_n), .hold(se_hold),
+        .clean(peripheral_clean), .fault(peripheral_fault),
+        .sha_we, .sha_addr, .sha_bad, .ntt_enable, .ntt_req, .ntt_we,
+        .ntt_ack(scrub_ack), .ntt_done, .ntt_rdata(scrub_rdata)
+    );
+`endif
+
     sha3_masked u_sha3 (
+`ifdef QUARC_SE_HOST
+        .scrub(se_hold), .scrub_we(sha_we), .scrub_addr(sha_addr), .scrub_bad(sha_bad),
+`endif
         .clk       (clk),
         .rst_n     (rst_n),
         .bus_req   (sha3_pend),
@@ -332,16 +352,23 @@ module quarc_bus #(
     // ── NTT (base 0x1000_0800) ───────────────────────────────────────────────
     ntt u_ntt (
         .clk       (clk),
+`ifdef QUARC_SE_HOST
+        .rst_n     (se_hold ? se_por_n && ntt_enable : rst_n),
+        .bus_req   (!se_hold && data_gnt && ntt_sel),
+        .c_req(ntt_req), .c_we(ntt_we), .c_addr(ntt_we ? 8'h00 : 8'h08),
+        .c_wdata(32'h14), // START | OpWipe
+        .c_rdata(scrub_rdata), .c_ack(scrub_ack), .irq_done(ntt_done),
+`else
         .rst_n     (rst_n),
         .bus_req   (data_gnt && ntt_sel),
+        .c_req(1'b0), .c_we(1'b0), .c_addr(8'h00), .c_wdata(32'h0),
+        .c_rdata(), .c_ack(), .irq_done(ntt_irq),
+`endif
         .bus_we    (data_we),
         .bus_addr  (data_addr[7:0]),
         .bus_wdata (data_wdata),
         .bus_rdata (ntt_rdata),
-        .bus_ack   (ntt_ack),
-        .c_req     (1'b0), .c_we(1'b0), .c_addr(8'h00), .c_wdata(32'h0),
-        .c_rdata   (), .c_ack(),
-        .irq_done  (ntt_irq)
+        .bus_ack   (ntt_ack)
     );
 
     // ── TRNG (base 0x1000_0500) ──────────────────────────────────────────────
@@ -631,7 +658,7 @@ module quarc_bus #(
 
 `ifdef QUARC_SE_HOST
     quarc_se_ram #(.Compact(Compact)) u_data_ram (
-        .por_n(se_por_n), .hold(se_hold), .clean(se_ram_clean), .fault(se_ram_fault),
+        .por_n(se_por_n), .hold(se_hold), .clean(ram_clean), .fault(ram_fault),
 `else
     data_ram #(.Compact(Compact)) u_data_ram (
 `endif
