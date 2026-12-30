@@ -7,7 +7,8 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 
 | Document                                                         | Contents                                                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [crypto-layout.md](crypto-layout.md) | Full APB service placement, SRAM footprint and timing limits on SKY130 HD |
+| [crypto-core.md](crypto-core.md) | CPU-independent APB4 ML-KEM service and integration contract |
+| [crypto-layout.md](crypto-layout.md) | SE development reference with Ibex, SRAM placement and timing limits on SKY130 HD |
 | [key-record.md](key-record.md) | Encrypted ML-KEM key records, protected metadata and power-loss tests |
 | [crypto-random.md](crypto-random.md) | Private SHA-256 conditioner, HMAC_DRBG and FPGA evaluation |
 | [crypto-first.md](crypto-first.md) | RoT, Crypto and software work without hardware, then physical qualification |
@@ -16,7 +17,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [se-silicon.md](se-silicon.md) | Standalone product strategy, shuttle fit, measured operation cycles and ASIC clock sweep |
 | [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |
 | [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |
-| [crypto-package.md](crypto-package.md) | Build and verify the Crypto reference SoC evaluation archive |
+| [crypto-package.md](crypto-package.md) | CPU-independent APB and channel archives, plus the SE development reference |
 | [guides/ulx3s-policy.md](guides/ulx3s-policy.md) | Standalone SE FPGA with SPI F-RAM and modeled OTP |
 | [guides/ulx3s-crypto.md](guides/ulx3s-crypto.md) | ULX3S Crypto APB loopback, simulation and LED results |
 | [crypto-mailbox.md](crypto-mailbox.md) | Draft APB4 host interface, private service handshake and verification |

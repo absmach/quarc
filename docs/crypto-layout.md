@@ -1,8 +1,8 @@
-# Quarc Crypto APB service on SKY130 HD
+# SE development reference on SKY130 HD
 
-This experiment places the full digital [APB service](crypto-mailbox.md)
+This historical experiment places the [Ibex APB reference](crypto-mailbox.md)
 from the [Crypto evaluation baseline](crypto-baseline.md) in one OpenROAD
-database. The top is `quarc_top` with `QUARC_CRYPTO`. It includes Ibex with
+database. It is an SE integration study. It measures neither the [CPU-independent Crypto core](crypto-core.md) nor a complete standalone SE. The top is `quarc_top` with `QUARC_CRYPTO`. It includes Ibex with
 16 PMP regions, the measured 32 KiB service ROM, 32 KiB of data RAM, the
 mailbox, the private ML-KEM engine and storage for eight volatile key slots. The default generation mask permits slots 1–7.
 
@@ -12,7 +12,7 @@ signing have separate integration profiles. The ASIC memory bindings use
 future analog sources. No FPGA oscillators, analog sources, pads or package
 are included.
 
-[![KLayout view of the placed Crypto service](assets/quarc_crypto_service.png)](assets/quarc_crypto_service.png)
+[![KLayout view of the placed Ibex reference](assets/quarc_crypto_service.png)](assets/quarc_crypto_service.png)
 
 ## Reading the layout
 
@@ -50,7 +50,7 @@ after clock synthesis and insertion of 8,166 hold buffers. The typical
 corner with estimated placement parasitics gave **+6.1777 ns setup**
 and **−2.4351 ns hold** slack. The worst hold path starts at
 `slot_mask[6]`. The report also lists 3,502 slew and 63 capacitance
-violations. **The service has not closed timing.**
+violations. **The Ibex reference has not closed timing.**
 
 The diagnostic global route generated guides for 157,401 nets with
 16.60 m of estimated wire. OpenROAD used 29.99% of available routing

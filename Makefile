@@ -172,7 +172,7 @@ sp80022: drbg-collect
 # ---------------------------------------------------------------------------
 SOC_TESTS := sha3 ntt ram pmp mlkem mlkem-sw
 SOC_CHECKS := test-policy-soc test-boot-soc test-boot-fail-soc $(addprefix test-,$(addsuffix -soc,$(SOC_TESTS)))
-test-soc: $(SOC_CHECKS) test-leakage-fw
+test-soc: $(SOC_CHECKS) test-se-admission test-leakage-fw
 	@echo "ALL SOC TESTS PASSED"
 # The positive and rejection benches both boot the default image.
 test-boot-soc test-boot-fail-soc: $(FW_HEX) $(FW_HEX).pin
@@ -201,6 +201,20 @@ $(LEAK_FW_TESTS): test-leakage-fw-%: $(LEAK_FW) fw/boot_leak.hex fw/boot_leak.he
 build/boot-v2.hex build/boot-v2.hex.pin &: $(FW_HEX) $(FW_HEX).pin scripts/pack_boot.py | build
 	$(MAKE) -C fw build/boot_phase0.bin
 	python3 scripts/pack_boot.py --version 2 fw/build/boot_phase0.bin build/boot-v2.hex
+
+.PHONY: test-se-admission sim-se-admission
+SE_ADMISSION_SIM = $(if $(filter verilator,$(SIM)),build/vl/se-admission/Vtb_se_admission,vvp build/sim_se-admission.vvp)
+test-se-admission: $(SOC_SIM) $(FW_HEX) $(FW_HEX).pin | build
+	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
+	verilator --lint-only -Wall rtl/se/quarc_se_admission.sv
+	@sh scripts/check_sim.sh se-admission $(MAKE) --no-print-directory sim-se-admission
+	@sh scripts/check_sim.sh se-mfg $(SE_ADMISSION_SIM) +mfg
+	@sh scripts/check_sim.sh se-badrom $(SE_ADMISSION_SIM) +badrom
+	@sh scripts/check_sim.sh se-corrupt $(SE_ADMISSION_SIM) +corrupt
+
+sim-se-admission: SIM_OPT = -O2
+sim-se-admission: $(SOC_SIM) $(FW_HEX) $(FW_HEX).pin | build
+	$(call run-sim,se-admission,tb_se_admission,-DQUARC_SE_ADMISSION $(SOC_SIM) rtl/se/quarc_se_admission.sv tb/tb_se_admission.sv)
 
 test-policy-soc: build/boot-v2.hex.pin
 sim-policy-soc: $(SOC_SIM) build/boot-v2.hex.pin
@@ -239,7 +253,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
+formal: formal-se_admission formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
 	sby -f formal/request.sby
 	sby -f formal/keccak.sby
 	sby -f formal/trng_health.sby
@@ -361,6 +375,7 @@ test-rot-rom-ibex: rot-rom $(IBEX_V)
 	build/vl/rot-rom/Vtb_rot_rom
 
 include ip/crypto/targets.mk
+include ip/crypto/core.mk
 
 # Optional full Crypto reference SoC, including both private generators.
 SIGN_SOC_RTL := $(filter-out $(RANDOM_SV),$(MANAGED_SIGN))
@@ -656,11 +671,17 @@ package-channel:
 test-channel-package:
 	python3 scripts/package_channel.py --test
 
-.PHONY: package-crypto test-crypto-package
+.PHONY: package-crypto test-crypto-package package-se-reference test-se-reference-package
 package-crypto:
-	python3 scripts/package_crypto.py
+	python3 scripts/package_crypto_core.py
 
 test-crypto-package:
+	python3 scripts/package_crypto_core.py --test
+
+package-se-reference:
+	python3 scripts/package_crypto.py
+
+test-se-reference-package:
 	python3 scripts/package_crypto.py --test
 
 .PHONY: timing-mldsa-boot timing-mldsa-recovery

@@ -211,3 +211,17 @@ A proof establishes its written properties under its assumptions. Hardware
 validation requires the actual storage, clocks, reset, memory and debug
 paths. Record each separately. Evaluate authority and reset crossings again
 whenever a port, clock domain, memory map or implementation technology changes.
+
+## D12. Keep embedded Crypto independent of a processor — adopted
+
+The [embedded APB core](crypto-core.md) sequences commands in hardware.
+SE owns the private Ibex, PMP, firmware, boot ROM and processor data RAM.
+The private engine, working memories and key enforcement remain reusable
+Crypto RTL. Both integrations use the same public mailbox format.
+
+The original Ibex service remains an SE reference for regression and
+physical experiments. Preserve its measurements under that configuration.
+The [package test](crypto-package.md) checks an explicit source allowlist
+and runs the APB vectors from an isolated archive without processor
+sources or firmware. Use the independent top for future Crypto FPGA
+and ASIC measurements. Record the top and build options with each result.

@@ -1,13 +1,30 @@
 # Quarc Crypto evaluation archives
 
-Choose the [authenticated channel](#standalone-authenticated-channel) for a CPU-independent session service or the [reference SoC](#reference-soc) for the Ibex mailbox and APB driver. Both are evaluation builds.
+## Embedded Crypto
+
+The default archive contains the [CPU-independent APB4 service](crypto-core.md).
+Run `make -j1 test-crypto-package` with Git, GNU Make, Python 3.12+, coreutils,
+Verilator 5 and a C++ compiler. The test checks the reviewed RTL allowlist,
+rebuilds the archive twice, verifies checksums in an isolated extraction
+and runs the ML-KEM known-answer and ownership tests. Use `make package-crypto`
+to create `build/dist/quarc-crypto-0.2.0-draft.1.tar.gz` without testing.
+
+Compile [quarc_crypto.f](../rtl/crypto/quarc_crypto.f) with top
+`quarc_crypto`. No processor checkout or firmware toolchain is required.
+The APB word format and C99 interface are shared with the historical
+reference. The hardware top has different reset, entropy and authority
+ports. The [authenticated channel](#standalone-authenticated-channel)
+remains a separate CPU-independent archive.
 
 ## Reference SoC
 
-Run `make -j1 test-crypto-package` from the Quarc root. The command creates
+SE development retains the Ibex and PMP integration as a regression
+reference under the original 0.1 archive name and RTL list.
+
+Run `make -j1 test-se-reference-package` from the Quarc root. The command creates
 `build/dist/quarc-crypto-0.1.0-draft.1.tar.gz` and a SHA-256 sidecar. It
 requires the pinned Ibex submodule, Git, Python 3.12 or later, GNU Make,
-coreutils, sv2v, Icarus, Verilator and host C99 and C++ compilers. Use `make package-crypto` for assembly
+coreutils, sv2v, Icarus, Verilator and host C99 and C++ compilers. Use `make package-se-reference` for assembly
 alone. The version identifies an evaluation draft. It does not imply a
 release tag, security certification or compatibility guarantee.
 

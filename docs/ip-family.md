@@ -55,7 +55,7 @@ A chip team should be able to answer three questions before choosing a profile.
 | Profile | Primary consumer | Included responsibility | Integration dependency | Current evidence |
 | --- | --- | --- | --- | --- |
 | **Quarc RoT** | SoCs with an existing CPU | Boot authorization, lifecycle eligibility, rollback, protected storage protocol, debug denial, trial and commit | Immutable entry, verifier, trusted storage, access controls and reset supervisor | Four-file draft, isolated simulation, lint and [wrapper safety proof](rot.md#wrapper-proof-scope) |
-| **Quarc Crypto** | SoCs needing private key operations | Key usage enforcement, slots, ML-KEM-768, accelerator datapaths, entropy interface and zeroization | Trusted commands, suitable entropy, private session consumer and platform isolation | [APB4 mailbox](crypto-mailbox.md) connected through private Ibex to the slot enforcer and engine in the reference SoC |
+| **Quarc Crypto** | SoCs needing private key operations | Key usage enforcement, slots, ML-KEM-768, accelerator datapaths, entropy interface and zeroization | Trusted commands, suitable entropy, private session consumer and platform isolation | [CPU-independent APB4 controller](crypto-core.md) connected directly to the slot enforcer and ML-KEM engine |
 | **Quarc SE** | Products needing an independent security processor or companion chip | Dedicated Ibex, PMP, private memories, boot policy, key services and ultimately device identity, provisioning and host channel | Board or silicon platform, secure manufacturing, protected storage, physical validation and host integration | FPGA SoC, fixed ROM measurement, retained policy, simulated private operations and routed builds |
 
 ## Three cumulative product configurations
@@ -133,8 +133,9 @@ service interface, driver examples, reference vectors, policy and error
 tables, memory and entropy requirements, and proofs for command isolation.
 Demonstrate the composed profile with boot gating, rejected commands, abort,
 reset and wipe. Document leakage and fault evaluation separately from
-functional correctness. Keep the existing private Ibex design while evaluating
-whether a smaller adapter can meet identical enforcement requirements.
+functional correctness. Keep the private Ibex implementation as an SE regression reference.
+The embedded core must build and run without CPU RTL, a boot ROM, processor
+data RAM or service firmware.
 
 ### Quarc SE — standalone secure element
 
@@ -162,7 +163,7 @@ for service.
 
 | Capability | RoT | Crypto | SE |
 | --- | --- | --- | --- |
-| CPU and memory protection | Host CPU, immutable ROM, locked memory protection and system fabric enforcement | Private sequencer and locked PMP in current plan | Dedicated Ibex, PMP and private memory |
+| CPU and memory protection | Host CPU, immutable ROM, locked memory protection and system fabric enforcement | Hardware sequencer and host fabric isolation | Dedicated Ibex, PMP and private memory |
 | Boot measurement | External trusted verifier over locked program RAM | Inherit RoT, platform supplies measurement in the v1 component plan | Fixed 32 KiB ROM and SHA3-256 today |
 | Firmware signatures | Required for production, external verifier in draft | Optional ML-DSA-65 verification profile | Signed updates planned, ML-DSA-65 hardware goal |
 | Lifecycle, rollback and debug | Shared policy, Locked only and debug off in draft | Inherit RoT and enforce per-slot permissions | Manufacturing prototype, lifecycle-gated KEM and rollback |
@@ -288,10 +289,9 @@ The [RoT evaluation archive](rot-package.md) packages the core and optional
 storage controller with separate compile lists. Its draft identifier is
 independent of release tags and the firmware rollback floor.
 
-The [Crypto evaluation archive](crypto-package.md) ships the current
-fixed-ROM reference configuration, private service firmware, APB example,
-proofs and a pinned external Ibex dependency. Its scope is narrower than
-the complete Crypto profile described above.
+The [Crypto evaluation archive](crypto-package.md) ships the APB hardware
+controller and private engine. The Ibex reference archive is maintained
+separately for SE development and comparison against firmware dispatch.
 
 Use independent profile versions. Proposed first RoT tag is `rot-v0.1.0`.
 It has not been issued. A versioned module name identifies a port family.

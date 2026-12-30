@@ -1,4 +1,4 @@
-# Quarc Crypto reference SoC
+# Ibex APB reference for Quarc SE development
 
 Evaluation draft 0.1.0-draft.1 includes the SystemVerilog APB4 service,
 private Ibex integration, measured service ROM sources, locked PMP setup,

@@ -13,6 +13,17 @@ and RoT. See the [IP family strategy](ip-family.md) for portfolio decisions
 and the [embedded RoT contract](rot.md) for the CPU-independent interface.
 The SE uses the same policy primitives with its own boot sequence.
 
+## Standalone SE integration
+
+- [x] Define the [integration sequence](se-integration.md) and bind the
+  platform admission gate to Ibex alerts, boot confirmation, policy and
+  lifecycle. Prove the gate and test Locked, Manufacturing, corrupt
+  storage and rejected-image boots with Ibex.
+- [ ] Define the versioned SPI transaction contract and verify the
+  SystemVerilog transport before connecting the authenticated dispatcher.
+- [ ] Bind platform eligibility to trusted enrollment and session grants.
+  Verify that loss of eligibility cancels commands and starts cleanup.
+
 ## ASIC implementation
 
 - [x] Route the [RoT policy core](rot-asic.md) on SKY130 HD at 25 MHz.

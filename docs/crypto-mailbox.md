@@ -1,11 +1,12 @@
 # Quarc Crypto APB4 mailbox
 
 The [SystemVerilog mailbox](../rtl/crypto/quarc_crypto_mailbox.sv) implements
-the public host interface for one outstanding ML-KEM-768 operation. The
-private [Ibex command page](key-slots.md) remains behind the service boundary.
-The optional `QUARC_CRYPTO` build connects APB to a private Ibex service,
-the existing slot enforcer and the hardware engine. The default SE build
-keeps its original ports and address map.
+the public host interface for one outstanding ML-KEM-768 operation. The embedded top
+`quarc_crypto` uses a hardware sequencer, slot enforcer and hardware engine.
+See `docs/crypto-core.md` in the repository for the CPU-independent contract.
+The optional `QUARC_CRYPTO` build of `quarc_top` is the historical
+Ibex reference for SE development.
+The default SE build keeps its original ports and address map.
 
 ## Draft host contract
 

@@ -6,6 +6,11 @@ SE development can proceed against these interfaces. Keep the two
 archive identifiers at `0.1.0-draft.1`. The milestone carries no release
 tag, certification, production approval or guarantee of wire compatibility.
 
+The Ibex APB service below is the historical baseline retained for SE.
+The current embedded APB core uses [hardware dispatch](crypto-core.md).
+Use [the new package targets](crypto-package.md) on current main.
+The reproduction commands below apply to the pinned baseline.
+
 ## Integration boundary
 
 | Profile | Interface frozen for SE evaluation | Evidence and limits |

@@ -77,6 +77,10 @@ module quarc_top #(
     output wire fram_cs_n, fram_sck, fram_mosi,
     input wire fram_miso,
 `endif
+`ifdef QUARC_SE_ADMISSION
+    // Internal status for the SE supervisor. Never a command grant.
+    output wire se_eligible_o, se_fault_o,
+`endif
     input  wire         clk_25mhz,
     input  wire         uart_rx,
     output logic        uart_tx,
@@ -182,6 +186,11 @@ module quarc_top #(
     logic        irq_timer;
     logic        irq_external;
 
+`ifdef QUARC_SE_ADMISSION
+    wire [2:0] se_cpu_alert;
+    wire [1:0] se_lifecycle;
+    wire se_lc_fault, se_transition, se_wipe;
+`endif
     // Ibex core
     // After sv2v conversion, struct-typed ports become flat bit vectors:
     //   prim_ram_1p_pkg::ram_1p_cfg_t      -> [9:0]
@@ -246,9 +255,15 @@ module quarc_top #(
         .double_fault_seen_o       (),
 
         .fetch_enable_i            (4'b0101), // IbexMuBiOn
+`ifdef QUARC_SE_ADMISSION
+        .alert_minor_o             (se_cpu_alert[0]),
+        .alert_major_internal_o    (se_cpu_alert[1]),
+        .alert_major_bus_o         (se_cpu_alert[2]),
+`else
         .alert_minor_o             (),
         .alert_major_internal_o    (),
         .alert_major_bus_o         (),
+`endif
         .core_sleep_o              ()
     );
 
@@ -357,6 +372,15 @@ module quarc_top #(
         .bus_rdata(), .bus_ack(), .bus_err()
     );
     assign data_gnt = rst_n && bus_gnt;
+`ifdef QUARC_SE_ADMISSION
+    quarc_se_admission u_se_admission (
+        .clk, .cold_n(por_n), .run(rst_n), .confirmed, .boot_failed,
+        .policy_ready, .policy_fault(policy_error), .policy_state,
+        .lifecycle_state(se_lifecycle), .lifecycle_fault(se_lc_fault),
+        .transition(se_transition), .wipe(se_wipe), .cpu_alert(se_cpu_alert),
+        .eligible(se_eligible_o), .fault(se_fault_o)
+    );
+`endif
 
 `ifdef QUARC_REGISTER_FETCH
     wire fetch_req, fetch_valid, fetch_err;
@@ -407,6 +431,9 @@ module quarc_top #(
         .version_floor(version_floor), .image_version(measured_version),
         .boot_confirmed(confirmed), .boot_confirm(boot_confirm),
         .policy_ready(policy_ready), .policy_done(store_done), .policy_state(policy_state),
+`ifdef QUARC_SE_ADMISSION
+        .se_lifecycle, .se_lc_fault, .se_transition, .se_wipe,
+`endif
         .lc_advance(lc_advance),
 `ifdef QUARC_CRYPTO
         .lc_transition(lc_transition && !timeout_o), .lc_authorized(lc_authorized),

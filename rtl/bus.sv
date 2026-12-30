@@ -79,6 +79,10 @@ module quarc_bus #(
     input wire boot_confirmed,
     output wire boot_confirm,
 
+`ifdef QUARC_SE_ADMISSION
+    output wire [1:0] se_lifecycle,
+    output wire se_lc_fault, se_transition, se_wipe,
+`endif
     // Trusted provisioning interface, separate from the CPU data bus.
     input wire policy_ready, policy_done,
     input wire [1:0] policy_state,
@@ -204,6 +208,12 @@ module quarc_bus #(
     wire kem_idle, slot_valid, kem_commit;
     wire service_allowed, service_busy, service_sel, service_ack, service_err;
     wire [31:0] service_rdata;
+`ifdef QUARC_SE_ADMISSION
+    assign se_lifecycle = lc_state;
+    assign se_lc_fault = lc_fault;
+    assign se_transition = lc_transition || lc_pending;
+    assign se_wipe = lc_wipe;
+`endif
     wire policy_match = policy_ready && policy_state == lc_state;
     wire blocked = !policy_match || !boot_confirmed || lc_fault || lc_state == 3;
     wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5) && !blocked;

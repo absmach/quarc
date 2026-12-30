@@ -21,14 +21,34 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 | Configuration | What it provides | Start here |
 | --- | --- | --- |
 | **Quarc RoT** | CPU-independent boot authorization, lifecycle control and rollback protection. The host supplies trusted verification and protected storage. | [Integration contract](docs/rot.md) · [Evaluation package](docs/rot-package.md) |
-| **Quarc Crypto** | An APB4 service for ML-KEM-768 with private Ibex, memory and key slots. A separate authenticated channel runs without a CPU. | [v0.1 baseline](docs/crypto-baseline.md) · [Evaluation archives](docs/crypto-package.md) |
-| **Quarc SE** | A standalone FPGA prototype with its own Ibex, fixed-ROM boot checks and 16 locked PMP regions. | [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
+| **Quarc Crypto** | CPU-independent ML-KEM-768 over APB4 with hardware command sequencing and private key slots. The authenticated channel is a separate RTL configuration. | [Hardware interface](docs/crypto-core.md) · [Evaluation archives](docs/crypto-package.md) |
+| **Quarc SE** | Standalone secure element with a dedicated Ibex, fixed-ROM boot checks and 16 locked PMP regions. | [SE integration](docs/se-integration.md) · [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
+
+### Component ownership
+
+RoT and Crypto integrate into a host SoC without a dedicated CPU. SE owns the processor, private memory and firmware. This table describes the target architecture. **Inherited** marks capabilities supplied by a shared core. The [verification summary](#features-and-verification) distinguishes integrated paths from separate evaluation builds.
+
+| Component | RoT | Crypto | SE |
+| --- | :---: | :---: | :---: |
+| Boot guard | Core | Inherited policy | Inherited |
+| Lifecycle and anti-rollback | Core | Inherited policy | Inherited |
+| ML-KEM-768 and ML-DSA-65 | — | Core family | Inherited |
+| AES-256-GCM, X25519 and HKDF | — | Core family | Inherited |
+| TRNG interface, conditioning and HMAC_DRBG | — | Optional | Inherited |
+| Hardware key slots | — | Core | Inherited |
+| Hardware command controller | — | Core | Integration pending |
+| Dedicated Ibex and locked PMP | — | — | SE |
+| Private boot ROM and 32 KiB processor RAM | — | — | SE |
+| Private firmware | — | — | SE |
+| External host SPI | — | — | SE, authentication pending |
+
+The host supplies trusted boot and lifecycle decisions to embedded Crypto. Its APB controller uses the existing ML-KEM engine and slot enforcer. The SE integration retains the processor-based reference path while the hardware controller is validated.
 
 **Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 
 ## Physical design
 
-Select any layout to inspect the wiring at full resolution. The KLayout views use independent scales. The RoT gallery and Crypto detail views show routed GDSII. The full Crypto service view shows placement and power distribution.
+Select any layout to inspect the wiring at full resolution. The KLayout views use independent scales. The RoT gallery and Crypto detail views show routed GDSII. The SE reference view shows placement and power distribution.
 
 ### Quarc RoT
 
@@ -56,24 +76,7 @@ A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window e
 
 ### Quarc Crypto
 
-The [complete Crypto APB service](docs/crypto-layout.md) brings Ibex, PMP, the measured boot ROM, the APB mailbox and the private ML-KEM engine into one SKY130 HD layout. Its 45 SRAMs include 32 KiB of processor data RAM and storage for eight volatile key slots. Key generation is restricted to slots 1–7.
-
-<p align="center">
-  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="520" alt="Quarc Crypto APB service after placement and clock-tree synthesis on SKY130 HD"></a>
-  <br>
-  <em>4.2 × 4.9 mm evaluation window · 45 SRAMs · placement after hold repair</em>
-</p>
-
-The service passed placement and power connectivity checks with **159,368 standard cells**. Global routing found congestion, especially on metal 2. Hold timing, electrical checks and detailed routing remain open.
-
-| Full service at 25 MHz | Placement estimate | Global routing estimate |
-| --- | ---: | ---: |
-| Worst setup slack | +6.178 ns | +3.384 ns |
-| Worst hold slack | **−2.435 ns** | **−2.926 ns** |
-
-The [authenticated channel](docs/channel.md) is a separate configuration.
-
-#### Routed block details
+The [APB4 core](rtl/crypto/quarc_crypto.sv) implements command dispatch, public data transfers and completion in SystemVerilog. The CPU-independent top has no physical timing or area result yet.
 
 Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently.
 
@@ -88,6 +91,23 @@ All three layouts have zero routing and antenna violations. KLayout reported zer
 
 ### Quarc SE
 
+The [Ibex APB reference prototype](docs/crypto-layout.md) for SE development brings Ibex, PMP, the measured boot ROM, the APB mailbox and the private ML-KEM engine into one SKY130 HD layout. Its 45 SRAMs include 32 KiB of processor data RAM and storage for eight volatile key slots. Key generation is restricted to slots 1–7.
+
+<p align="center">
+  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="520" alt="Ibex reference integration after placement and clock-tree synthesis on SKY130 HD"></a>
+  <br>
+  <em>4.2 × 4.9 mm evaluation window · 45 SRAMs · placement after hold repair</em>
+</p>
+
+The reference passed placement and power connectivity checks with **159,368 standard cells**. Global routing found congestion, especially on metal 2. Hold timing, electrical checks and detailed routing remain open.
+
+| Ibex reference at 25 MHz | Placement estimate | Global routing estimate |
+| --- | ---: | ---: |
+| Worst setup slack | +6.178 ns | +3.384 ns |
+| Worst hold slack | **−2.435 ns** | **−2.926 ns** |
+
+These measurements include the processor and firmware infrastructure. They do not measure the embedded Crypto core.
+
 The [standalone SE placement](docs/se-silicon.md#power-placement-and-clock-tree) includes 43 SRAMs and 142,396 standard cells in an exploratory 14.97 mm² window with 32 KiB of CPU RAM. The power connectivity and placement checks pass after clock synthesis and hold repair. Routing and electrical closure remain open.
 
 ### FPGA timing
@@ -97,7 +117,7 @@ Separate out-of-context ECP5-85K builds exceeded the **25 MHz** target. The [RoT
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>
 
-For the full Crypto service, follow the [SRAM preparation and placement steps](docs/crypto-layout.md#reproduction). For the routed blocks, follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The builds use one CPU each and can take several hours.
+For the SE reference prototype, follow the [SRAM preparation and placement steps](docs/crypto-layout.md#reproduction). For the routed blocks, follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The block builds use one CPU each. The SE reference uses two.
 
 ```sh
 make -j1 check-asic-rot-mc
@@ -128,7 +148,7 @@ Run `scripts/asic_crypto.sh render` to recheck existing Crypto results and regen
 | Hybrid sessions | The [experimental channel](docs/channel.md) combines ML-KEM-768 and X25519, authenticates both peers with ML-DSA-65 and derives directional keys with [HKDF-SHA-256](docs/session.md). AES-256-GCM traffic starts after key confirmation. |
 | Host software | The [C99 APB driver](docs/crypto-mailbox.md#portable-c-driver) supports polling and interrupts. The [Python client](docs/channel.md#experimental-python-host) completed a simulated exchange using test enrollment and entropy. |
 
-The [Crypto evaluation baseline](docs/crypto-baseline.md) records package tests, formal checks and end-to-end simulations for each profile. The optional profiles above are separate builds. The [standalone SE](docs/ip-family.md) still needs trusted provisioning, persistent rollback protection, signed field updates, host-accessible signing and an authenticated SPI transport. Its FPGA image stays in Manufacturing. See the [security comparison](docs/security-comparison.md) for prototype limits.
+The [CPU-independent APB test](tb/tb_quarc_crypto.sv) checks known answers, slot permissions, lifecycle changes, revocation and timeout. The [earlier evaluation baseline](docs/crypto-baseline.md) records the Ibex reference and channel results. The optional profiles above are separate builds. The [standalone SE](docs/ip-family.md) still needs trusted provisioning, persistent rollback protection, signed field updates, host-accessible signing and an authenticated SPI transport. Its FPGA image stays in Manufacturing. See the [security comparison](docs/security-comparison.md) for prototype limits.
 
 ## Quick start
 
@@ -145,6 +165,8 @@ The test interrupts factory initialization, resumes it, restores policy after co
 ```text
 PASS: managed RoT factory isolation, interrupted init, cold restore and rollback
 ```
+
+Run the CPU-independent APB service with Verilator and Python 3 using `make -j1 test-crypto-core`. This target needs no Ibex checkout or RISC-V toolchain.
 
 With a C compiler, run the ML-KEM reference known-answer test on the host.
 

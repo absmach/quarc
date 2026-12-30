@@ -116,8 +116,9 @@ dependencies in Crypto before committing its ASIC interface.
 ## 1. Crypto on FPGA
 
 The [evaluation archive](crypto-package.md) provides the APB4 mailbox,
-private Ibex service, ML-KEM-768 engine and volatile slots. The
-[ULX3S fixture](guides/ulx3s-crypto.md) supplies a synthetic grant and
+hardware sequencer, ML-KEM-768 engine and volatile slots. The
+[CPU-independent service](crypto-core.md) requires its own FPGA build.
+The Ibex-based [ULX3S fixture](guides/ulx3s-crypto.md) supplies a synthetic grant and
 lifecycle transition. Its LEDs show command completion. Only simulation
 checks that the internal sessions match. The [full Crypto profile](ip-family.md#quarc-crypto--cryptographic-subsystem)
 includes the RoT authority and additional services.
@@ -140,7 +141,7 @@ results against an exact revision and configuration.
    key custody, provisioning, rotation and retirement. Test stale handles,
    reset, interrupted writes, replay rejection, fault handling and wipe
    acknowledgments. Prove isolation across abort and ownership changes.
-   Keep the private Ibex reference separate from the CPU-independent RoT.
+   Keep the private Ibex reference separate from the CPU-independent RoT and Crypto cores.
 4. **Complete entropy and algorithms.** Finish the SystemVerilog entropy
    and DRBG path, including startup health, reseed and failure handling.
    Measure the FPGA source on hardware. Finish ML-KEM interoperability
@@ -166,7 +167,7 @@ Start with these checks from the repository root using the
 ```sh
 make -j1 test-crypto-mailbox test-ulx3s-crypto
 make -j1 test-crypto-soc test-crypto-driver test-crypto-driver-soc
-make -j1 test-crypto-package test-channel-package
+make -j1 test-crypto-package test-channel-package test-se-reference-package
 ```
 
 Run the broader vector, formal and FPGA implementation suites at
