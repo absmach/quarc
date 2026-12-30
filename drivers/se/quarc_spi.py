@@ -71,3 +71,15 @@ class SPITransport:
 
     def record(self, sealed: bytes) -> bytes:
         return self._exchange(0x15, sealed, range(28, 4125), range(28, 4125))
+
+
+def read_status(link: SPITransport, session) -> int:
+    """Return the authenticated lifecycle code for the Locked-only v1 endpoint."""
+    try:
+        reply = session.open(link.record(session.seal(b"\x01\x01\0\0")))
+        if reply != b"\x01\x81\x02\x01":
+            raise ValueError("unexpected SE status")
+        return reply[2]
+    except Exception:
+        session.close()
+        raise

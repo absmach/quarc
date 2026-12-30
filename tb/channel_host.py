@@ -43,15 +43,19 @@ class Bridge:
         self.read("connected", 0)
 
 
-def exercise(proc):
-    link = Bridge(proc)
+def negotiate(link):
     enrolled = link.read("identity", 1952)
     if identity(enrolled) != DEVICE:
         raise ValueError("unexpected test device")
     signer = mldsa.MLDSA65PrivateKey.generate()
     # Test supervisor provisions both pins separately from the peer exchange.
     link.send(DEVICE + identity(signer.public_key().public_bytes_raw()))
-    session = connect(link, mldsa.MLDSA65PublicKey.from_public_bytes(enrolled), signer)
+    return connect(link, mldsa.MLDSA65PublicKey.from_public_bytes(enrolled), signer)
+
+
+def exercise(proc):
+    link = Bridge(proc)
+    session = negotiate(link)
     try:
         command = session.seal(b"ping")
         if command[:12] != (1).to_bytes(12, "big"):

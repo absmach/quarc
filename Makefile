@@ -210,12 +210,28 @@ test-se-crypto: $(SOC_SIM) $(SE_CRYPTO_SV) $(FW_HEX) $(FW_HEX).pin kat/kem_priva
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
 	$(call run-sim,se-crypto,tb_se_crypto,-DQUARC_SE_ADMISSION -DQUARC_SE_CRYPTO $(SOC_SIM) $(SE_CRYPTO_SV) tb/tb_se_crypto.sv)
 
-.PHONY: timing-se-spi
-timing-se-spi: rtl/se/quarc_se_spi.sv | build
-	yosys -ql build/se-spi-synth.log -p 'read_verilog -sv $<; synth_ecp5 -top quarc_se_spi -json build/se-spi.json; check -assert; stat'
+SE_SPI_RTL := rtl/se/quarc_se_spi.sv
+.PHONY: timing-se-spi timing-se-status
+timing-se-spi: $(SE_SPI_RTL)
+timing-se-status: $(SE_SPI_RTL) rtl/se/quarc_se_status.sv
+timing-se-spi timing-se-status: timing-se-%: | build
+	yosys -ql build/se-$*-synth.log -p 'read_verilog -sv $^; synth_ecp5 -top quarc_se_$* -json build/se-$*.json; check -assert; stat'
 	nextpnr-ecp5 --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --freq 25 --seed 1 \
-		--json build/se-spi.json --report build/se-spi-route.json >build/se-spi-route.log 2>&1
-	python3 scripts/rot_ecp5.py --clock clk build/se-spi-route.json
+		--json build/se-$*.json --report build/se-$*-route.json >build/se-$*-route.log 2>&1
+	python3 scripts/rot_ecp5.py --clock clk build/se-$*-route.json
+
+SE_STATUS_SIM := build/vl/se-status/Vtb_channel
+SE_STATUS_RTL := rtl/se/quarc_se_admission.sv $(SE_SPI_RTL) rtl/se/quarc_se_status.sv
+$(SE_STATUS_SIM): $(SE_STATUS_RTL) tb/se_status.svh $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_channel.sv rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem
+	mkdir -p $(@D)
+	verilator --binary --timing --assert -j 1 -Wno-fatal -Wno-lint -Wno-style -CFLAGS -O2 \
+		-DQUARC_SIM -DQUARC_SE_STATUS --top-module tb_channel -GNegotiationBits=26 \
+		-Mdir $(@D) -f $(CHANNEL_FILELIST) $(SE_STATUS_RTL) tb/tb_channel.sv
+
+.PHONY: test-se-status
+test-se-status: $(SE_STATUS_SIM)
+	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
+	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
 
 .PHONY: test-se-spi
 test-se-spi: rtl/se/quarc_se_spi.sv tb/tb_se_spi.sv | build

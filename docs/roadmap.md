@@ -24,8 +24,11 @@ The SE uses the same policy primitives with its own boot sequence.
   denial, transition revocation and alert cleanup in simulation.
 - [x] Define [SPI v1](se-spi.md) and verify the standalone SystemVerilog
   transport with a Python host.
-- [ ] Connect an authenticated status exchange and test denial, session
-  loss and cleanup before enabling commands with side effects.
+- [x] Verify [authenticated status over SPI](se-spi.md#authenticated-status)
+  after channel confirmation. Test invalid tags, replay, unknown commands,
+  lifecycle denial, grant withdrawal and session teardown.
+- [ ] Carry negotiation over SPI and test the complete host exchange
+  before enabling commands with side effects.
 - [ ] Bind platform eligibility to trusted enrollment and session grants.
   Verify that loss of eligibility cancels commands and starts cleanup.
 

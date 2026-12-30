@@ -92,7 +92,10 @@ engine check, not whole-chip erasure evidence.
 
 The [SPI v1 prototype](se-spi.md) buffers one complete public exchange.
 Its Python host and RTL pass simulation with synthetic responses. The
-SE pins remain disconnected pending authenticated dispatch.
+[authenticated status endpoint](se-spi.md#authenticated-status) connects
+this interface to the Crypto channel after confirmation in a separate
+bench. The SoC pins remain disconnected pending trusted grants and
+negotiation over SPI.
 
 ## Implementation and acceptance order
 

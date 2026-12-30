@@ -32,9 +32,18 @@ module tb_channel #(parameter integer NegotiationBits=23);
     wire [7:0] public_byte;
     wire generate_ready;
     logic generate_i=0, policy_fault=0, wrong_handle=0;
+`ifdef QUARC_SE_STATUS
+    `include "tb/se_status.svh"
+`endif
     quarc_channel_service #(.BlockBits(2), .TimeoutBits(NegotiationBits), .PacketTimeoutBits(PacketBits)) dut (
+`ifdef QUARC_SE_STATUS
+        .requested_handle, .aad_bytes, .data_bytes, .in_aad, .in_last,
+        .start(se_start), .decrypt(se_decrypt), .abort_op(se_abort), .rx_iv(se_iv),
+        .expected_tag(se_tag), .in_data(se_data), .in_valid(se_valid), .out_ready(se_ready),
+`else
         .requested_handle(handle ^ {wrong_handle,63'b0}),
         .aad_bytes(16'd0), .data_bytes(16'd4), .in_aad(1'b0), .in_last(1'b1),
+`endif
         .entropy_valid(1'b1), .entropy_fail(1'b0),
         .sign_raw_valid(1'b1), .sign_raw_fail(1'b0),
         .wipe_i(1'b0), .policy_valid_i(1'b1), .policy_fault_i(policy_fault), .lifecycle_fault_i(1'b0),
@@ -355,6 +364,10 @@ module tb_channel #(parameter integer NegotiationBits=23);
             if (!connected || failed) $fatal(1,"no channel");
             if (host) begin
                 $display("connected"); $fflush();
+`ifdef QUARC_SE_STATUS
+                status_loop();
+                $finish; tick();
+`endif
                 for (int j=0;j<12;j++) rx_iv[95-8*j-:8]=host_byte();
                 in_data=0;
                 for (int j=0;j<4;j++) in_data[127-8*j-:8]=host_byte();
