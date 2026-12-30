@@ -72,6 +72,18 @@ module quarc_top #(
     input wire [31:0] pwdata,
     output wire pready, pslverr, irq,
     output wire [31:0] prdata,
+`elsif QUARC_SE_CRYPTO
+    // Internal supervisor only. No connection to external host pins.
+    input wire access_i, abort_i,
+    output wire timeout_o,
+    input wire [7:0] slot_mask,
+    input wire psel, penable, pwrite,
+    input wire [7:0] paddr,
+    input wire [2:0] pprot,
+    input wire [3:0] pstrb,
+    input wire [31:0] pwdata,
+    output wire pready, pslverr, irq,
+    output wire [31:0] prdata,
 `endif
 `ifdef QUARC_SE_FRAM
     output wire fram_cs_n, fram_sck, fram_mosi,
@@ -90,6 +102,15 @@ module quarc_top #(
     input  wire         spi_cs_n,
     output logic [2:0]  led
 );
+
+`ifdef QUARC_SE_CRYPTO
+`ifndef QUARC_SE_ADMISSION
+    `error "QUARC_SE_CRYPTO requires QUARC_SE_ADMISSION"
+`endif
+`ifdef QUARC_CRYPTO
+    `error "Select either the Ibex mailbox reference or SE hardware dispatch"
+`endif
+`endif
 
     // Clock and reset
     localparam int CLK_FREQ = 25_000_000;   // what clock_gen delivers
@@ -427,6 +448,10 @@ module quarc_top #(
         .paddr(paddr), .pprot(pprot), .pstrb(pstrb), .pwdata(pwdata),
         .pready(transport_ready), .pslverr(transport_error),
         .irq(transport_irq), .prdata(transport_data),
+`elsif QUARC_SE_CRYPTO
+        .access_i(access_i && se_eligible_o), .abort_i, .timeout_o,
+        .slot_mask, .psel, .penable, .pwrite, .paddr, .pprot, .pstrb,
+        .pwdata, .pready, .pslverr, .irq, .prdata,
 `endif
         .version_floor(version_floor), .image_version(measured_version),
         .boot_confirmed(confirmed), .boot_confirm(boot_confirm),

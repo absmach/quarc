@@ -18,6 +18,7 @@ module quarc_crypto #(
     output wire [31:0] prdata_o,
     input wire entropy_valid_i, entropy_fail_i,
     input wire [31:0] entropy_word_i,
+    output wire idle_o, slot_valid_o,
     output wire entropy_ready_o, session_valid_o,
     output wire [255:0] session0_o, session1_o
 );
@@ -80,6 +81,9 @@ module quarc_crypto #(
         .entropy_word(entropy_word_i), .entropy_ready,
         .session_valid(session), .session0(share0), .session1(share1)
     );
+    // Private lifecycle handshakes. Engine idle includes the RAM sweep.
+    assign idle_o = idle && state == Idle && !offer;
+    assign slot_valid_o = live && slot_valid;
     assign entropy_ready_o = live && entropy_ready;
     assign session_valid_o = live && released && session && !offer;
     assign session0_o = session_valid_o ? share0 : 0;

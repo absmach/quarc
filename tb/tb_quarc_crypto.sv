@@ -16,7 +16,7 @@ module tb_quarc_crypto;
     always #1 clk=!clk;
     quarc_crypto dut (
         .clk_i(clk), .rst_ni(rst_n), .access_i(access_ok), .abort_i(abort_req),
-        .slot_mask_i(mask), .lifecycle_i(lifecycle), .timeout_o(timeout_fault),
+        .idle_o(), .slot_valid_o(), .slot_mask_i(mask), .lifecycle_i(lifecycle), .timeout_o(timeout_fault),
         .psel_i(sel), .penable_i(en), .pwrite_i(wr), .paddr_i(addr), .pprot_i(3'b001),
         .pstrb_i(wr ? 4'hf : 4'h0), .pwdata_i(wd), .pready_o(ready),
         .pslverr_o(err), .irq_o(irq), .prdata_o(rd),

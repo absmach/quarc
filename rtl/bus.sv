@@ -73,6 +73,18 @@ module quarc_bus #(
     input wire [31:0] pwdata,
     output wire pready, pslverr, irq,
     output wire [31:0] prdata,
+`elsif QUARC_SE_CRYPTO
+    // Internal supervisor only. No connection to external host pins.
+    input wire access_i, abort_i,
+    output wire timeout_o,
+    input wire [7:0] slot_mask,
+    input wire psel, penable, pwrite,
+    input wire [7:0] paddr,
+    input wire [2:0] pprot,
+    input wire [3:0] pstrb,
+    input wire [31:0] pwdata,
+    output wire pready, pslverr, irq,
+    output wire [31:0] prdata,
 `endif
     // A confirmed ROM can acknowledge startup, never supply a version.
     input wire [31:0] version_floor, image_version,
@@ -217,7 +229,12 @@ module quarc_bus #(
     wire policy_match = policy_ready && policy_state == lc_state;
     wire blocked = !policy_match || !boot_confirmed || lc_fault || lc_state == 3;
     wire trng_sel        = data_crypto_sel && (data_addr[11:8] == 4'h5) && !blocked;
+`ifdef QUARC_SE_CRYPTO
+    // Unmap the processor command aperture. Only the sequencer can submit.
+    wire kem_sel = 1'b0;
+`else
     wire kem_sel         = kue_sel && !blocked;
+`endif
     wire ntt_sel         = data_crypto_sel && (data_addr[11:8] == 4'h8);
 
     // Local 8-bit register offset for each peripheral
@@ -541,6 +558,24 @@ module quarc_bus #(
     assign service_err = 0;
     assign service_rdata = 0;
 `endif
+`ifdef QUARC_SE_CRYPTO
+    assign kue_ack = 0;
+    assign kue_done = 0;
+    assign kue_error = 0;
+    assign kue_rdata = 0;
+    quarc_crypto u_crypto (
+        .clk_i(clk), .rst_ni(kem_rst_n),
+        .access_i(access_i && !blocked && !lc_pending && !lc_transition && !lc_wipe),
+        .abort_i, .lifecycle_i(lc_state), .slot_mask_i(slot_mask),
+        .idle_o(kem_idle), .slot_valid_o(slot_valid), .timeout_o,
+        .psel_i(psel), .penable_i(penable), .pwrite_i(pwrite), .paddr_i(paddr),
+        .pprot_i(pprot), .pstrb_i(pstrb), .pwdata_i(pwdata),
+        .pready_o(pready), .pslverr_o(pslverr), .irq_o(irq), .prdata_o(prdata),
+        .entropy_valid_i(kem_valid), .entropy_fail_i(kem_fail),
+        .entropy_word_i(kem_word), .entropy_ready_o(kem_ready),
+        .session_valid_o(kem_session_valid), .session0_o(kem_session0), .session1_o(kem_session1)
+    );
+`else
     kem_private #(.OmitSlotZero(OmitSlotZero)) u_kem (
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
@@ -561,6 +596,7 @@ module quarc_bus #(
         .entropy_word(kem_word), .entropy_ready(kem_ready),
         .session_valid(kem_session_valid), .session0(kem_session0), .session1(kem_session1)
     );
+`endif
     assign irq_external = uart_irq | sha3_irq | ntt_irq | trng_irq | kue_done | kue_error;
 
     // ── Data RAM (0x0001_4000, 32 KiB or 16 KiB compact) ────────────────────────────────────────

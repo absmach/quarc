@@ -19,6 +19,9 @@ The SE uses the same policy primitives with its own boot sequence.
   platform admission gate to Ibex alerts, boot confirmation, policy and
   lifecycle. Prove the gate and test Locked, Manufacturing, corrupt
   storage and rejected-image boots with Ibex.
+- [x] Connect the [hardware command controller](se-integration.md#hardware-command-dispatch)
+  behind SE admission. Verify Locked-state encapsulation, CPU access
+  denial, transition revocation and alert cleanup in simulation.
 - [ ] Define the versioned SPI transaction contract and verify the
   SystemVerilog transport before connecting the authenticated dispatcher.
 - [ ] Bind platform eligibility to trusted enrollment and session grants.

@@ -19,8 +19,8 @@ Keep product transport, manufacturing and identity decisions here.
 | External host | Untrusted SPI carries public negotiation fields and encrypted records. Only complete authenticated commands may reach the dispatcher. Check the live session, caller, lifecycle and operation permission again before committing any side effect. |
 
 An external SPI master has no APB bridge into the private SoC. The
-reference Crypto APB service already includes a processor. Integrate
-services around the SE processor and avoid instantiating two entire SoCs.
+[embedded Crypto service](crypto-core.md) contains no CPU. The historical
+Ibex mailbox profile remains a separate regression reference.
 The existing ML-KEM block and the channel's private engine need an explicit
 ownership and arbitration decision before the combined build. Measure
 memory ports, area, cleanup latency and timing before choosing sharing.
@@ -55,6 +55,39 @@ An injected alert checks wiring and response only.
 permission. There is no host consumer yet. SPI output remains tied low.
 This stage does not reset Ibex on an alert or acknowledge global erasure.
 
+## Hardware command dispatch
+
+Build `quarc_top` with `QUARC_SE_ADMISSION` and `QUARC_SE_CRYPTO`.
+This optional configuration uses the normal measured SE boot ROM, one Ibex
+and one private ML-KEM engine. The [bus](../rtl/bus.sv) instantiates the
+[hardware sequencer](../rtl/crypto/quarc_crypto.sv) in place of its direct
+CPU-controlled engine. Both the old key command page at `0x10000400` and
+the reference firmware mailbox at `0x10000900` are unmapped. The
+`QUARC_CRYPTO` firmware profile is mutually exclusive.
+
+The synchronous APB port and its dedicated grant, abort and slot-mask
+inputs belong inside the SE trust boundary. Keep them off package pins.
+A future authenticated dispatcher must provide exclusive ownership and
+drop the grant between clients. Boot eligibility alone cannot issue a
+command. The supervisor must handle timeout and entropy failures. Private
+session shares terminate inside the bus until a trusted consumer is bound.
+
+This build starts from a modeled Locked record with empty volatile slots.
+It supports public-key encapsulation under a trusted grant for slot 0.
+Locked policy denies generation. Decapsulation requires a provisioned key
+and remains unavailable on this cold-start path. External SPI, persistent
+key restoration and the authenticated channel are separate work.
+
+The [simulation](../tb/tb_se_crypto.sv) checks the real Ibex PMP registers,
+denial before boot and without a grant, a complete ML-KEM ciphertext and
+the private session against known answers. It substitutes deterministic
+entropy words while retaining the source handshake. Bus requests injected
+after PMP verify that both legacy CPU pages return an error and zero data.
+The simulation also checks
+immediate revocation on a transition and a CPU alert during execution,
+followed by engine cleanup with the fault latched. This is a focused
+engine check, not whole-chip erasure evidence.
+
 ## Implementation and acceptance order
 
 1. **Boot and admission.** Verify real ROM execution, confirmation,
@@ -83,7 +116,7 @@ This stage does not reset Ibex on an alert or acknowledge global erasure.
 
 ```sh
 make -j1 formal-se_admission
-make -j1 test-se-admission SIM=verilator
+make -j1 test-se-admission test-se-crypto SIM=verilator
 ```
 
 The [integration bench](../tb/tb_se_admission.sv) initializes a test

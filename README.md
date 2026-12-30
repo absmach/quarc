@@ -24,25 +24,31 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 | **Quarc Crypto** | CPU-independent ML-KEM-768 over APB4 with hardware command sequencing and private key slots. The authenticated channel is a separate RTL configuration. | [Hardware interface](docs/crypto-core.md) · [Evaluation archives](docs/crypto-package.md) |
 | **Quarc SE** | Standalone secure element with a dedicated Ibex, fixed-ROM boot checks and 16 locked PMP regions. | [SE integration](docs/se-integration.md) · [Boot sequence](docs/boot.md) · [Key isolation](docs/key-slots.md) · [F-RAM prototype](docs/guides/ulx3s-policy.md) |
 
-### Component ownership
+### Product architecture
 
-RoT and Crypto integrate into a host SoC without a dedicated CPU. SE owns the processor, private memory and firmware. This table describes the target architecture. **Inherited** marks capabilities supplied by a shared core. The [verification summary](#features-and-verification) distinguishes integrated paths from separate evaluation builds.
+| Component | Quarc RoT | Quarc Crypto | Quarc SE |
+| :--- | :---: | :---: | :---: |
+| Boot guard | ✅ | Inherited | Inherited |
+| Lifecycle and anti-rollback | ✅ | Inherited | Inherited |
+| ML-KEM-768 | — | ✅ | Inherited |
+| ML-DSA-65 | — | ✅ | Inherited |
+| AES-256-GCM | — | ✅ | Inherited |
+| X25519 and HKDF | — | ✅ | Inherited |
+| TRNG interface and HMAC_DRBG | — | ✅ | Inherited |
+| Hardware key slots | — | ✅ | Inherited |
+| Hardware command controller | — | ✅ | Inherited |
+| **Dedicated Ibex** | — | — | ✅ |
+| Locked PMP | — | — | ✅ |
+| Private boot ROM | — | — | ✅ |
+| 32 KiB processor RAM | — | — | ✅ |
+| Private firmware | — | — | ✅ |
+| External host SPI | — | — | Planned |
 
-| Component | RoT | Crypto | SE |
-| --- | :---: | :---: | :---: |
-| Boot guard | Core | Inherited policy | Inherited |
-| Lifecycle and anti-rollback | Core | Inherited policy | Inherited |
-| ML-KEM-768 and ML-DSA-65 | — | Core family | Inherited |
-| AES-256-GCM, X25519 and HKDF | — | Core family | Inherited |
-| TRNG interface, conditioning and HMAC_DRBG | — | Optional | Inherited |
-| Hardware key slots | — | Core | Inherited |
-| Hardware command controller | — | Core | Integration pending |
-| Dedicated Ibex and locked PMP | — | — | SE |
-| Private boot ROM and 32 KiB processor RAM | — | — | SE |
-| Private firmware | — | — | SE |
-| External host SPI | — | — | SE, authentication pending |
+✅ Native component · **Inherited** Shared IP in the target design · **—** Outside this configuration
 
-The host supplies trusted boot and lifecycle decisions to embedded Crypto. Its APB controller uses the existing ML-KEM engine and slot enforcer. The SE integration retains the processor-based reference path while the hardware controller is validated.
+- **RoT** supplies boot and lifecycle policy. Embedded Crypto accepts those decisions from the trusted host fabric.
+- **Crypto** runs without a processor. Signing, encrypted sessions and the private random generator have [separate evaluation builds](#features-and-verification).
+- **SE** adds Ibex and private memory. The [integrated simulation](docs/se-integration.md#hardware-command-dispatch) runs the ML-KEM controller alongside Ibex. The remaining Crypto profiles and authenticated host SPI still need integration.
 
 **Project status** · Quarc is pre-silicon. The results below come from simulation, formal checks, FPGA place and route, and SKY130 HD physical design. Board validation, silicon characterization and independent security review remain open.
 
@@ -76,7 +82,7 @@ A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window e
 
 ### Quarc Crypto
 
-The [APB4 core](rtl/crypto/quarc_crypto.sv) implements command dispatch, public data transfers and completion in SystemVerilog. The [CPU-independent top](docs/crypto-core.md#ecp5-evaluation) routed at **39.02 MHz** on ECP5-85K. Its ASIC area and timing remain open.
+The [APB4 core](rtl/crypto/quarc_crypto.sv) implements command dispatch, public data transfers and completion in SystemVerilog. The [CPU-independent top](docs/crypto-core.md#ecp5-evaluation) routed at **39.61 MHz** on ECP5-85K. Its ASIC area and timing remain open.
 
 Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently.
 
@@ -91,12 +97,12 @@ All three layouts have zero routing and antenna violations. KLayout reported zer
 
 ### Quarc SE
 
-The [Ibex APB reference prototype](docs/crypto-layout.md) for SE development brings Ibex, PMP, the measured boot ROM, the APB mailbox and the private ML-KEM engine into one SKY130 HD layout. Its 45 SRAMs include 32 KiB of processor data RAM and storage for eight volatile key slots. Key generation is restricted to slots 1–7.
+The [earlier Ibex reference](docs/crypto-layout.md) combines the processor, boot ROM, private memory and ML-KEM engine. This SKY130 HD placement predates hardware command dispatch.
 
 <p align="center">
-  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="520" alt="Ibex reference integration after placement and clock-tree synthesis on SKY130 HD"></a>
+  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="320" alt="Ibex reference integration after placement and clock-tree synthesis on SKY130 HD"></a>
   <br>
-  <em>4.2 × 4.9 mm evaluation window · 45 SRAMs · placement after hold repair</em>
+  <em>4.2 × 4.9 mm · 45 SRAMs · post-hold placement</em>
 </p>
 
 The reference passed placement and power connectivity checks with **159,368 standard cells**. Global routing found congestion, especially on metal 2. Hold timing, electrical checks and detailed routing remain open.
@@ -118,7 +124,7 @@ All four ECP5-85K configurations met the **25 MHz target** in separate out-of-co
 | --- | ---: | ---: |
 | [RoT policy core](docs/rot-ecp5.md) | 72.42 MHz | +26.19 ns |
 | [Extended RoT](docs/rot-ecp5.md) | 45.67 MHz | +18.10 ns |
-| [Crypto APB4 ML-KEM service](docs/crypto-core.md#ecp5-evaluation) | 39.02 MHz | +14.38 ns |
+| [Crypto APB4 ML-KEM service](docs/crypto-core.md#ecp5-evaluation) | 39.61 MHz | +14.75 ns |
 | [Crypto authenticated channel with watchdog](docs/channel.md#ecp5-integration-measurements) | 28.69 MHz | +5.14 ns |
 
 <details>

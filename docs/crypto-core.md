@@ -35,6 +35,10 @@ The target clock is 25 MHz. Board validation and ASIC implementation remain open
 * Provide qualified private random words on `entropy_word_i` with a
   valid/ready handshake. Assert `entropy_fail_i` on failure and revoke the
   grant. Deterministic simulation data is exclusively for testing.
+* Keep `idle_o` and `slot_valid_o` private to the lifecycle supervisor.
+  Idle indicates the engine and sequencer have no work in progress. It
+  does not grant access or replace the APB status register. Slot validity
+  is suppressed without live authority.
 * Keep `session0_o` and `session1_o` inside the trusted hardware boundary.
   Connect both shares only to a private consumer qualified by
   `session_valid_o`. Invalidate downstream state on revocation. A new
@@ -69,8 +73,8 @@ Acknowledge every report before submitting the next operation.
 
 ## ECP5 evaluation
 
-The CPU-independent top at RTL revision `f61810f` reached **39.02 MHz**
-after routing, with **+14.38 ns** internal setup slack at 25 MHz. This
+The CPU-independent top with both lifecycle status outputs reached **39.61 MHz**
+after routing, with **+14.75 ns** internal setup slack at 25 MHz. This
 single-seed estimate covers register-to-register paths. Integration needs
 separate I/O timing constraints and board tests. The JSON report is
 `build/crypto-core-route.json`.
@@ -89,7 +93,7 @@ nextpnr-ecp5 0.11.1-218 (0989c9d4).
 
 | Resource | Used | Available |
 | --- | ---: | ---: |
-| TRELLIS_COMB | 19,906 | 83,640 |
+| TRELLIS_COMB | 20,085 | 83,640 |
 | TRELLIS_FF | 5,383 | 83,640 |
 | DP16KD | 30 | 208 |
 | MULT18X18D | 13 | 156 |
