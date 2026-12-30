@@ -25,7 +25,7 @@ module quarc_bus #(
 `ifdef QUARC_CRYPTO
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-    output wire fram_cs_n, fram_sck, fram_mosi,
+    output wire fram_cs_n, fram_sck, fram_mosi, fram_clean,
     input wire fram_miso,
 `endif
     output wire storage_fault,
@@ -421,6 +421,9 @@ module quarc_bus #(
     always_ff @(posedge clk) wiping <= rst_n && lc_wipe;
 `ifdef QUARC_CRYPTO_RETAIN
     wire retention_done, restoring;
+`ifdef QUARC_CRYPTO_FRAM
+    assign fram_clean = retention_done;
+`endif
     wire kem_rst_n = rst_n;
     wire wipe_complete = wiping && retention_done;
 `else

@@ -22,7 +22,7 @@ module quarc_top #(
 `ifdef QUARC_CRYPTO
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-    output wire fram_cs_n, fram_sck, fram_mosi,
+    output wire fram_cs_n, fram_sck, fram_mosi, fram_clean,
     input wire fram_miso,
 `endif
     output wire storage_fault,
@@ -454,7 +454,7 @@ module quarc_top #(
 `ifdef QUARC_CRYPTO
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso,
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .fram_clean,
 `endif
         .storage_fault,
         .retention_cold_n(locked_q[1]), .retention_wipe(!grant_live || timeout_o),

@@ -70,6 +70,8 @@ build/gcm.json: $(GCM_SV) rtl/crypto/quarc_gcm.sv | build
 	mv $@.tmp $@
 SRC_key-record    := $(KEY_RECORD_SV) tb/tb_key_record.sv
 SRC_key-fram      := rtl/crypto/quarc_key_fram.sv tb/tb_key_fram.sv
+FRAM_KUE_SV := $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_fram_kue.sv
+SRC_fram-cleanup := $(KUE_SV) $(FRAM_KUE_SV) tb/tb_fram_cleanup.sv
 PERSISTENT_KEM_SV := $(filter-out rtl/kem_private.sv,$(KEM_SV)) $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_persistent_kem.sv
 SRC_persistent-kem := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(PERSISTENT_KEM_SV) tb/tb_persistent_kem.sv
 OTP_KEM_SV := $(PERSISTENT_KEM_SV) rtl/crypto/quarc_key_anchor.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_otp_kem.sv
@@ -140,7 +142,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram persistent-kem gcm x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -886,16 +888,15 @@ $(ULX_SIGN_NETLISTS): build/%.json: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(AL
 	mv $@.tmp $@
 
 ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained ulx3s-crypto-fram
-ULX_FRAM := $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_fram_kue.sv
-test-ulx3s-crypto-fram build/ulx3s-crypto-fram.json: $(ULX_FRAM)
+test-ulx3s-crypto-fram build/ulx3s-crypto-fram.json: $(FRAM_KUE_SV)
 test-ulx3s-crypto-fram: tb/tb_ulx3s_crypto_fram.sv
 ULX_RETAIN := rtl/crypto/quarc_retained_slot.sv rtl/crypto/quarc_retained_kue.sv
-ULX_SRCS = $(CRYPTO_SV) $(if $(findstring -retained,$@),$(ULX_RETAIN)) $(if $(findstring -fram,$@),$(ULX_FRAM))
+ULX_SRCS = $(CRYPTO_SV) $(if $(findstring -retained,$@),$(ULX_RETAIN)) $(if $(findstring -fram,$@),$(FRAM_KUE_SV))
 test-ulx3s-crypto-retained build/ulx3s-crypto-retained.json: $(ULX_RETAIN)
 ULX_CRYPTO_FLAGS = -DQUARC_CRYPTO $(if $(filter-out test-ulx3s-crypto build/ulx3s-crypto.json,$@),-DQUARC_CRYPTO_DRBG) \
     $(if $(or $(findstring -retained,$@),$(findstring -fram,$@)),-DQUARC_CRYPTO_RETAIN) $(if $(findstring -fram,$@),-DQUARC_CRYPTO_FRAM)
 ULX_BENCH = tb_ulx3s_crypto$(if $(findstring -fram,$@),_fram)
-ULX_FAULTS = $(if $(findstring -fram,$@),corrupt write_denied readback_error warm_cut,bad_status timeout download_error upload_error $(if $(findstring -retained,$@),restore_timeout rma alarm scrub_error))
+ULX_FAULTS = $(if $(findstring -fram,$@),erase_error corrupt write_denied readback_error warm_cut,bad_status timeout download_error upload_error $(if $(findstring -retained,$@),restore_timeout rma alarm scrub_error))
 ULX_TESTS := $(addprefix test-,$(ULX_PROFILES))
 .PHONY: $(ULX_TESTS)
 $(ULX_TESTS): SIM_OPT = -O2

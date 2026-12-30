@@ -386,7 +386,8 @@ and the portable evaluation archive do not require external memory.
 
 **Use only a dedicated disposable FM25V02A.** The fixture starts writing
 automatically. Reserve bytes `0x2000–0x310f` and `0x4000–0x510f` for
-the two record banks. The fixture starts empty and writes bank B first.
+the two record banks. Cold startup erases both areas automatically.
+The first key publication uses bank B.
 Do not connect a device containing valuable data. Use the
 [existing F-RAM wiring](ulx3s-policy.md#hardware-setup) and follow the
 [FM25V02A datasheet](https://www.infineon.com/assets/row/public/documents/10/49/infineon-fm25v02a-256-kbit-32k-8-serial-spi-f-ram-datasheet-en.pdf)
@@ -414,22 +415,35 @@ can finish before a new client gets access.
 The [FPGA adapter](../../rtl/crypto/quarc_fram_kue.sv) takes eight
 private generator words for its 256-bit wrapping key. The key, active
 epoch, owner binding and counter remain internal to the FPGA. Only
-ciphertext and the tag cross SPI. The counter retains consumed tickets
-across grant changes within a configuration. Grant loss and security
-faults clear the wrapping key and invalidate the published record.
-External ciphertext remains in memory.
+ciphertext, the tag and cleanup zeros cross the SPI data path. The
+counter retains consumed tickets across grant changes within a configuration.
+
+Cold startup, grant loss and security faults clear the wrapping key
+and invalidate publication. The adapter drains an accepted transfer,
+writes zeros to 546 blocks across both banks and reads every block back.
+It blocks new key acquisition throughout the sweep. A warm reset or a
+short wipe request cannot interrupt it. Cold reset restarts at bank A.
+A readback mismatch latches a fault and the remaining reads continue.
+A failed SPI status check stops media access. Either failure blocks
+acknowledgement until cold reset.
+
+Keep power and the clock on after the last command. LED 001 stays lit
+during normal final cleanup. LED 010 requires verified media cleanup,
+a cleared wrapping key, invalid publication and volatile controller
+readiness. LED 100 signals failure and gives no erasure guarantee.
 
 The same grant spans a lifecycle transition and one warm reboot. The
 fixture recovers from SPI after each. It compares private sessions only
 in simulation. Reconfiguration or full board power loss destroys the
-wrapping key and anchor. The next run creates a new key and overwrites
-the first record. A production backend must protect the device root
+wrapping key and anchor. The next run verifies both banks are clear
+before creating a new key. A production backend must protect the device root
 and atomic metadata across cold boots. Physical entropy, board-level
 SPI timing and brownout behavior remain unverified.
 
 ### Build and test
 
 ```sh
+make -j1 test-fram-cleanup
 make -j1 test-ulx3s-crypto-fram
 make -j1 bitstream-ulx3s-crypto-fram
 make -j1 timing-ulx3s-crypto-fram
@@ -437,20 +451,24 @@ make -j1 timing-ulx3s-crypto-fram
 
 The [pin-level model](../../tb/tb_ulx3s_crypto_fram.sv) independently
 decodes SPI commands, checks transfer lengths, addresses and write
-enable, and stores each byte as it arrives. The positive run completed
-in 2,179,375 clocks (87.175 ms at 25 MHz). It observed 273 writes and
-819 reads across write verification and two restores. All three APB
-reports completed and the private sessions matched. The test also
-checks wrapping key clearance after grant withdrawal.
+enable, and stores each byte as it arrives. The positive run withdrew
+its grant after 2,182,383 clocks (87.295 ms at 25 MHz), before the
+final cleanup. It observed 273 writes and 819 reads for publication
+and two restores. Startup and final cleanup each added 546 writes and
+546 reads. All three APB reports completed and the private sessions
+matched. The bench checks all 8,736 bytes and wrapping key clearance.
 
 | Additional simulation | Expected result |
 |---|---|
-| `+write_denied` | Withhold WEL. No physical block is written and no command succeeds. |
+| `+erase_error` | Flip the final bit of the last cleanup response. Require the failure LED and no wipe acknowledgement. |
+| `+write_denied` | Withhold WEL after startup. No record block is published and no command succeeds. |
 | `+readback_error` | Alter the first readback bit. Stop after one write and one read with no publication. |
 | `+corrupt` | Alter the tag after reboot. Reject the record before the enforcer receives a pair. Only generation and encapsulation succeed. |
 | `+warm_cut` | Reset the client during the first block write. Finish the SPI transfer, consume the ticket and leave the slot empty. |
 
-All four cases passed in Verilator. A warm reset leaves the external
+The [reset bench](../../tb/tb_fram_cleanup.sv) interrupts a write and a
+verification read with cold reset and changes the wipe request during
+a warm reset. A warm reset leaves the external
 memory powered. No test here establishes recovery from an interrupted
 supply or rollback resistance across FPGA reconfiguration.
 
@@ -460,6 +478,8 @@ the startup delay, rejection of an all-ones status response and refusal
 of an out-of-range block before chip select is asserted.
 
 ### F-RAM profile timing on 28 December 2026
+
+These results predate verified media erasure.
 
 Seed 1 used Yosys ABC9 and nextpnr router1 on ECP5-85K, CABGA381
 speed grade 6. The critical register path ran from Ibex decode to the

@@ -193,9 +193,12 @@ the lifecycle banks, selector and rollback floor through cleanup.
 Erasing them would lose the security policy. The channel has no retained
 key backend in this build. The separate [retained RAM](key-slots.md)
 prototype verifies both copies and reports a sticky storage fault.
+The [F-RAM lab profile](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
+also verifies its two record banks. Its volatile root requires clearing
+both banks at cold startup. Durable enrollment must survive ordinary
+reboots and distinguish session cleanup from permanent retirement.
 Before enabling any backend, connect its fault and fresh erase
-acknowledgement to the host controller. A durable encrypted record
-also needs a defined erasure policy across power interruption.
+acknowledgement to the host controller.
 
 Only the SE host build enables Ibex's existing `ResetAll` logic for
 fetch, prefetch, FIFO and writeback registers. The [build adapter](../scripts/se_ibex.py)

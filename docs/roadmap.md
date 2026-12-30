@@ -39,6 +39,8 @@ The SE uses the same policy primitives with its own boot sequence.
   CPU SHA-3 shares and all 512 CPU NTT coefficients.
 - [x] Verify both copies of the separate [warm-reset key slot](key-slots.md)
   by readback and propagate failure to the FPGA supervisor.
+- [x] Overwrite and verify both [encrypted F-RAM record banks](guides/ulx3s-crypto.md#encrypted-spi-f-ram-board-profile)
+  in the separate lab profile. Restart interrupted sweeps on cold reset.
 - [ ] Require erasure confirmation from any retained key backend before
   enabling it in the host profile.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.

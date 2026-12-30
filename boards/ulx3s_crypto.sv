@@ -43,7 +43,16 @@ module ulx3s_crypto (
 `endif
     wire running = state != Passed && state != Failed;
     wire grant = running && state != Startup;
+`ifdef QUARC_CRYPTO_FRAM
+    // Withdrawal starts the media sweep. Delay the pass indication until
+    // both encrypted banks and the volatile controller acknowledge it.
+    wire fram_clean;
+    wire pass = state == Passed && fram_clean;
+    wire fail = state == Failed || (state == Passed && storage_fault);
+    assign led = {fail, pass, !fail && !pass};
+`else
     assign led = {state == Failed, state == Passed, running};
+`endif
 
 `ifdef QUARC_CRYPTO_SIGN
     wire sign_ready, sign_valid, sign_last, sign_wiped, sign_fault;
@@ -86,7 +95,7 @@ module ulx3s_crypto (
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso,
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .fram_clean,
 `endif
         .storage_fault,
         .warm_reset_i(state == WarmReset),

@@ -30,7 +30,49 @@ module quarc_fram_kue (
     wire [8:0] media_index;
     wire [127:0] media_wdata, media_rdata;
     wire core_ready;
-    wire clear = wipe_all || fault || media_error;
+    // A cold configuration loses the wrapping key. Always restart the
+    // complete sweep, even after an interrupted write in a previous boot.
+    typedef enum logic [1:0] {Service, Issue, WaitReply, Erased} phase_t;
+    phase_t phase;
+    logic erase_bank, verify;
+    logic [8:0] erase_index;
+    wire port_done;
+    wire clear = wipe_all || storage_fault || phase != Service;
+    wire erase_req = phase == Issue && media_idle;
+    assign media_done = port_done && phase == Service && !clear;
+
+    // Wait for an outstanding client transfer to drain before issuing
+    // the first zero write. Only consume replies to our own requests.
+    always_ff @(posedge clk) begin
+        if (!cold_n) begin
+            phase <= Issue;
+            erase_bank <= 0;
+            erase_index <= 0;
+            verify <= 0;
+            fault <= 0;
+        end else begin
+            if ((!clear && (failed || (commit_req && commit_owner != 1))) ||
+                (phase == WaitReply && port_done && verify && |media_rdata))
+                fault <= 1;
+            case (phase)
+                Service: if (clear) phase <= Issue;
+                Issue: if (media_idle) phase <= WaitReply;
+                WaitReply: if (port_done) begin
+                    phase <= Issue;
+                    if (erase_index != 272) erase_index <= erase_index + 1'b1;
+                    else begin
+                        erase_index <= 0;
+                        erase_bank <= !erase_bank;
+                        if (erase_bank) begin
+                            verify <= !verify;
+                            if (verify) phase <= Erased;
+                        end
+                    end
+                end
+                Erased: if (!wipe_all && !storage_fault) phase <= Service;
+            endcase
+        end
+    end
     wire acquire = rst_n && retain_grant && !clear && !entropy_fail && !root_valid;
     assign storage_fault = fault || media_error;
     assign initializing = acquire || (rst_n && retain_grant && !core_ready && !inflight);
@@ -38,7 +80,8 @@ module quarc_fram_kue (
     assign engine_valid = entropy_valid && root_valid && !clear;
     assign ready = core_ready && root_valid && !clear;
     assign saved = ready && occupied;
-    assign wipe_done = wiping && wipe_all && core_ready && !root_valid && !occupied;
+    assign wipe_done = cold_n && wiping && wipe_all && phase == Erased && !storage_fault &&
+                       core_ready && !root_valid && root_key == 0 && !occupied;
 
     // The high-water mark cannot roll back on a reboot or ownership change.
     // A cold configuration requires a fresh, independent wrapping key.
@@ -66,8 +109,6 @@ module quarc_fram_kue (
         end
         wiping <= cold_n && clear;
         anchor_ack <= cold_n && rst_n && !clear && !anchor_ack && (reserve_req || commit_req);
-        if (!cold_n || wipe_all) fault <= 0;
-        else if (failed || (commit_req && commit_owner != 1)) fault <= 1;
         if (!cold_n || !rst_n || clear || finished || failed) begin
             inflight <= 0;
             snapshot <= 0;
@@ -78,8 +119,10 @@ module quarc_fram_kue (
     end
 
     quarc_key_fram media (
-        .clk, .por_n(cold_n), .req(media_req), .write(media_write), .bank(media_bank),
-        .index(media_index), .wdata(media_wdata), .idle(media_idle), .done(media_done),
+        .clk, .por_n(cold_n), .req(clear ? erase_req : media_req),
+        .write(clear ? !verify : media_write), .bank(clear ? erase_bank : media_bank),
+        .index(clear ? erase_index : media_index), .wdata(clear ? 128'b0 : media_wdata),
+        .idle(media_idle), .done(port_done),
         .fault(media_error), .rdata(media_rdata), .cs_n(fram_cs_n), .sck(fram_sck),
         .mosi(fram_mosi), .miso(fram_miso)
     );
