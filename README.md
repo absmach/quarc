@@ -76,7 +76,7 @@ A separate [2 KiB SRAM prototype](docs/rot-sram.md) expands the staging window e
 
 ### Quarc Crypto
 
-The [APB4 core](rtl/crypto/quarc_crypto.sv) implements command dispatch, public data transfers and completion in SystemVerilog. The CPU-independent top has no physical timing or area result yet.
+The [APB4 core](rtl/crypto/quarc_crypto.sv) implements command dispatch, public data transfers and completion in SystemVerilog. The [CPU-independent top](docs/crypto-core.md#ecp5-evaluation) routed at **39.02 MHz** on ECP5-85K. Its ASIC area and timing remain open.
 
 Three blocks from the [ML-KEM-768 engine](rtl/kem_engine.sv) meet **25 MHz at the typical SKY130 HD corner**. Each was synthesized and routed independently.
 
@@ -112,7 +112,14 @@ The [standalone SE placement](docs/se-silicon.md#power-placement-and-clock-tree)
 
 ### FPGA timing
 
-Separate out-of-context ECP5-85K builds exceeded the **25 MHz** target. The [RoT policy core and extended RoT](docs/rot-ecp5.md) reached **72.42 MHz** and **45.67 MHz** respectively. The [authenticated Crypto channel with packet watchdog](docs/channel.md#ecp5-integration-measurements) reached **28.69 MHz** with +5.14 ns setup slack at 25 MHz. These are post-route timing estimates. Physical board validation remains open.
+All four ECP5-85K configurations met the **25 MHz target** in separate out-of-context builds. These post-route estimates cover internal paths. Board validation remains open.
+
+| Configuration | Routed Fmax | Setup slack at 25 MHz |
+| --- | ---: | ---: |
+| [RoT policy core](docs/rot-ecp5.md) | 72.42 MHz | +26.19 ns |
+| [Extended RoT](docs/rot-ecp5.md) | 45.67 MHz | +18.10 ns |
+| [Crypto APB4 ML-KEM service](docs/crypto-core.md#ecp5-evaluation) | 39.02 MHz | +14.38 ns |
+| [Crypto authenticated channel with watchdog](docs/channel.md#ecp5-integration-measurements) | 28.69 MHz | +5.14 ns |
 
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>

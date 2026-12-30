@@ -17,7 +17,7 @@ rtl/crypto/quarc_crypto_watchdog.sv rtl/crypto/quarc_crypto.sv
 """.split()
 SUPPORT = """
 LICENSE LICENSE-HARDWARE rtl/ntt_zetas.vh ip/crypto/core.mk
-scripts/gen_mlkem_kat.py tb/tb_quarc_crypto.sv
+scripts/gen_mlkem_kat.py scripts/rot_ecp5.py tb/tb_quarc_crypto.sv
 drivers/crypto/quarc_crypto.h drivers/crypto/quarc_crypto.c
 """.split()
 

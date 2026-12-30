@@ -9,7 +9,7 @@ data RAM. The engine retains its working memories and volatile key storage.
 Run `make -j1 test-crypto-core` with GNU Make, Python 3, Verilator 5 and a C++
 compiler. Compile `rtl/crypto/quarc_crypto.f` from the root of the source tree
 or extracted archive. Use the default parameters for this volatile profile.
-The target clock is 25 MHz. Synthesis and physical validation remain open.
+The target clock is 25 MHz. Board validation and ASIC implementation remain open.
 
 ## Integration contract
 
@@ -66,3 +66,30 @@ byte first. The portable C interface is in `drivers/crypto/quarc_crypto.h`.
 Submit after uploading exactly the required words. A rejected APB transfer
 returns PSLVERR and zero read data. A denied operation reports failure.
 Acknowledge every report before submitting the next operation.
+
+## ECP5 evaluation
+
+The CPU-independent top at RTL revision `f61810f` reached **39.02 MHz**
+after routing, with **+14.38 ns** internal setup slack at 25 MHz. This
+single-seed estimate covers register-to-register paths. Integration needs
+separate I/O timing constraints and board tests. The JSON report is
+`build/crypto-core-route.json`.
+
+Run `make -j1 timing-crypto-core` from the repository root or the extracted
+archive. This target reads the same SystemVerilog file list as the simulation,
+converts it with sv2v and synthesizes only `quarc_crypto`. Use
+`make -j1 synth-crypto-core` to stop after Yosys. The timing check requires
+exactly one reported clock, `clk_i`, constrained to 25 MHz.
+
+The out-of-context build targets the ECP5-85K, CABGA381, speed grade 6,
+using seed 1 and one worker. It excludes board pins, processor, firmware,
+host fabric, physical entropy source and downstream session consumer.
+The test tools were sv2v v0.0.13, Yosys 0.72+34 (f91aacab1) and
+nextpnr-ecp5 0.11.1-218 (0989c9d4).
+
+| Resource | Used | Available |
+| --- | ---: | ---: |
+| TRELLIS_COMB | 19,906 | 83,640 |
+| TRELLIS_FF | 5,383 | 83,640 |
+| DP16KD | 30 | 208 |
+| MULT18X18D | 13 | 156 |
