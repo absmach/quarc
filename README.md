@@ -54,7 +54,7 @@ Quarc gives SoC designers hardware control over **which firmware can run** and *
 
 ## Physical design
 
-Select any layout to inspect the wiring at full resolution. The KLayout views use independent scales. The RoT gallery and Crypto detail views show routed GDSII. The SE reference view shows placement and power distribution.
+Select any image for a full-resolution view. The RoT and Crypto galleries show routed GDSII rendered in KLayout at independent scales. The standalone SE diagrams show placement and global routing congestion from OpenROAD.
 
 ### Quarc RoT
 
@@ -97,24 +97,23 @@ All three layouts have zero routing and antenna violations. KLayout reported zer
 
 ### Quarc SE
 
-The [earlier Ibex reference](docs/crypto-layout.md) combines the processor, boot ROM, private memory and ML-KEM engine. This SKY130 HD placement predates hardware command dispatch.
+OpenROAD completed **global routing** for the [standalone SE prototype](docs/se-silicon.md#placing-buffers-beside-the-address-pins) under a 25 MHz constraint. The 3.54 × 4.23 mm SKY130 HD layout contains **142,891 standard cells and 43 SRAM macros**, including 32 KiB of processor RAM.
 
 <p align="center">
-  <a href="docs/assets/quarc_crypto_service.png"><img src="docs/assets/quarc_crypto_service.png" width="320" alt="Ibex reference integration after placement and clock-tree synthesis on SKY130 HD"></a>
+  <a href="docs/assets/quarc_se_edges_hold.png"><img src="docs/assets/quarc_se_edges_hold.png" width="360" alt="Standalone Quarc SE placement after hold repair, with logic and 43 SRAM macros"></a>
+  <a href="docs/assets/quarc_se_edges_route.png"><img src="docs/assets/quarc_se_edges_route.png" width="360" alt="Standalone Quarc SE global routing congestion, with horizontal markers in yellow and vertical markers in red"></a>
   <br>
-  <em>4.2 × 4.9 mm · 45 SRAMs · post-hold placement</em>
+  <em>Placement after hold repair and global routing congestion from the same OpenROAD run</em>
 </p>
 
-The reference passed placement and power connectivity checks with **159,368 standard cells**. Global routing found congestion, especially on metal 2. Hold timing, electrical checks and detailed routing remain open.
-
-| Ibex reference at 25 MHz | Placement estimate | Global routing estimate |
+| Standalone SE at 25 MHz | After hold repair | Global routing estimate |
 | --- | ---: | ---: |
-| Worst setup slack | +6.178 ns | +3.384 ns |
-| Worst hold slack | **−2.435 ns** | **−2.926 ns** |
+| Worst setup slack | +6.9142 ns | +2.9700 ns |
+| Worst hold slack | +0.0948 ns | −0.2908 ns |
 
-These measurements include the processor and firmware infrastructure. They do not measure the embedded Crypto core.
+Placement and power connectivity checks passed. OpenROAD generated routing guides for 141,681 nets with congestion allowed. Metal 2 accounted for 71,741 of 97,225 overflow units. **Physical closure remains open.** Congestion, hold timing and electrical violations still need repair before detailed routing and final GDSII.
 
-The [standalone SE placement](docs/se-silicon.md#power-placement-and-clock-tree) includes 43 SRAMs and 142,396 standard cells in an exploratory 14.97 mm² window with 32 KiB of CPU RAM. The power connectivity and placement checks pass after clock synthesis and hold repair. Routing and electrical closure remain open.
+The [earlier 45-SRAM Ibex reference](docs/crypto-layout.md) is a separate SE development build.
 
 ### FPGA timing
 
@@ -130,7 +129,17 @@ All four ECP5-85K configurations met the **25 MHz target** in separate out-of-co
 <details>
 <summary><strong>Reproduce the layouts, checks and images</strong></summary>
 
-For the SE reference prototype, follow the [SRAM preparation and placement steps](docs/crypto-layout.md#reproduction). For the routed blocks, follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The block builds use one CPU each. The SE reference uses two.
+For the standalone SE, follow the [SKY130 SRAM preparation steps](docs/se-silicon.md#32-kib-se-with-sky130-srams). Reproduce the [nearest-edge address buffer experiment](docs/se-silicon.md#placing-buffers-beside-the-address-pins) and render both diagrams with `rsvg-convert`.
+
+```sh
+make -j1 grt-asic-se-edges
+for stage in hold route; do
+    python3 scripts/se_floorplan_svg.py --work build/se-edges --stage "$stage"
+    rsvg-convert -w 1600 "build/se-edges/$stage.svg" -o "docs/assets/quarc_se_edges_$stage.png"
+done
+```
+
+For the routed blocks, follow the [tool prerequisites](docs/rot-corners.md#reproduction). Run from the repository root with Docker available. The block builds use one CPU each.
 
 ```sh
 make -j1 check-asic-rot-mc
