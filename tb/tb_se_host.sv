@@ -2,6 +2,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_se_host;
+    `include "formal/pmp_policy.svh"
+    logic authorized=1;
     logic clk_25mhz=0, cs_n=1, sck=0, mosi=0;
     always #20 clk_25mhz=!clk_25mhz;
     wire clk, eligible, platform_fault, miso, miso_oe;
@@ -15,7 +17,7 @@ module tb_se_host;
     wire [7:0] public_byte;
     quarc_se_host dut (
         .uart_rx(1'b1), .uart_tx(), .led(),
-        .authorized(1'b1), .owner_i(32'd7), .generate_grant_i(1'b1),
+        .authorized, .owner_i(32'd7), .generate_grant_i(1'b1),
         .raw_valid(1'b1), .sign_raw_valid(1'b1), .entropy_valid(1'b1),
         .raw_fail(1'b0), .sign_raw_fail(1'b0), .entropy_fail(1'b0), .*
     );
@@ -27,6 +29,23 @@ module tb_se_host;
         if ((!expect_oe && (miso || miso_oe)) || (!enrolled && connected)) $fatal(1,"host isolation");
         if (dut.soc.u_bus.kem_sel || dut.soc.u_bus.service_sel) $fatal(1,"CPU aperture");
     end
+    integer measurements=0;
+    always @(posedge clk) begin
+        if (dut.soc.verdict) measurements <= measurements+1;
+        if (eligible && (dut.soc.u_ibex.u_ibex_core.csr_pmp_cfg !== Config ||
+                         dut.soc.u_ibex.u_ibex_core.csr_pmp_addr !== Regions ||
+                         dut.soc.u_ibex.u_ibex_core.csr_pmp_mseccfg !== 3'b011))
+            $fatal(1,"PMP policy");
+        if (dut.se_hold && (dut.soc.rst_n || eligible || dut.grant || miso_oe))
+            $fatal(1,"processor hold");
+    end
+    task automatic check_clean;
+        if (!cleanup_done || !dut.se_hold || !dut.se_ram_clean || dut.se_ram_fault ||
+            dut.soc.u_ibex.gen_regfile_ff.register_file_i.rf_reg !== 0)
+            $fatal(1,"CPU cleanup");
+        for (int i=0;i<8192;i++)
+            if (dut.soc.u_bus.u_data_ram.ram.mem[i] !== 0) $fatal(1,"RAM residue %d",i);
+    endtask
     task automatic tick;
         @(negedge clk);
     endtask
@@ -36,9 +55,24 @@ module tb_se_host;
     `include "tb/se_spi_transfer.svh"
     initial begin : scenario
         integer n;
+        logic [137:0] saved_policy;
         tick();
-        if (!$test$plusargs("mfg"))
+        for (int i=0;i<8192;i++) dut.soc.u_bus.u_data_ram.ram.mem[i]=~i;
+        if ($test$plusargs("rma"))
+            dut.soc.bank0 = {~34'h3_0000_0001,34'h3_0000_0001};
+        else if (!$test$plusargs("mfg"))
             dut.soc.bank0 = {~34'h2_0000_0001,34'h2_0000_0001};
+        wait(cleanup_done); check_clean();
+        if ($test$plusargs("rma")) begin
+            if (!dut.soc.se_wipe) $fatal(1,"missing RMA wipe");
+            repeat (8) tick();
+            if (dut.soc.se_wipe || !dut.soc.u_bus.u_lifecycle.wiped ||
+                !dut.se_hold || eligible || fatal || measurements!=0)
+                $fatal(1,"RMA acknowledgement or release");
+            check_clean();
+            $display("PASS RMA acknowledges verified cleanup and keeps Ibex reset");
+            $finish; tick();
+        end
         wait(dut.soc.confirmed);
         repeat (8) tick();
         if ($test$plusargs("mfg")) begin
@@ -53,6 +87,25 @@ module tb_se_host;
         while (!generate_ready) begin
             if (fatal || escalated) $fatal(1,"startup cleanup");
             tick();
+        end
+        saved_policy={dut.soc.bank0,dut.soc.bank1,dut.soc.selector};
+        if ($test$plusargs("restart")) begin
+            if (measurements!=1 || !dut.grant) $fatal(1,"first boot");
+            authorized=0;
+            tick();
+            if (!dut.se_hold || dut.grant) $fatal(1,"late hold");
+            for (int i=0;i<8192;i++) dut.soc.u_bus.u_data_ram.ram.mem[i]=i+1;
+            wait(cleanup_done); check_clean();
+            // The controller samples the low grant in the completed state.
+            repeat (2) tick();
+            if (dut.se_hold || dut.soc.rst_n || eligible) $fatal(1,"boot release");
+            authorized=1;
+            wait(dut.grant);
+            if (!eligible || measurements!=2 || fatal || !dut.soc.confirmed ||
+                {dut.soc.bank0,dut.soc.bank1,dut.soc.selector}!==saved_policy)
+                $fatal(1,"restart or policy");
+            $display("PASS RAM sweep, Ibex reset, preserved policy, fresh measurement and locked PMP");
+            $finish; tick();
         end
         generate_i=1; tick(); generate_i=0;
         while (!key_valid) tick();
@@ -93,6 +146,9 @@ module tb_se_host;
             if (cleanup_done) break;
             tick();
         end
+        check_clean();
+        if ({dut.soc.bank0,dut.soc.bank1,dut.soc.selector}!==saved_policy)
+            $fatal(1,"policy changed on alert");
         if (!fatal || escalated || !cleanup_done || !platform_fault || !wiped || key_valid || enrolled || connected ||
             dut.device_id!==0 || dut.pinned_signer!==0 || dut.endpoint.packet!==0 ||
             dut.channel.core.packets.slot.tx_key!==0 || dut.channel.core.packets.slot.rx_key!==0)
@@ -101,7 +157,11 @@ module tb_se_host;
         $finish;
     end
     initial begin
-        repeat (80000000) tick();
+        repeat (2000000) tick();
+        if (!eligible && !connected)
+            $fatal(1,"boot deadline, measurements %d, alert %d, guard %d, fatal %b",
+                   measurements,dut.alerts.state,dut.soc.u_guard.phase,fatal);
+        repeat (78000000) tick();
         $fatal(1,"SE host deadline");
     end
 endmodule

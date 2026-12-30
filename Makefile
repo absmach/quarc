@@ -233,7 +233,7 @@ test-se-status: $(SE_STATUS_SIM)
 	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
 
-SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_alert.sv rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
+SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_ram.sv rtl/se/quarc_se_alert.sv rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
 SE_HOST_SOC := $(IBEX_V) $(filter-out $(KEM_SV),$(SYS_SV))
 SE_HOST_FLAGS := -DQUARC_SE_HOST -DQUARC_SE_ADMISSION -Irtl -f $(CHANNEL_FILELIST)
 .PHONY: lint-se-host
@@ -242,7 +242,7 @@ lint-se-host: $(IBEX_V)
 		-DQUARC_SIM $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL)
 
 SE_HOST_SIM := build/vl/se-host/Vtb_se_host
-$(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_se_host.sv tb/se_spi_transfer.svh rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem | build
+$(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) $(CHANNEL_FILELIST) tb/tb_se_host.sv formal/pmp_policy.svh tb/se_spi_transfer.svh rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem | build
 	mkdir -p $(@D)
 	verilator --binary --timing --assert -j 1 -Wno-fatal -Wno-lint -Wno-style -CFLAGS -O2 \
 		-DQUARC_SIM --top-module tb_se_host -Mdir $(@D) $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL) tb/tb_se_host.sv
@@ -250,8 +250,17 @@ $(SE_HOST_SIM): $(SE_HOST_RTL) $(SE_HOST_SOC) $(filter rtl/%,$(CHANNEL_INPUTS)) 
 .PHONY: test-se-host
 test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	python3 scripts/check_pmp_boot.py $(FW_HEX) formal/pmp_setup.mem
+	$(SE_HOST_SIM) +rma
 	$(SE_HOST_SIM) +mfg
+	$(SE_HOST_SIM) +restart
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
+
+.PHONY: test-se-ram
+test-se-ram: rtl/data_ram.sv rtl/se/quarc_se_ram.sv tb/tb_se_ram.sv | build
+	iverilog -g2012 -s tb_se_ram -o build/se-ram.vvp $^
+	vvp build/se-ram.vvp
+	iverilog -g2012 -s tb_se_ram -Ptb_se_ram.Compact=1 -o build/se-ram-small.vvp $^
+	vvp build/se-ram-small.vvp
 
 .PHONY: test-se-alert
 test-se-alert: rtl/se/quarc_se_alert.sv tb/tb_se_alert.sv | build

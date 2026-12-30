@@ -33,8 +33,10 @@ The SE uses the same policy primitives with its own boot sequence.
   Verify Manufacturing isolation and an Ibex alert with a pending SPI reply.
 - [x] Coordinate [host alerts and cleanup](se-integration.md#host-alerts-and-cleanup)
   across five channel clients. Test stalled cleanup, escalation and reauthorization.
-- [ ] Extend the wipe boundary to processor state, private RAM and retained
-  storage. Verify lifecycle acknowledgement and restart across the whole SE.
+- [x] Hold Ibex in reset through [RAM overwrite and readback](se-integration.md#processor-reset-and-verified-ram-cleanup).
+  Verify RMA acknowledgement, policy retention, fresh measured boot and PMP after restart.
+- [ ] Audit residual processor and peripheral state. Require erasure confirmation
+  from any retained key backend before enabling it in the host profile.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.
 
 ## ASIC implementation

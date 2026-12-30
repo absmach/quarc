@@ -53,7 +53,7 @@ An injected alert checks wiring and response only.
 
 `se_eligible_o` is a prerequisite for negotiation. It confers no command
 permission. The base SoC ties SPI low. The host profile supplies its own endpoint.
-This stage does not reset Ibex on an alert or acknowledge global erasure.
+The admission gate reports faults to the host controller, which coordinates processor reset and cleanup.
 
 ## Hardware command dispatch
 
@@ -143,26 +143,52 @@ a device-wide fault.
 | `exchange_clean` | Handshake and X25519 state machines idle |
 | `slot_clean` | Session derivation and traffic key slot idle |
 | `gcm_clean` | AES-GCM quarantine sweep finished |
+| `ram_clean` | Every processor RAM word overwritten and read back as zero while Ibex is reset |
 
-The controller requires all five inputs together on two consecutive
+The controller requires all six inputs together on two consecutive
 clock edges while isolated. A client that withdraws completion prevents
 release. The default deadline is 1,048,576 clocks per cleanup attempt,
 about 41.94 ms at 25 MHz. This is a prototype watchdog setting. A timeout
 asserts `escalated` and `fatal` and blocks restart and `cleanup_done`
 until cold reset, even if a late completion arrives.
 
-For a nonfatal revocation, hold `authorized` low through cleanup. A high
-request held across revocation cannot restart the channel. After
-`cleanup_done`, reauthorize, regenerate and enroll a fresh identity.
-Ordinary session close preserves the scalar generator stream. A full
-host wipe resets the generator and requires fresh entropy.
+## Processor reset and verified RAM cleanup
 
-`cleanup_done` covers the five channel clients above. It can coexist
-with a latched fatal alert and never grants access. CPU registers,
-processor RAM, retained storage and physical erasure verification remain
-outside this boundary. Lifecycle transitions and global wipe acknowledgement
-stay blocked in this profile. The default firmware, board image and APB
-profile retain their existing behavior.
+The host profile holds Ibex and the boot guard in reset at cold start
+and on the clock edge that accepts a revocation. The
+[RAM controller](../rtl/se/quarc_se_ram.sv) takes exclusive control of
+the existing data port. It writes zero with all byte lanes enabled,
+then reads every word back, including the final synchronous response.
+During this interval it suppresses CPU responses. Missing read validity
+or nonzero data latches a fault and prevents completion until cold reset.
+An interrupted sweep restarts at word zero. At 25 MHz the 32 KiB pass
+takes 16,385 clocks (about 655 µs), excluding other clients and release
+qualification. The compact RAM test covers 16 KiB separately.
+
+`cleanup_done` is sampled while the processor is held. It can coexist
+with a latched fatal alert and never grants access. For a nonfatal
+revocation, keep `authorized` low through a rising edge with
+`cleanup_done` high. The boot guard then measures ROM again. Eligibility
+requires new firmware confirmation and PMP setup before a fresh grant.
+Regenerate and enroll the signing identity. Ordinary session close
+preserves the scalar generator stream. A full host wipe resets the
+generator and requires fresh entropy.
+
+The lifecycle controller remains on power-on reset so it can observe
+the wipe request and a fresh completion while the CPU is held. A
+recovered RMA record keeps Ibex and SPI disabled even after acknowledgement.
+Field lifecycle transitions stay disabled. The host profile retains
+the lifecycle banks, selector and rollback floor through cleanup.
+Erasing them would lose the security policy. The channel has no retained
+key backend in this build. The separate retained-slot and encrypted
+record prototypes require their own erasure handshake before integration.
+
+The host uses the flip-flop register file. Simulation inspects its
+architectural registers during reset and checks the PMP configuration
+after boot. The Ibex configuration does not enable ResetAll. Internal
+pipeline remnants, other peripheral memories, external NVM and physical
+erasure verification remain outside the cleanup claim. The default
+firmware, board image and APB profile retain their existing behavior.
 
 ## Implementation and acceptance order
 
@@ -191,7 +217,7 @@ profile retain their existing behavior.
 ## Reproduction
 
 ```sh
-make -j1 test-se-spi test-se-alert
+make -j1 test-se-spi test-se-alert test-se-ram
 make -j1 formal-se_admission formal-se_enrollment formal-se_alert
 make -j1 test-se-host
 make -j1 test-se-admission test-se-crypto SIM=verilator

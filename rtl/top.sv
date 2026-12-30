@@ -95,6 +95,8 @@ module quarc_top #(
 `endif
 `ifdef QUARC_SE_HOST
     // Internal signals for the enclosing SE host profile.
+    input wire se_hold, se_cleanup_done,
+    output wire se_ram_clean, se_ram_fault,
     output wire se_clk_o, se_por_no,
     output wire [1:0] se_policy_o, se_lifecycle_o,
 `endif
@@ -365,7 +367,11 @@ module quarc_top #(
 
     logic recovered, confirming;
     logic [31:0] measured_version;
-    wire system_n = por_n && owner_live && recovered && !policy_error;
+    wire system_n = por_n && owner_live && recovered && !policy_error
+`ifdef QUARC_SE_HOST
+                    && !se_hold
+`endif
+                    ;
     wire finish_confirm = confirming && store_ready && store_done;
     wire policy_ready = store_ready && !confirming;
     always_ff @(posedge clk) begin
@@ -480,6 +486,9 @@ module quarc_top #(
         .boot_confirmed(confirmed), .boot_confirm(boot_confirm),
         .policy_ready(policy_ready), .policy_done(store_done), .policy_state(policy_state),
 `ifdef QUARC_SE_ADMISSION
+`ifdef QUARC_SE_HOST
+        .se_por_n(por_n), .se_hold, .se_cleanup_done, .se_ram_clean, .se_ram_fault,
+`endif
         .se_lifecycle, .se_lc_fault, .se_transition, .se_wipe,
 `endif
         .lc_advance(lc_advance),

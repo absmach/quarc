@@ -2,11 +2,11 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_se_alert;
-    logic clk=0, por_n=0, authorized=1, eligible=1, owner_valid=1;
+    logic rma=0, clk=0, por_n=0, authorized=1, eligible=1, owner_valid=1;
     logic platform_fault=0, entropy_fault=0, signer_fault=0;
-    logic [4:0] clean=0;
-    wire grant, cleanup_done, fatal, escalated;
-    quarc_se_alert #(.TimeoutBits(3)) dut (.*);
+    logic [5:0] clean=0;
+    wire hold, grant, cleanup_done, fatal, escalated;
+    quarc_se_alert #(.TimeoutBits(3)) dut (.ram_clean(clean[5]), .clean(clean[4:0]), .*);
     always #20 clk=!clk;
     task automatic tick;
         @(negedge clk);
@@ -18,12 +18,14 @@ module tb_se_alert;
         tick();
         if (!cleanup_done || grant) $fatal(1,"boot scrub");
         tick();
+        if (hold || grant || cleanup_done) $fatal(1,"boot release");
+        tick();
         if (!grant || fatal || cleanup_done) $fatal(1,"startup grant");
     endtask
     initial begin
-        // Every missing acknowledgement blocks release, even if four
+        // Every missing acknowledgement blocks release, even if five
         // others stay asserted. Late completion cannot undo escalation.
-        for (int i=0;i<5;i++) begin
+        for (int i=0;i<6;i++) begin
             boot();
             clean[i]=0; eligible=0; #1;
             if (grant) $fatal(1,"late revoke");
@@ -54,7 +56,12 @@ module tb_se_alert;
             authorized=0; repeat (4) tick(); authorized=1; tick();
             if (!fatal || grant || escalated || !cleanup_done) $fatal(1,"fatal reopened");
         end
-        $display("PASS SE alert isolation, five cleanup deadlines, sticky faults and fresh restart");
+        boot();
+        rma=1; #1;
+        if (grant) $fatal(1,"RMA grant");
+        authorized=0; repeat (8) tick();
+        if (!hold || !cleanup_done || fatal) $fatal(1,"RMA release");
+        $display("PASS SE alert isolation, six cleanup deadlines, sticky faults and fresh restart");
         $finish;
     end
 endmodule

@@ -92,6 +92,10 @@ module quarc_bus #(
     output wire boot_confirm,
 
 `ifdef QUARC_SE_ADMISSION
+`ifdef QUARC_SE_HOST
+    input wire se_por_n, se_hold, se_cleanup_done,
+    output wire se_ram_clean, se_ram_fault,
+`endif
     output wire [1:0] se_lifecycle,
     output wire se_lc_fault, se_transition, se_wipe,
 `endif
@@ -378,6 +382,14 @@ module quarc_bus #(
     wire signing_clean = 1'b1;
 `endif
     logic wiping;
+`ifdef QUARC_SE_HOST
+    // Keep lifecycle state live while the CPU and peripheral bus are reset.
+    // Arm on the first RMA request edge, then accept the aggregate result.
+    wire lifecycle_n = se_por_n;
+    always_ff @(posedge clk) wiping <= se_por_n && lc_wipe;
+    wire wipe_complete = wiping && se_cleanup_done;
+`else
+    wire lifecycle_n = rst_n;
     always_ff @(posedge clk) wiping <= rst_n && lc_wipe;
 `ifdef QUARC_CRYPTO_RETAIN
     wire retention_done, restoring;
@@ -386,6 +398,7 @@ module quarc_bus #(
 `else
     wire kem_rst_n = rst_n && !(lc_wipe && !wiping);
     wire wipe_complete = wiping && kem_idle;
+`endif
 `endif
     // Recovery occurs while reset is asserted. During a live update,
     // acknowledge only after loading the verified, published record.
@@ -405,7 +418,7 @@ module quarc_bus #(
         .cold_n(1'b1),
         .restore((!rst_n && policy_ready) || published),
         .restored_state(policy_state), .advance(lc_advance),
-        .clk(clk), .rst_n(rst_n), .bus_req(data_gnt && lc_sel),
+        .clk(clk), .rst_n(lifecycle_n), .bus_req(data_gnt && lc_sel),
         .bus_we(data_we), .bus_addr(periph_addr), .bus_rdata(lc_rdata),
         .bus_ack(lc_ack), .bus_err(lc_bus_err),
         .command(lc_command), .allowed(lc_allowed),
@@ -563,8 +576,7 @@ module quarc_bus #(
     assign service_rdata = 0;
 `endif
 `ifdef QUARC_SE_HOST
-    // Only the channel owns a KEM. Do not acknowledge global erasure
-    // or a lifecycle transition until channel cleanup is aggregated.
+    // Only the channel owns a KEM. Field lifecycle transitions stay disabled.
     assign kem_idle = 0;
     assign slot_valid = 0;
     assign kem_commit = 0;
@@ -617,7 +629,12 @@ module quarc_bus #(
     logic        ram_rvalid;
     logic [31:0] ram_rdata;
 
+`ifdef QUARC_SE_HOST
+    quarc_se_ram #(.Compact(Compact)) u_data_ram (
+        .por_n(se_por_n), .hold(se_hold), .clean(se_ram_clean), .fault(se_ram_fault),
+`else
     data_ram #(.Compact(Compact)) u_data_ram (
+`endif
         .clk    (clk),
         .rst_n  (rst_n),
         .req    (data_gnt && data_ram_sel),

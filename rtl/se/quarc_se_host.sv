@@ -20,11 +20,12 @@ module quarc_se_host (
     input wire [31:0] raw_word, sign_raw_word, entropy_word,
     output wire raw_ready, sign_raw_ready, entropy_ready
 );
-    wire por_n;
+    wire por_n, se_hold, se_ram_clean, se_ram_fault;
     wire [1:0] policy_state_i, lifecycle_i;
     quarc_top soc (
         .clk_25mhz, .uart_rx, .uart_tx, .led,
         .spi_sck(1'b0), .spi_mosi(1'b0), .spi_cs_n(1'b1), .spi_miso(),
+        .se_cleanup_done(cleanup_done), .se_hold, .se_ram_clean, .se_ram_fault,
         .se_clk_o(clk), .se_por_no(por_n),
         .se_policy_o(policy_state_i), .se_lifecycle_o(lifecycle_i),
         .se_eligible_o(eligible), .se_fault_o(platform_fault)
@@ -35,7 +36,8 @@ module quarc_se_host (
     wire grant, kem_clean, exchange_clean, slot_clean, gcm_clean;
     quarc_se_alert alerts (
         .clk, .por_n, .authorized, .eligible, .owner_valid(|owner_i),
-        .platform_fault, .entropy_fault(raw_fail || sign_raw_fail || entropy_fail),
+        .rma(lifecycle_i == 2'd3), .hold(se_hold), .ram_clean(se_ram_clean),
+        .platform_fault(platform_fault || se_ram_fault), .entropy_fault(raw_fail || sign_raw_fail || entropy_fail),
         .signer_fault(fault), .clean({wiped,kem_clean,exchange_clean,slot_clean,gcm_clean}),
         .grant, .cleanup_done, .fatal, .escalated
     );
