@@ -320,26 +320,29 @@ The watchdog counts recovery time even without a submitted command.
 The controller suppresses service completion during internal restore.
 A changed slot mask, grant loss, abort, timeout, lifecycle wipe or entropy
 alarm invalidates the retained key. Keep the clock running for cleanup.
-A wipe acknowledgement covers the retained RAM, volatile key banks
-and engine cleanup. The prototype cannot recover from power loss or
-FPGA reconfiguration.
+The retained slot checks both shares of both copies by readback before
+acknowledging a wipe. Volatile bank and engine cleanup must also finish.
+A retained readback mismatch latches `storage_fault`, blocks wipe
+acknowledgement and causes the supervisor to withdraw its grant.
+The prototype cannot recover from power loss or FPGA reconfiguration.
 
-### Retained profile simulation on 28 December 2026
+### Retained profile simulation on 30 December 2026
 
-Verilator completed the loopback in 1,975,011 clocks (79.000 ms at
+Verilator completed the loopback in 1,978,531 clocks (79.141 ms at
 25 MHz). The bench counted two restores, three batches of 64 raw words
 and 111 generator words delivered to the ML-KEM engine. The recovered
 key produced the expected session. Normal completion and the four
 existing transport and status fault tests all checked grant withdrawal
 and erasure.
 
-Three additional runs exercise the retained path.
+Four additional runs exercise the retained path.
 
 | Test argument | Check |
 |---|---|
 | `+restore_timeout` | Withhold engine cleanup during the second restore. Require isolation after 2,097,152 consecutive pending clocks and verify wipe after grant withdrawal. |
 | `+rma` | Request RMA through the lifecycle controller after reboot. Require policy publication before wipe and lifecycle completion only after cleanup. |
 | `+alarm` | Assert the engine entropy alarm after recovery. Keep the grant active and check the independent wipe response. |
+| `+scrub_error` | Inject a nonzero retained share during cleanup. Require a latched storage fault, grant withdrawal, the failure LED and no wipe acknowledgement. |
 
 The wipe checks inspect both shares of all 3,808 volatile pairs and
 1,088 retained pairs. Simulation checks logical RAM contents. It does
@@ -347,8 +350,9 @@ not measure physical remanence or qualify the noise source.
 
 ### Retained profile timing on 28 December 2026
 
-Seed 1 used the same ECP5-85K, package, speed grade and 25 MHz clock
-as the DRBG profile above. Both builds used ABC9 and router1.
+This routing run predates retained RAM readback. Seed 1 used the same
+ECP5-85K, package, speed grade and 25 MHz clock as the DRBG profile above.
+Both builds used ABC9 and router1.
 
 | Routed metric | DRBG | DRBG with retention |
 |---|---:|---:|

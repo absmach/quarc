@@ -8,6 +8,7 @@ module quarc_retained_slot #(
 ) (
     input wire clk_i, cold_ni, rst_ni, wipe_i,
     output wire wipe_done_o,
+    output logic storage_fault,
     input wire req_i, grant_i,
     input wire [1:0] op_i, // 0 restore, 1 stage and publish, 2 retire
     input wire [31:0] owner_i, epoch_i,
@@ -27,23 +28,32 @@ module quarc_retained_slot #(
     localparam integer Width = $clog2(Pairs);
     localparam integer Depth = 2 * Pairs;
     localparam logic [1:0] Restore = 0, Store = 1, Retire = 2;
-    typedef enum logic [2:0] {Scrub, Idle, Receive, Staged, Fetch, Send, Wiped} state_t;
+    typedef enum logic [3:0] {Scrub, Verify, Final, Idle, Receive, Staged, Fetch, Send, Wiped} state_t;
     state_t state;
     logic active, occupied, second;
     logic [31:0] owner, epoch, candidate;
     logic [Width-1:0] idx;
     wire last = idx == Width'(Pairs-1);
-    wire live = cold_ni && rst_ni && !wipe_i;
+    wire live = cold_ni && rst_ni && !wipe_i && !storage_fault;
     wire authorized = live && grant_i && !abort_i && epoch_i == epoch;
     wire continuing = authorized && owner_i == candidate;
     wire full = &epoch;
     wire reading = state == Fetch || state == Send;
-    wire bank = (reading || (state == Scrub && second)) ? active : !active;
+    wire cleaning = state == Scrub || state == Verify || state == Final;
+    wire bank = (reading || (cleaning && second)) ? active : !active;
     wire [$clog2(Depth)-1:0] addr = $clog2(Depth)'(bank * Pairs + idx);
     wire scrub = cold_ni && rst_ni && state == Scrub;
     wire write_en = scrub || (in_valid_i && in_ready_o);
-    wire read_en = continuing && (state == Fetch || (state == Send && !out_ready_i));
+    wire read_en = (cold_ni && rst_ni && state == Verify) ||
+                   (continuing && (state == Fetch || (state == Send && !out_ready_i)));
     wire [31:0] q0, q1;
+    // Check the previous synchronous response, including the final pair.
+    wire checking = (state == Verify && idx != 0) || state == Final;
+    wire mismatch = checking && (|q0 || |q1);
+    always_ff @(posedge clk_i) begin
+        if (!cold_ni) storage_fault <= 0;
+        else if (mismatch) storage_fault <= 1;
+    end
     keystore #(.Depth(Depth)) share0 (
         .clk(clk_i), .read_en, .write_en, .addr,
         .wdata(scrub ? 32'b0 : in0_i), .rdata(q0));
@@ -54,7 +64,7 @@ module quarc_retained_slot #(
     assign ready_o = live && state == Idle;
     assign valid_o = ready_o && occupied;
     assign epoch_o = epoch;
-    assign wipe_done_o = cold_ni && rst_ni && wipe_i && state == Wiped;
+    assign wipe_done_o = cold_ni && rst_ni && wipe_i && !storage_fault && state == Wiped;
     assign in_ready_o = continuing && state == Receive;
     assign staged_o = continuing && state == Staged;
     assign out_valid_o = continuing && state == Send;
@@ -68,7 +78,7 @@ module quarc_retained_slot #(
             occupied <= 0;
             epoch <= 0;
             owner <= 0;
-        end else if (wipe_i || (ready_o && req_i && authorized &&
+        end else if (wipe_i || storage_fault || (ready_o && req_i && authorized &&
                      occupied && owner_i == owner && op_i == Retire)) begin
             if (occupied && !full) epoch <= epoch + 1'b1;
             occupied <= 0;
@@ -85,7 +95,7 @@ module quarc_retained_slot #(
     always_ff @(posedge clk_i) begin
         done_o <= 0;
         error_o <= 0;
-        if (!cold_ni || !rst_ni || (wipe_i && state != Scrub && state != Wiped)) begin
+        if (!cold_ni || !rst_ni || (wipe_i && !cleaning && state != Wiped)) begin
             state <= Scrub;
             idx <= 0;
             second <= 0;
@@ -95,16 +105,23 @@ module quarc_retained_slot #(
             idx <= 0;
             error_o <= 1;
         end else case (state)
-            Scrub: begin
+            Scrub, Verify: begin
                 if (!last) idx <= idx + 1'b1;
                 else begin
                     idx <= 0;
-                    if (!second && (!occupied || wipe_i)) second <= 1;
-                    else begin
-                        second <= 0;
-                        if (wipe_i) state <= Wiped;
-                        else state <= Idle;
-                    end
+                    if (state == Scrub) state <= Verify;
+                    else state <= Final;
+                end
+            end
+            Final: begin
+                // Finish both copies even when the first readback fails.
+                if (!second && (!occupied || wipe_i || storage_fault || mismatch)) begin
+                    second <= 1;
+                    state <= Scrub;
+                end else begin
+                    second <= 0;
+                    if (wipe_i) state <= Wiped;
+                    else state <= Idle;
                 end
             end
             Wiped: if (!wipe_i) state <= Idle;

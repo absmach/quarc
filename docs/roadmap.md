@@ -37,6 +37,8 @@ The SE uses the same policy primitives with its own boot sequence.
   Verify RMA acknowledgement, policy retention, fresh measured boot and PMP after restart.
 - [x] Enable Ibex pipeline reset in the host build and verify cleanup of both
   CPU SHA-3 shares and all 512 CPU NTT coefficients.
+- [x] Verify both copies of the separate [warm-reset key slot](key-slots.md)
+  by readback and propagate failure to the FPGA supervisor.
 - [ ] Require erasure confirmation from any retained key backend before
   enabling it in the host profile.
 - [ ] Authenticate durable enrollment and bind it to protected owner storage.

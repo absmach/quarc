@@ -9,9 +9,10 @@ module kem_private #(
     input wire clk, rst_n,
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-    output wire fram_cs_n, fram_sck, fram_mosi, storage_fault,
+    output wire fram_cs_n, fram_sck, fram_mosi,
     input wire fram_miso,
 `endif
+    output wire storage_fault,
     input wire cold_n, wipe_all, retain_grant, restore_allowed,
     output wire wipe_done, restoring,
 `endif
@@ -194,7 +195,7 @@ module kem_private #(
 `else
     quarc_retained_kue slots (
         .clk_i(clk), .cold_ni(cold_n), .rst_ni(rst_n || wipe_all),
-        .wipe_i(wipe_all), .wipe_done_o(wipe_done),
+        .wipe_i(wipe_all), .wipe_done_o(wipe_done), .storage_fault,
         .req_i(recover || issue), .grant_i(retain_grant), .abort_i(1'b0),
         .op_i(operation), .owner_i(32'd1), .epoch_i(epoch), .epoch_o(epoch),
         .ready_o(ready), .retained_o(saved), .usable_o(usable),

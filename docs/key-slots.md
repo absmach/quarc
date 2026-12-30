@@ -227,8 +227,19 @@ handles must never cross a cold boot.
 
 All resets are sampled on the rising edge. Hold cold reset low at
 startup. Keep the clock running and release both resets for cleanup.
-A warm reset restarts cleanup. An occupied slot clears the inactive
-copy in 544 cycles. An empty slot clears both in 1,088 cycles.
+A warm reset restarts cleanup. For each copy the controller writes
+544 zero pairs, issues 544 synchronous reads and checks the final
+response on the next clock. An occupied slot verifies the inactive
+copy in 1,089 cycles. An empty slot or a full wipe checks both in
+2,178 cycles (87.12 µs at 25 MHz), excluding request acceptance.
+Both shares must independently read zero.
+
+A mismatch latches `storage_fault`, invalidates the slot and suppresses
+ready, output data and wipe acknowledgement. The controller still
+scrubs the other copy after a failure on the first. A warm reset or
+another wipe cannot clear the fault. Cold reset clears it and requires
+a new two-copy sweep before use.
+
 Store and retire completion report the metadata change. Wait for ready
 before reuse. Hold wipe high through wipe acknowledgement, which covers
 both copies and takes priority over publication. Revocation gates the
@@ -237,8 +248,9 @@ stream immediately. It does not retire the committed key.
 Run `make -j1 test-retained-slot` with `SIM=icarus` or `SIM=verilator`.
 The bench checks both RAMs, interrupted replacement on either side of
 publication, owner changes, stale epochs, stalls, revocation, retirement,
-wipe interrupted by warm reset and cold initialization. Standalone
-Yosys ECP5 synthesis used 6 DP16KD, 687 LUT4 and 116 flip-flops.
+warm reset during wipe, first and last response errors, fault retention
+and cold recovery. Standalone Yosys `synth_ecp5` used 6 DP16KD,
+516 LUT4 and 123 flip-flops.
 These counts exclude the existing enforcer and any integration logic.
 
 The RAM loses state on power loss or reconfiguration. Durable storage
@@ -281,12 +293,12 @@ access on successful completion and live authorization. No host interface
 or public key recovery service is provided by this wrapper.
 
 Run `make -j1 test-retained-kue SIM=verilator` or use `SIM=icarus`.
-The integration test passed in 641,601 clocks in both simulators.
+The Verilator run completed in 642,691 clocks.
 The bench uses the ML-KEM engine and `kat/kem_private.mem` to check the
 generated public key and shared secret after warm reset and restore.
 It exercises interrupted generation and restore, stale epochs, owner
 changes, session revocation, retirement and wipe. Standalone ECP5
 synthesis of the wrapper with both storage blocks and the enforcer
-used 830 LUT4, 190 flip-flops, 22 DP16KD and one multiplier. The
+used 900 LUT4, 199 flip-flops, 22 DP16KD and one multiplier. The
 arithmetic engine is outside that synthesis run. No board timing or
 power-loss recovery claim follows from these checks.

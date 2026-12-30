@@ -6,7 +6,7 @@ module tb_retained_kue;
     logic [2:0] op_i = 0;
     logic [31:0] owner_i = 17, epoch_i = 0;
     wire [31:0] epoch_o, pair0_i, pair1_i, key0_o, key1_o;
-    wire ready_o, retained_o, usable_o, wipe_done_o, done_o, error_o;
+    wire storage_fault, ready_o, retained_o, usable_o, wipe_done_o, done_o, error_o;
     wire engine_rst_no, start_o, keygen_o, wipe_req_o, engine_done_i, engine_clean_i, engine_abort_i;
     wire pair_valid_i, pair_ready_o, key_valid_o, key_ready_i;
     wire [255:0] session0, session1;
@@ -166,7 +166,7 @@ module tb_retained_kue;
         tick();
         while (wipe_done_o !== 1) tick();
         check_empty();
-        if (dut.populated || epoch_o !== 4) $fatal(1,"wipe");
+        if (storage_fault || dut.populated || epoch_o !== 4) $fatal(1,"wipe");
         for (integer i=0;i<1088;i++)
             if ({dut.retained.share0.mem[i],dut.retained.share1.mem[i]} !== 64'b0)
                 $fatal(1,"retained copy %d",i);

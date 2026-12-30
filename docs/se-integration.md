@@ -191,8 +191,11 @@ recovered RMA record keeps Ibex and SPI disabled even after acknowledgement.
 Field lifecycle transitions stay disabled. The host profile retains
 the lifecycle banks, selector and rollback floor through cleanup.
 Erasing them would lose the security policy. The channel has no retained
-key backend in this build. The separate retained-slot and encrypted
-record prototypes require their own erasure handshake before integration.
+key backend in this build. The separate [retained RAM](key-slots.md)
+prototype verifies both copies and reports a sticky storage fault.
+Before enabling any backend, connect its fault and fresh erase
+acknowledgement to the host controller. A durable encrypted record
+also needs a defined erasure policy across power interruption.
 
 Only the SE host build enables Ibex's existing `ResetAll` logic for
 fetch, prefetch, FIFO and writeback registers. The [build adapter](../scripts/se_ibex.py)

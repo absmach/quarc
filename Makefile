@@ -895,7 +895,7 @@ test-ulx3s-crypto-retained build/ulx3s-crypto-retained.json: $(ULX_RETAIN)
 ULX_CRYPTO_FLAGS = -DQUARC_CRYPTO $(if $(filter-out test-ulx3s-crypto build/ulx3s-crypto.json,$@),-DQUARC_CRYPTO_DRBG) \
     $(if $(or $(findstring -retained,$@),$(findstring -fram,$@)),-DQUARC_CRYPTO_RETAIN) $(if $(findstring -fram,$@),-DQUARC_CRYPTO_FRAM)
 ULX_BENCH = tb_ulx3s_crypto$(if $(findstring -fram,$@),_fram)
-ULX_FAULTS = $(if $(findstring -fram,$@),corrupt write_denied readback_error warm_cut,bad_status timeout download_error upload_error $(if $(findstring -retained,$@),restore_timeout rma alarm))
+ULX_FAULTS = $(if $(findstring -fram,$@),corrupt write_denied readback_error warm_cut,bad_status timeout download_error upload_error $(if $(findstring -retained,$@),restore_timeout rma alarm scrub_error))
 ULX_TESTS := $(addprefix test-,$(ULX_PROFILES))
 .PHONY: $(ULX_TESTS)
 $(ULX_TESTS): SIM_OPT = -O2

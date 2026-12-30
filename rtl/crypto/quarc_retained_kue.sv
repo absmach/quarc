@@ -5,7 +5,7 @@
 `default_nettype none
 module quarc_retained_kue (
     input wire clk_i, cold_ni, rst_ni, wipe_i,
-    output wire wipe_done_o,
+    output wire wipe_done_o, storage_fault,
     input wire req_i, grant_i, abort_i,
     input wire [2:0] op_i,
     input wire [31:0] owner_i, epoch_i,
@@ -29,7 +29,7 @@ module quarc_retained_kue (
     wire idle, commit, populated, start, load, send_key, engine_wipe;
     wire saved, available, erased, staged, stored, rejected, receiving, restoring;
     wire [31:0] restored0, restored1, q0, q1;
-    wire live = cold_ni && rst_ni && !wipe_i;
+    wire live = cold_ni && rst_ni && !wipe_i && !storage_fault;
     wire granted = grant_i && !abort_i && !engine_abort_i;
     wire current = epoch_i == epoch_o;
     wire bound = granted && owner_i == owner;
@@ -41,7 +41,7 @@ module quarc_retained_kue (
     wire fault = busy && ((!retire && (!bound || !current)) || rejected ||
                           (!retire && idle) || (generate_key && engine_done_i && !staged));
     wire revoked = populated && !bound && !retire;
-    wire flush = (wipe_i && !wiping) || revoked || fault || (retire && stored);
+    wire flush = ((wipe_i || storage_fault) && !wiping) || revoked || fault || (retire && stored);
     wire run = cold_ni && rst_ni && !flush;
     wire request = ready_o && req_i;
     wire permitted = granted && current &&
@@ -69,7 +69,7 @@ module quarc_retained_kue (
     always_ff @(posedge clk_i) begin
         done_o <= 0;
         error_o <= 0;
-        wiping <= cold_ni && rst_ni && wipe_i;
+        wiping <= cold_ni && rst_ni && (wipe_i || storage_fault);
         if (!live) begin
             busy <= 0;
             op <= 0;
@@ -111,7 +111,7 @@ module quarc_retained_kue (
     );
 
     quarc_retained_slot retained (
-        .clk_i, .cold_ni, .rst_ni, .wipe_i, .wipe_done_o(erased),
+        .clk_i, .cold_ni, .rst_ni, .wipe_i, .wipe_done_o(erased), .storage_fault,
         .req_i(accept && op_i <= Retire), .grant_i, .op_i(op_i[1:0]), .owner_i, .epoch_i,
         .ready_o(available), .valid_o(saved), .epoch_o,
         .done_o(stored), .error_o(rejected),

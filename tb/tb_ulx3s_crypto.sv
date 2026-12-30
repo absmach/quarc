@@ -58,7 +58,7 @@ module tb_ulx3s_crypto;
     end
 `ifdef QUARC_CRYPTO_RETAIN
     // Keep ownership live while checking the independent wipe paths.
-    initial if ($test$plusargs("rma") || $test$plusargs("alarm")) begin
+    initial if ($test$plusargs("rma") || $test$plusargs("alarm") || $test$plusargs("scrub_error")) begin
         wait (rebooted && recovered == 2 && dut.enable && dut.addr == 16);
         @(negedge clk);
         force dut.ready = 0;
@@ -73,6 +73,23 @@ module tb_ulx3s_crypto;
             if (dut.soc.policy_state !== 3) $fatal(1,"RMA before publication");
         end else force dut.soc.u_bus.kem_fail = 1;
         @(negedge clk);
+        if ($test$plusargs("scrub_error")) begin
+            wait (dut.soc.u_bus.u_kem.slots.retained.read_en);
+            @(negedge clk);
+            // Both copies must be checked regardless of the active bank.
+            dut.soc.u_bus.u_kem.slots.retained.share1.mem[543] = 1;
+            dut.soc.u_bus.u_kem.slots.retained.share1.mem[1087] = 1;
+            repeat (4100) begin
+                @(negedge clk);
+                if (dut.soc.u_bus.retention_done || dut.soc.u_bus.slot_valid ||
+                    dut.soc.u_bus.session_valid || dut.soc.u_bus.lc_done)
+                    $fatal(1,"false completion during failed wipe");
+            end
+            if (!dut.storage_fault || dut.grant || led != 3'b100 || dut.soc.rst_n)
+                $fatal(1,"storage fault isolation");
+            $display("PASS: retained readback fault revokes platform grant and blocks wipe ack");
+            $finish;
+        end
         while (!dut.soc.u_bus.retention_done) begin
             if (dut.soc.u_bus.slot_valid || dut.soc.u_bus.session_valid ||
                 dut.soc.u_bus.lc_done || dut.irq) $fatal(1,"exposure during wipe");
@@ -237,7 +254,7 @@ module tb_ulx3s_crypto;
             injected = 1;
         end
     end
-    initial begin
+    initial if (!$test$plusargs("scrub_error")) begin
         wait (led == 3'b100 || led == 3'b010);
         if (injected != ($test$plusargs("sign_alarm") || $test$plusargs("sign_fault") || $test$plusargs("restore_timeout") || $test$plusargs("bad_status") || $test$plusargs("timeout") ||
                          $test$plusargs("download_error") || $test$plusargs("upload_error")))

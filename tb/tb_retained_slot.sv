@@ -7,7 +7,7 @@ module tb_retained_slot;
     logic abort_i = 0, out_ready_i = 0;
     logic [1:0] op_i = 0;
     logic [31:0] owner_i = 17, epoch_i = 0, in0_i = 0, in1_i = 0;
-    wire ready_o, valid_o, wipe_done_o, in_ready_o, staged_o, out_valid_o;
+    wire storage_fault, ready_o, valid_o, wipe_done_o, in_ready_o, staged_o, out_valid_o;
     wire done_o, error_o;
     wire [31:0] out0_o, out1_o, epoch_o;
     quarc_retained_slot dut (.*);
@@ -74,6 +74,41 @@ module tb_retained_slot;
         for (integer i=start; i<stop; i++)
             if ({dut.share0.mem[i],dut.share1.mem[i]} !== 64'b0)
                 $fatal(1, "scrub %d", i);
+    endtask
+
+    task automatic failed_wipe(input logic final_copy);
+        cold_ni = 0;
+        tick();
+        cold_ni = 1;
+        wipe_i = 1;
+        // Cold reset selects bank 1 first. Check the first response
+        // and the very last response of the two-copy sweep separately.
+        dut.share0.mem[0] = 1;
+        repeat (Pairs) tick();
+        if (final_copy) begin
+            repeat (2*Pairs+1) tick();
+            dut.share0.mem[Pairs-1] = 32'h80000000;
+            dut.share1.mem[Pairs-1] = 32'h80000000;
+            repeat (Pairs) tick();
+            if (storage_fault || wipe_done_o) $fatal(1,"premature final response");
+            tick();
+        end else begin
+            dut.share1.mem[Pairs] = 1;
+            repeat (2) tick();
+            if (!storage_fault) $fatal(1,"first response");
+            repeat (3*Pairs) tick();
+            clean(0,Pairs);
+        end
+        if (!storage_fault || wipe_done_o || ready_o || valid_o) $fatal(1,"failed wipe");
+        rst_ni = 0;
+        tick();
+        rst_ni = 1;
+        repeat (4*Pairs+3) tick();
+        clean(0,2*Pairs);
+        if (!storage_fault || wipe_done_o) $fatal(1,"warm reset cleared fault");
+        wipe_i = 0;
+        tick();
+        if (ready_o || valid_o || out_valid_o) $fatal(1,"failed slot released");
     endtask
 
     initial begin
@@ -156,7 +191,7 @@ module tb_retained_slot;
         rst_ni = 0;
         tick();
         rst_ni = 1;
-        for (integer i=0; i<2*Pairs; i++) begin
+        for (integer i=0; i<4*Pairs+2; i++) begin
             if (wipe_done_o !== 0 || ready_o !== 0) $fatal(1, "early wipe ack");
             tick();
         end
@@ -174,7 +209,14 @@ module tb_retained_slot;
         idle();
         if (valid_o !== 0 || epoch_o !== 0) $fatal(1, "cold reset");
         clean(0,2*Pairs);
-        $display("PASS retained ML-KEM slot");
+        failed_wipe(0);
+        failed_wipe(1);
+        cold_ni = 0;
+        tick();
+        cold_ni = 1;
+        idle();
+        if (storage_fault || valid_o) $fatal(1,"cold recovery");
+        $display("PASS retained ML-KEM slot and verified wipe");
         $finish;
     end
 endmodule

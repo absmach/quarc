@@ -36,7 +36,7 @@ module ulx3s_crypto (
     logic [31:0] data;
     wire ready, err, irq, timeout_fault;
     wire [31:0] result;
-`ifdef QUARC_CRYPTO_FRAM
+`ifdef QUARC_CRYPTO_RETAIN
     wire storage_fault;
 `else
     wire storage_fault = 0;
@@ -86,8 +86,9 @@ module ulx3s_crypto (
         .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led(),
 `ifdef QUARC_CRYPTO_RETAIN
 `ifdef QUARC_CRYPTO_FRAM
-        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso, .storage_fault,
+        .fram_cs_n, .fram_sck, .fram_mosi, .fram_miso,
 `endif
+        .storage_fault,
         .warm_reset_i(state == WarmReset),
 `endif
 `ifdef QUARC_CRYPTO_SIGN
