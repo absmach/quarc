@@ -26,8 +26,8 @@ parameters.
 
 ## Phase 2 progress
 
-Key slots and the SoC bus have [random tests](random-tests.md). Sessions,
-packets, the command mailbox and the RoT policy are next.
+Key slots, sessions, packets and the SoC bus have
+[random tests](random-tests.md). The command mailbox and the RoT policy are next.
 
 ## Open items
 

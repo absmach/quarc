@@ -155,13 +155,17 @@ UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boo
 
 # Random traffic against independent Python models. cocotb comes with the OSS CAD Suite.
 RANDOM_SEEDS ?= 1 2 3
-RANDOM_RUN = tabbypy3 tb/random/run.py $(1) --top $(1) $(addprefix --seed ,$(RANDOM_SEEDS))
-.PHONY: test-random test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
-test-random: test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+RANDOM_RUN = tabbypy3 tb/random/run.py $(1) --top $(1) $(addprefix --seed ,$(RANDOM_SEEDS)) \
+             $(addprefix --extra-seed ,$(RANDOM_EXTRA))
+.PHONY: test-random test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+test-random: test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
 test-random-kue: $(KUE_SV)
 	$(call RANDOM_RUN,kue) -GPairs=8 $^
 test-random-kue-compact: $(KUE_SV)
 	$(call RANDOM_RUN,kue) -GPairs=8 -GOmitSlotZero=1 $^
+test-random-packets: export GCM_VECTORS = $(abspath tb/vectors/gcm_random.mem)
+test-random-packets: $(PACKETS_SV)
+	$(call RANDOM_RUN,quarc_session_packets) -GBlockBits=2 $^
 build/random-rom.hex: | build
 	python3 -c "import random; print(*('%08x' % random.getrandbits(32) for _ in range(8192)), sep='\n')" >$@
 # The fast UART keeps its bytes short. The testbench loops its pins back.

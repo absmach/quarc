@@ -701,20 +701,19 @@ module ntt (
 	wire ctrl_wr;
 	wire coeff_wr;
 	wire coeff_rd;
+	wire busy;
 	assign ctrl_wr = (req && we) && (addr == RegCtrl);
-	assign coeff_wr = (req && we) && (addr == RegCoeff);
-	assign coeff_rd = (req && !we) && (addr == RegCoeff);
+	assign coeff_wr = ((req && we) && (addr == RegCoeff)) && !busy;
+	assign coeff_rd = ((req && !we) && (addr == RegCoeff)) && !busy;
 	wire core_busy;
 	wire core_done;
 	reg start_q;
 	reg done_q;
-	reg coeff_rd_q;
 	reg [2:0] op_q;
 	reg [8:0] wr_ptr_q;
 	reg [8:0] rd_ptr_q;
 	localparam [31:0] ntt_pkg_CoeffW = 12;
 	wire [11:0] rdata;
-	wire busy;
 	assign busy = core_busy | start_q;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
@@ -723,16 +722,14 @@ module ntt (
 			op_q <= 3'd0;
 			wr_ptr_q <= 1'sb0;
 			rd_ptr_q <= 1'sb0;
-			coeff_rd_q <= 1'b0;
 		end
 		else begin
 			start_q <= 1'b0;
-			coeff_rd_q <= coeff_rd;
 			if (core_done)
 				done_q <= 1'b1;
 			if (coeff_wr)
 				wr_ptr_q <= wr_ptr_q + 9'd1;
-			if (coeff_rd_q)
+			if (coeff_rd)
 				rd_ptr_q <= rd_ptr_q + 9'd1;
 			if (ctrl_wr) begin
 				wr_ptr_q <= 1'sb0;

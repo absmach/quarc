@@ -9,11 +9,17 @@ Verilator. Both come with the OSS CAD Suite, so nothing else is needed.
 | `test-random-kue` | Key slot commands, transfers and bus reads. Aborts, early completions, stalls and resets arrive in every phase |
 | `test-random-kue-compact` | The same without slot zero, as the SE uses it |
 | `test-random-kue-full` | A short run with full-size keys |
+| `test-random-packets` | Sessions and encrypted packets, with forged, replayed, malformed and oversize ones. Aborts, closes, grant loss and both resets arrive in every phase |
 | `test-random-bus` | Nine programs share the bus: RAM, ROM, SHA-3, NTT, UART, timer, boot and lifecycle registers, and illegal addresses. Requests arrive back to back. The platform policy and reset change at random |
 
 Each test lists the situations it must reach and fails if one is missing. Set
 `RANDOM_SEEDS="5 6"` to choose seeds. CI uses two fixed seeds and a new one on
-every run. The log names the seed, so a failure can be repeated.
+every run. Seeds in `RANDOM_EXTRA` are compared in full, but missing a
+situation only prints a note. The log names the seed, so a failure can be
+repeated.
+
+`tb/random/aesgcm.py` is the cipher model for packets. It is checked against
+vectors from the Python `cryptography` package at the start of each run.
 
 ## Found
 

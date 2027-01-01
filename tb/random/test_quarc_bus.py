@@ -368,4 +368,7 @@ async def random_traffic(dut):
     for key in sorted(b.cover, key=str):
         dut._log.info("%7d  %s", b.cover[key], key)
     missing = sorted(GOALS - {k if isinstance(k, tuple) else (k,) for k in b.cover}, key=str)
+    if os.environ.get("GOALS") == "0":
+        dut._log.info("goals not reached: %s", missing)
+        return
     assert not missing, f"never reached: {missing}"

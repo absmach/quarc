@@ -107,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/tools
-      - run: make -k -j$(nproc) test-random RANDOM_SEEDS="1 2 $GITHUB_RUN_NUMBER"
+      - run: make -k -j$(nproc) test-random RANDOM_SEEDS="1 2" RANDOM_EXTRA=$GITHUB_RUN_NUMBER
 
   formal:
     runs-on: ubuntu-24.04

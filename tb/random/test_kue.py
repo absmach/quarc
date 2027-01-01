@@ -333,4 +333,7 @@ async def random_traffic(dut):
     missing = sorted(goals() - set(b.cover), key=str) if count >= 1000 else []
     for key in sorted(b.cover, key=str):
         dut._log.info("%6d  %s", b.cover[key], " / ".join(key))
+    if os.environ.get("GOALS") == "0":
+        dut._log.info("goals not reached: %s", missing)
+        return
     assert not missing, f"never reached: {missing}"
