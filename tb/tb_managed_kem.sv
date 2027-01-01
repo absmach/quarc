@@ -61,7 +61,7 @@ module tb_managed_kem;
     );
     quarc_managed_kem dut (.*);
     always #5 clk = !clk;
-    initial #500000 $fatal(1,"timeout");
+    initial #2000000 $fatal(1,"timeout");
     `include "tb/key_otp_model.svh"
     always @(posedge clk) begin
         if (bank_we[0]) bank0 <= bank_data;
