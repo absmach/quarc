@@ -25,9 +25,9 @@ parameters.
 
 ## Open items
 
-- **SE reset residue.** Ibex clears its pipeline data registers on reset only
-  with `SecureIbex`. The SE must move to it, with lockstep and bus
-  integrity. See [SE integration](se-integration.md).
+- **SE area with `SecureIbex`.** The SE host build now uses it, which doubles
+  the processor. The SKY130 layouts predate this and must be repeated. Memory
+  and bus data have no end-to-end integrity yet. That is phase 3.
 - **Signing FPGA timing.** The 25 MHz signing routes used a modified PMP
   comparator that has been removed. They must be measured again.
 - **Bugs that tests missed.** A random run injected 60 RTL bugs in 10

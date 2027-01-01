@@ -33,6 +33,7 @@ module tb_ntt;
     integer failures = 0;
     integer tests    = 0;
     integer k;
+    reg [31:0] status;
 
     reg [11:0] poly_a [0:255];
     reg [11:0] poly_b [0:255];
@@ -149,7 +150,15 @@ module tb_ntt;
         bus_req = 1'b0; bus_we = 1'b0; bus_addr = 8'h0; bus_wdata = 32'h0;
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
+        #1;
+        if (irq_done) $fatal(1,"FAIL: done after reset");
         repeat (2) @(negedge clk);
+        // Selecting an operation does not start it
+        bus_write(8'h00, 32'h3);
+        repeat (4) begin
+            bus_read(8'h04, status);
+            if (status !== 0 || irq_done) $fatal(1,"FAIL: started without go, status %h",status);
+        end
 
         $readmemh("kat/ntt_in1.txt", poly_a);
         $readmemh("kat/ntt_in2.txt", poly_b);
@@ -173,7 +182,11 @@ module tb_ntt;
         $readmemh("kat/ntt_fwd1.txt", poly_a);
         $readmemh("kat/ntt_in1.txt", expo);
         load_poly;
-        run_op(3'd2);
+        bus_write(8'h00, 32'h12);
+        bus_write(8'h00, 32'h11);      // a start while busy is ignored
+        bus_read(8'h04, status);
+        if (status !== 1) $fatal(1,"FAIL: not busy, status %h",status);
+        wait_done;
         read_result;
         check_result(3);
 

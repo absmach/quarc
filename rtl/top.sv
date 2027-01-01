@@ -238,7 +238,23 @@ module quarc_top #(
     //   ibex_mubi_t                        -> [3:0]    (IbexMuBiOn = 4'b0101)
     // Unused outputs are left unconnected.
     // Base configuration is lowRISC maxperf-pmp-bmbalanced.
+`ifdef QUARC_SE_HOST
+    // The SE adds lockstep, register file ECC, a full pipeline reset and bus
+    // integrity. Codes are made at the processor port, so they cover the
+    // core's own inputs and not the memories.
+    localparam bit Secure = 1'b1;
+    wire [6:0] instr_intg, data_intg;
+    wire [31:0] instr_unused, data_unused;
+    prim_secded_inv_39_32_enc u_instr_intg (
+        .data_i(instr_rdata), .data_o({instr_intg, instr_unused}));
+    prim_secded_inv_39_32_enc u_data_intg (
+        .data_i(data_rdata), .data_o({data_intg, data_unused}));
+`else
+    localparam bit Secure = 1'b0;
+    wire [6:0] instr_intg = 7'b0, data_intg = 7'b0;
+`endif
     ibex_top #(
+        .SecureIbex     (Secure),
         .RegFile        (IBEX_REGFILE),
         .RV32M          (3),           // RV32MSingleCycle
         .RV32B          (1),           // RV32BBalanced
@@ -264,7 +280,7 @@ module quarc_top #(
         .instr_rvalid_i            (instr_rvalid),
         .instr_addr_o              (instr_addr),
         .instr_rdata_i             (instr_rdata),
-        .instr_rdata_intg_i        (7'b0),
+        .instr_rdata_intg_i        (instr_intg),
         .instr_err_i               (instr_err),
 
         .data_req_o                (cpu_req),
@@ -276,7 +292,7 @@ module quarc_top #(
         .data_wdata_o              (cpu_wdata),
         .data_wdata_intg_o         (),
         .data_rdata_i              (data_rdata),
-        .data_rdata_intg_i         (7'b0),
+        .data_rdata_intg_i         (data_intg),
         .data_err_i                (data_err),
 
         .irq_software_i            (1'b0),

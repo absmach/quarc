@@ -47,7 +47,7 @@ def exercise(proc, soc):
     fixture.event(-3)
     fixture.rejected(bytes(16), "confirm")
     fixture.rejected(bytes(32))  # Application data before confirmation.
-    spi = SPITransport(fixture.transfer, timeout=250)
+    spi = SPITransport(fixture.transfer, timeout=800 if soc else 250)
     session = connect(spi, *credentials)
     status = b"\x01\x01\0\0"
     try:
@@ -85,7 +85,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGALRM, timeout)
     with subprocess.Popen([sys.argv[1], "+host"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as proc:
-        signal.alarm(300)
+        # Two cores in lockstep simulate slowly on a busy machine.
+        signal.alarm(900 if "--soc" in sys.argv else 300)
         try:
             exercise(proc, "--soc" in sys.argv)
         finally:

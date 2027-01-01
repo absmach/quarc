@@ -80,8 +80,14 @@ module tb_se_host;
             if (dut.soc.u_bus.u_ntt.u_core.gen_bank[0].u_ram.mem[i] !== 0 ||
                 dut.soc.u_bus.u_ntt.u_core.gen_bank[1].u_ram.mem[i] !== 0) $fatal(1,"NTT residue %d",i);
         if (!cleanup_done || !dut.se_hold || !dut.se_ram_clean || dut.se_ram_fault ||
-            dut.soc.u_ibex.gen_regfile_ff.register_file_i.rf_reg !== 0)
+            dut.soc.u_ibex.gen_regfile_ff.register_file_i.rf_reg !== {32{39'h2a_0000_0000}}) // ECC of zero
             $fatal(1,"CPU cleanup");
+        // Reset must also clear words held in the processor pipeline.
+        if ({dut.soc.u_ibex.u_ibex_core.if_stage_i.instr_rdata_id_o,
+             dut.soc.u_ibex.u_ibex_core.if_stage_i.instr_rdata_alu_id_o,
+             dut.soc.u_ibex.u_ibex_core.if_stage_i.gen_prefetch_buffer.prefetch_buffer_i.fifo_i.rdata_q,
+             dut.soc.u_ibex.u_ibex_core.wb_stage_i.g_writeback_stage.rf_wdata_wb_q} !== 0)
+            $fatal(1,"CPU pipeline residue");
         for (int i=0;i<8192;i++)
             if (dut.soc.u_bus.u_data_ram.ram.mem[i] !== 0) $fatal(1,"RAM residue %d",i);
     endtask
@@ -160,6 +166,35 @@ module tb_se_host;
             tick();
         end
         saved_policy={dut.soc.bank0,dut.soc.bank1,dut.soc.selector};
+        if ($value$plusargs("cpu-fault=%d",n)) begin
+            // One flipped bit inside or at the processor must close the SE.
+            authorized=0; wait(cleanup_done); repeat (2) tick(); authorized=1;
+            wait(dut.soc.rst_n);
+            if (n==1) wait(dut.soc.data_rvalid); else wait(dut.soc.instr_rvalid);
+            #1;
+            case (n)
+                0: force dut.soc.instr_intg = dut.soc.instr_intg ^ 7'h01;
+                1: force dut.soc.data_intg = dut.soc.data_intg ^ 7'h10;
+                2: force dut.soc.u_ibex.u_ibex_core.if_stage_i.pc_id_o =
+                       dut.soc.u_ibex.u_ibex_core.if_stage_i.pc_id_o ^ 32'h10;
+                default: $fatal(1,"fault number");
+            endcase
+            @(posedge clk); #1;
+            case (n)
+                0: release dut.soc.instr_intg;
+                1: release dut.soc.data_intg;
+                default: release dut.soc.u_ibex.u_ibex_core.if_stage_i.pc_id_o;
+            endcase
+            repeat (40000) begin
+                tick();
+                if (fatal) break;
+            end
+            if (!fatal || eligible || enrolled) $fatal(1,"processor fault %0d ignored",n);
+            repeat (40000) tick();
+            if (!fatal || eligible || dut.soc.confirmed || !dut.se_hold) $fatal(1,"processor fault %0d reopened",n);
+            $display("PASS processor fault %0d closes the SE until cold reset",n);
+            $finish; tick();
+        end
         if ($test$plusargs("restart")) begin
             if (measurements!=1 || !dut.grant) $fatal(1,"first boot");
             authorized=0;

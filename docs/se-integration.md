@@ -259,12 +259,19 @@ reboots and distinguish session cleanup from permanent retirement.
 The lab profile cannot serve as a durable identity store. A backend
 adapter must implement the [storage handshake](#storage-cleanup-interface).
 
-The SE uses the unmodified Ibex release. **Known gap:** in this
-configuration reset clears the register file, but not the data held in
-Ibex's fetch, prefetch, FIFO and writeback registers. Old instruction or
-data words can remain there until new ones replace them. Ibex clears them
-only with its official `SecureIbex` parameter, which also adds lockstep
-and bus integrity. Moving the SE to `SecureIbex` is the planned fix.
+The SE host build uses the unmodified Ibex release with its official
+`SecureIbex` parameter. Reset clears the register file and the fetch, FIFO
+and writeback registers. A second core runs in lockstep and the register
+file carries ECC. Each read response has an integrity code. The codes are
+made at the processor port from returned data, so they cover the core's own
+inputs, not errors in the memories or the bus. A mismatch raises the major
+alert, which closes the SE until a cold reset.
+
+`test-se-host` checks the cleared registers and flips one bit in an
+instruction code, a data code and the program counter. The processor alone
+grows from 19,166 to 37,831 LUT4 and from 2,671 to 7,318 flip-flops in ECP5
+synthesis. The other builds keep the smaller configuration, and the
+[published layout results](crypto-layout.md) predate this change.
 
 Simulation checks the flip-flop register file during reset and the PMP
 policy after boot. These checks cover selected registers

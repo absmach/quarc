@@ -53,7 +53,9 @@ module tb_uart;
     endtask
     integer k, hits=0;
     initial begin
-        repeat (2) @(negedge clk); rst_n=1;
+        repeat (2) @(negedge clk);
+        if (tx !== 1) $fatal(1,"line not idle in reset");
+        rst_n=1;
         read_is(4,0); read_is(8,0); read_is(12,16);
         if (irq || !tx) $fatal(1,"reset state");
         transmit(8'h5a); transmit(8'hff); transmit(8'h00);

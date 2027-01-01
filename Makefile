@@ -269,6 +269,7 @@ test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	$(SE_HOST_SIM) +rma
 	$(SE_HOST_SIM) +mfg
 	$(SE_HOST_SIM) +restart
+	set -e; for fault in 0 1 2; do $(SE_HOST_SIM) +cpu-fault=$$fault; done
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
 
 .PHONY: test-se-peripheral-scrub
