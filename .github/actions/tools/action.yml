@@ -1,0 +1,11 @@
+name: Pinned tools
+description: Install the OSS CAD Suite and sv2v releases that the tests are checked against
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        scripts/get_oss_cad.sh "$RUNNER_TEMP/oss"
+        scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v"
+        echo "$RUNNER_TEMP/oss/oss-cad-suite/bin" >> "$GITHUB_PATH"
+        echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"

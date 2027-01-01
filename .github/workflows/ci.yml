@@ -8,60 +8,87 @@ on:
 permissions:
   contents: read
 
-env:
-  OSS_CAD_DATE: "2026-12-24"
-
+# Every job uses the same pinned tools and runs all its tests even after one
+# fails (make -k), so a single failure never hides another.
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y verilator iverilog
-      - run: make -j1 test-rot-package test-crypto-mailbox test-se-spi test-se-alert test-se-ram
-      - run: make lint
+        with:
+          submodules: true
+      - run: make check-ibex
+      - uses: ./.github/actions/tools
+      - run: make -k lint check-cape-sync lint-crypto-core
+      - if: ${{ !cancelled() }}
+        run: make -k -j1 test-rot-package test-crypto-mailbox test-se-spi test-se-alert test-se-ram test-se-peripheral-scrub
 
   test-verilator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y verilator
-      - run: make -j$(nproc) test
+      - uses: ./.github/actions/tools
+      - run: make -k -j$(nproc) test
 
   test-icarus:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
-      - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
-      - run: make check-cape-sync
-      - run: make -j$(nproc) test SIM=icarus
+      - uses: ./.github/actions/tools
+      - run: make -k -j$(nproc) test-units SHARD=${{ matrix.shard }}/4 SIM=icarus
 
   soc:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: packages
+            jobs: 1
+            tests: test-crypto-package test-se-reference-package
+          - name: ibex
+            jobs: 4
+            tests: test-soc
+          - name: crypto
+            jobs: 4
+            tests: >-
+              test-crypto-soc test-crypto-core test-kem-acvp test-crypto-driver-soc test-crypto-random-soc
+              test-rot-managed test-rot-combined
+          - name: se
+            jobs: 4
+            tests: test-se-host test-se-status
+          - name: boards
+            jobs: 4
+            tests: >-
+              test-ulx3s-crypto test-ulx3s-crypto-drbg test-ulx3s-crypto-retained test-ulx3s-crypto-fram
+              test-ulx3s-crypto-sign test-ulx3s-managed-kem test-ulx3s-entropy
+    name: soc (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - run: sudo apt-get update && sudo apt-get install -y verilator iverilog gcc-riscv64-unknown-elf
-      - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
-      - run: make -j1 test-crypto-package test-se-reference-package
-      - run: make -j$(nproc) test-soc test-crypto-soc test-ulx3s-crypto CROSS=riscv64-unknown-elf-
-      - run: make -j1 test-crypto-driver-soc test-crypto-random-soc test-ulx3s-crypto-drbg test-ulx3s-crypto-retained test-ulx3s-crypto-fram test-ulx3s-managed-kem test-ulx3s-entropy CROSS=riscv64-unknown-elf-
+      - run: sudo apt-get update && sudo apt-get install -y gcc-riscv64-unknown-elf
+      - if: matrix.name == 'se'
+        run: pip install --break-system-packages cryptography==51.0.1
+      - uses: ./.github/actions/tools
+      - run: make -k -j${{ matrix.jobs }} ${{ matrix.tests }} CROSS=riscv64-unknown-elf-
+      - if: ${{ !cancelled() }}
+        run: scripts/check_ibex.sh --built
 
   formal:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - run: scripts/get_sv2v.sh "$RUNNER_TEMP/sv2v" && echo "$RUNNER_TEMP/sv2v" >> "$GITHUB_PATH"
-      - name: Install OSS CAD Suite
-        run: |
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_DATE}/oss-cad-suite-linux-x64-${OSS_CAD_DATE//-/}.tgz" | tar xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_PATH"
-      - run: make formal
+      - uses: ./.github/actions/tools
+      - run: make -k formal

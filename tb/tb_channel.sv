@@ -84,7 +84,9 @@ module tb_channel #(parameter integer NegotiationBits=23);
     endtask
     // Simulation-only byte stream. The host sees public ports and packets.
     function automatic [7:0] host_byte();
-        if ($fscanf(32'h80000000,"%h",host_byte)!=1) $fatal(1,"host input");
+        logic [7:0] value;
+        if ($fscanf(32'h80000000,"%h",value)!=1) $fatal(1,"host input");
+        host_byte=value;
     endfunction
     task automatic enroll;
         $write("identity ");

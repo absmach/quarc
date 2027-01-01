@@ -16,6 +16,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [rot-boot.md](rot-boot.md) | Signed trial execution from A/B storage on Ibex |
 | [se-spi.md](se-spi.md) | SE host SPI framing, Python transport and FPGA timing |
 | [se-silicon.md](se-silicon.md) | Standalone product strategy, shuttle fit, measured operation cycles and ASIC clock sweep |
+| [production-plan.md](production-plan.md) | Review, test and hardening phases up to production-ready chips |
 | [release-plan.md](release-plan.md) | RoT, Crypto and SE milestones and exit criteria |
 | [guides/development.md](guides/development.md) | Simulation, formal checks and FPGA builds |
 | [crypto-package.md](crypto-package.md) | CPU-independent APB and channel archives, plus the SE development reference |
@@ -71,7 +72,7 @@ The [IP block plan](ip-block-plan.md) describes the chip target. The board
 results below refer to earlier builds and do not establish timing or security
 of the integrated private engine.
 
-The Step 1 crypto fabric is built, flashed, and proven on silicon for SHA-3
+The Step 1 crypto fabric is built, flashed, and proven on the BeagleV-Fire FPGA for SHA-3
 and the NTT butterflies. The one blocker before end-to-end ML-KEM on hardware
 is an NTT basemul setup-timing violation, documented in
 [Guide 2 §6.4](guides/gateware-build-flash.md).
@@ -81,13 +82,13 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 | Phase               | Deliverable                            | Key Exit Gate                           | Status                                                                                                                                                         |
 | ------------------- | -------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 — Foundation      | Ibex boots on ULX3S, UART "QUARC v0"   | Physical board test                     | ✅ sim + synth + PnR verified (26.9 MHz)                                                                                                                       |
-| 1 — Keccak          | SHA-3/SHAKE engine                     | 100% NIST SHA-3 KAT + SymbiYosys proof  | ✅ 72/72 KAT, formal BMC, bus-wired, firmware self-test passes; **silicon verified**                                                                           |
+| 1 — Keccak          | SHA-3/SHAKE engine                     | 100% NIST SHA-3 KAT + SymbiYosys proof  | ✅ 72/72 KAT, formal BMC, bus-wired, firmware self-test passes; **verified on FPGA**                                                                           |
 | 2 — Entropy         | TRNG + SHAKE-256 DRBG                  | SP 800-22 pass + DRBG KAT               | 🟡 Health tests simulated. FPGA ring entropy remains unmeasured. |
 | 3 — NTT             | Shared NTT/iNTT engine                 | NTT(iNTT(p))==p + zeroization formal    | 🟡 rewritten in SystemVerilog: 970 LUTs, 65.6 MHz on ECP5, 48 random/corner cases plus KATs pass; **needs a new BeagleV-Fire build** to confirm the basemul fix ([Guide 2 §6.4](guides/gateware-build-flash.md)); formal pending |
 | 4 — ML-KEM          | ML-KEM-768 + KUE integration           | 100% FIPS 203 KAT + KUE rejection tests | 🟡 Private keygen, encapsulation, decapsulation and implicit rejection tested in RTL. Ibex loopback and [70 NIST samples](crypto-mailbox.md#nist-sample-coverage) passed. Private-key import checks are outside the current interface. |
-| 5 — ML-DSA          | ML-DSA-65 + hardware rejection sampler | 100% FIPS 204 KAT + timing at 50 MHz    | ⚪ not started                                                                                                                                                 |
+| 5 — ML-DSA          | ML-DSA-65 + hardware rejection sampler | 100% FIPS 204 KAT + timing at 50 MHz    | 🟡 [Signing](managed-sign.md), key generation and verification pass in simulation, including NIST samples. Unmasked. Not tested on a board |
 | 6 — Security Policy | KUE, PMP, lifecycle, rollback formal   | All ten proof targets pass            | 🟡 Lifecycle gates KEM commands. Decoder, KUE, lifecycle and rollback proofs pass. Fixed ROM boot checks pass. [Storage recovery](policy-store.md) gates boot and key access. The locked PMP map and CSR persistence proofs pass. Protected NVM and the end-to-end boot ordering proof remain open. |
-| 7 — SPI + Channel   | Noise IK, AES-GCM, all 14 commands     | Encrypted session end-to-end            | ⚪ not started                                                                                                                                                 |
+| 7 — SPI + Channel   | Noise IK, AES-GCM, all 14 commands     | Encrypted session end-to-end            | 🟡 Authenticated channel and [SE status over SPI](se-spi.md) pass in simulation. The full command set is not implemented. AES-GCM and X25519 are unmasked |
 | 8 — Integration     | Secure boot, 24h soak, OTA demo        | All PRD v1.1 Section 9.5 criteria       | ⚪ not started                                                                                                                                                 |
 
 ### Board verification checklist (Step 1)
@@ -97,9 +98,9 @@ Status legend: ✅ verified · 🟡 code complete, awaiting verification · ⚪ 
 | Host self-test (`tools/host_test`)       | ✅ `HOST KAT: PASS`                     |
 | Cape gateware builds in Libero           | ✅ `mpfs_bitstream.spi` exported        |
 | Flash + reboot into Quarc gateware       | ✅ ID reads `"QUAR"`                    |
-| SHA-3 data path on silicon               | ✅ Correct & deterministic              |
-| Forward/inverse NTT on silicon           | ✅ 256/256 coefficients correct         |
-| Basemul on silicon                       | ❌ 2/128 pairs wrong — timing violation |
+| SHA-3 data path on FPGA                  | ✅ Correct & deterministic              |
+| Forward/inverse NTT on FPGA              | ✅ 256/256 coefficients correct         |
+| Basemul on FPGA                          | ❌ 2/128 pairs wrong — timing violation |
 | Full ML-KEM KAT on board (`MLKEM SW OK`) | ❌ Blocked by basemul timing            |
 
 ## Related material outside `docs/`

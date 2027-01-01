@@ -230,7 +230,9 @@ controller yet. The rollback block gates execution after [ROM verification](boot
 | [GTKWave](http://gtkwave.sourceforge.net/)                     | Waveform viewer                                |
 | riscv32-unknown-elf-gcc                                        | Firmware compiler (`march=rv32imc`)            |
 
-Install everything via [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build).
+Run `scripts/get_oss_cad.sh DIR` and `scripts/get_sv2v.sh DIR` to install the
+same pinned versions as CI. Other versions can reject or misread the sources.
+The RISC-V GCC comes from your Linux distribution.
 
 ## Build & Development Commands
 
@@ -355,7 +357,7 @@ quarc/
 
 - **No OTP** — key store is BRAM-backed; keys are lost on power cycle. OTP planned for v2.
 - **No PUF** — device identity is software-provisioned in v1. PUF planned for v2.
-- **No side-channel masking** — constant-time and no secret-dependent addressing required; Boolean masking deferred to v2.
+- **Partial side-channel masking** — the ML-KEM and SHA-3 private path uses first-order masking, checked in simulation only. ML-DSA, AES-GCM and X25519 are constant-time but unmasked.
 - **No physical tamper resistance** — FPGA cannot implement active shields or voltage glitch detection. ASIC path in v2+.
 - **Trust boundary is logical** — on the ULX3S FPGA prototype, the boundary is an RTL boundary, not a physical one.
 

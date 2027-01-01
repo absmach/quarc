@@ -384,15 +384,12 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
   clock comparison. Re-exporting the same checkpoint changed timing.
 - [x] Locate the [routing hotspot and prove shared PMP comparisons](managed-sign.md#routing-congestion-and-pmp-comparator-sharing).
   The isolated PMP pack saved 1,116 logic cells. The baseline route stalled.
-- [x] Compare shared TOR bounds in the registered-fetch SoC. Locked boot,
-  equivalence, map, lock and revocation tests passed. The integrated pack
-  saved 4,433 cells and pass 18 congestion fell from 1,132 wires to 212.
-- [x] Verify the [combined design at 25 MHz after routing](managed-sign.md#combined-routed-timing).
-  Seed 1 reached 25.09 MHz out of context with 0.148 ns of setup slack.
-- [x] Move the low-part check to workspace readback and route the
+- [x] Return every build to the unmodified Ibex release. Earlier 25 MHz
+  signing routes used a modified PMP comparator and no longer count.
+- [x] Move the low-part check to workspace readback in the
   [combined ULX3S fixture](guides/ulx3s-crypto.md#signing-image-timing).
-  Seed 1 reached 27.81 MHz with 4.04 ns slack. The critical path moved
-  to Ibex. Explicit wipe, policy revocation and fault tests passed.
+  Explicit wipe, policy revocation and fault tests passed.
+- [ ] Route the combined signing design with stock Ibex at 25 MHz.
 - [ ] Run the KEM and signing fixture on a physical ULX3S and record the
   image checksum, board revision, LED sequence and time to completion.
 - [x] Connect a [one-shot authenticated supervisor](managed-sign.md#one-shot-authenticated-signing)
@@ -402,13 +399,9 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] Integrate the [authenticated Crypto SoC](managed-sign.md#authenticated-crypto-soc)
   with sealed platform inputs and a cold-domain grant counter. Prove
   issuance and retirement. Test signed responses, replay and warm abort.
-- [x] Close [authenticated SoC timing](managed-sign.md#masked-pmp-comparison)
-  at 25 MHz out of context. Seed 1 reached 27.09 MHz with +3.08 ns
-  slack. The masked PMP comparison passed equivalence, lock and map
-  proofs. OpenSSL verification and immediate retirement passed.
+- [ ] Close authenticated SoC timing at 25 MHz with stock Ibex.
 - [x] Build the [authenticated ULX3S fixture](guides/ulx3s-crypto.md#authenticated-signing-fixture).
-  Seed 1 reached 26.31 MHz with +1.99 ns slack. Simulation verified
-  a signed response, invalid proof rejection and live-key alarm cleanup.
+  Simulation verified a signed response, invalid proof rejection and live-key alarm cleanup.
 - [ ] Run the authenticated image on ULX3S and record hashes, board
   revision, LED sequence and elapsed time. Exercise replay and revocation
   on hardware with a controller capable of varying the request and grant.

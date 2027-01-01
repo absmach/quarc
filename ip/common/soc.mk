@@ -60,6 +60,7 @@ SYS_SV     := $(KEM_SV) rtl/policy_store.sv rtl/boot_guard.sv rtl/rollback.sv rt
 ALL_SRCS   := $(IBEX_V) $(SYS_SV) $(KEM_NTT_V) $(NTT_V) $(KMASK_V)
 SOC_SIM    := $(IBEX_V) $(SYS_SV) $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM)
 define convert_ibex
+	$(if $(filter-out $(IBEX_DIR)/rtl/%,$(1)),$(error Ibex must be converted from the unmodified submodule))
 	mkdir -p build
 	# -D SYNTHESIS drops sim-only Ibex code (DPI exports, fcov macros) that
 	# Icarus cannot elaborate; the functional core is unaffected.

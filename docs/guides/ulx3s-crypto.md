@@ -63,7 +63,7 @@ are separate from [out-of-context timing](../crypto-mailbox.md#integrated-ecp5-t
 ## Combined KEM and signing fixture
 
 The optional `ulx3s-crypto-sign` image pairs the KEM loopback with an
-internal ML-DSA-65 client. It uses registered fetch, shared PMP bounds,
+internal ML-DSA-65 client. It uses registered fetch,
 the lane-serial SHAKE implementation and two private generators.
 The lab client has fixed local authority. It exposes no host signing
 command or key material.
@@ -91,6 +91,9 @@ sources retain 24 distinct ring loops in the mapped design. This checks
 connectivity only. Physical entropy qualification is still required.
 
 ### Signing image timing
+
+> Measured with a modified Ibex PMP comparator that has since been removed.
+> With stock Ibex the image needs a new build and may miss 25 MHz.
 
 The seed 1 board build used Yosys 0.72+34 and nextpnr-ecp5
 0.11.1-218-g0989c9d4 with the ULX3S LPF, ECP5-85K CABGA381 speed 6,
@@ -157,6 +160,8 @@ Expect 001 followed by 010 within the 2^26-clock deadline. Reconfigure
 to repeat. Leave the clock running after a failure so erasure can finish.
 
 ### Authenticated image results
+
+> The timing, area and hashes below also predate the return to stock Ibex.
 
 Verilator completed the loopback in 8,086,045 clocks (323.44 ms at
 25 MHz). OpenSSL verified the response. A one-bit change to the proof

@@ -73,9 +73,6 @@ module tb_se_host;
         end
     endtask
     task automatic check_clean;
-        if (!dut.soc.u_ibex.ResetAll ||
-            dut.soc.u_ibex.u_ibex_core.wb_stage_i.g_writeback_stage.rf_wdata_wb_q !== 0)
-            $fatal(1,"Ibex writeback reset");
         for (int i=0;i<32;i++)
             if (dut.soc.u_bus.u_sha3.u_core.u_share0.mem[i] !== 0 ||
                 dut.soc.u_bus.u_sha3.u_core.u_share1.mem[i] !== 0) $fatal(1,"SHA residue %d",i);
@@ -92,7 +89,9 @@ module tb_se_host;
         @(negedge clk);
     endtask
     function automatic [7:0] host_byte();
-        if ($fscanf(32'h80000000,"%h",host_byte)!=1) $fatal(1,"host input");
+        logic [7:0] value;
+        if ($fscanf(32'h80000000,"%h",value)!=1) $fatal(1,"host input");
+        host_byte=value;
     endfunction
     `include "tb/se_spi_transfer.svh"
     initial begin : scenario

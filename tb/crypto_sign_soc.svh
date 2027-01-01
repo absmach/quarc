@@ -70,9 +70,7 @@
             revoke_policy();
             return;
         end
-`ifdef QUARC_TEST_TOR
-        fd=$fopen("build/crypto-sign-soc-tor-fetch.bin","wb");
-`elsif QUARC_REGISTER_FETCH
+`ifdef QUARC_REGISTER_FETCH
         fd=$fopen("build/crypto-sign-soc-fetch.bin","wb");
 `elsif QUARC_SIGN_LANE_XOF
         fd=$fopen("build/crypto-sign-soc-lane.bin","wb");

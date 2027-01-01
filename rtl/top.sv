@@ -239,9 +239,6 @@ module quarc_top #(
     // Unused outputs are left unconnected.
     // Base configuration is lowRISC maxperf-pmp-bmbalanced.
     ibex_top #(
-`ifdef QUARC_SE_HOST
-        .QuarcResetAll(1'b1),
-`endif
         .RegFile        (IBEX_REGFILE),
         .RV32M          (3),           // RV32MSingleCycle
         .RV32B          (1),           // RV32BBalanced

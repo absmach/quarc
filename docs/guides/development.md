@@ -3,6 +3,19 @@
 Start with the [quick start](../../README.md#quick-start) to clone Quarc.
 Run commands from the repository root. Choose the tests for your toolchain.
 
+## Tools
+
+CI and local runs should use the same pinned tools:
+
+```bash
+scripts/get_oss_cad.sh ~/.local/share/quarc-tools # Verilator, Icarus, Yosys, sby, nextpnr
+scripts/get_sv2v.sh ~/.local/bin
+export PATH=~/.local/share/quarc-tools/oss-cad-suite/bin:$PATH
+```
+
+Ibex is used exactly as released. `make check-ibex` fails if the checkout
+or any build uses a modified copy.
+
 ## RTL tests
 
 ```bash
@@ -11,7 +24,6 @@ make -j4 test
 make lint
 
 # The Icarus tests require iverilog and sv2v
-scripts/get_sv2v.sh ~/.local/bin
 make -j4 test SIM=icarus
 ```
 

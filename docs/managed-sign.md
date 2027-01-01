@@ -10,8 +10,8 @@ uses a fixed internal client. An explicit wipe stops the deadline counter
 and blocks outputs through the service wipe input while retaining the
 owner grant. Independent authorization loss still triggers denial.
 
-The [combined Crypto reference SoC](#combined-routed-timing) met the 25 MHz
-target on one out-of-context ECP5-85K route with shared PMP comparisons.
+The combined Crypto reference SoC has no routed 25 MHz result with the
+unmodified Ibex. Earlier passing routes used a modified PMP comparator.
 
 ## SHAKE configurations
 
@@ -277,7 +277,7 @@ The ULX3S combined image still uses its fixed internal controller.
 ## Authenticated Crypto SoC
 
 `crypto-sign-soc-auth-fetch` connects the supervisor to the Crypto SoC
-with registered fetch, shared PMP comparisons and the lane-serial signer.
+with registered fetch and the lane-serial signer.
 It keeps the ML-KEM APB mailbox and the two independent entropy paths.
 The signing interface replaces direct generation and signing grants with
 the request and response streams described above. Only the trusted fabric
@@ -312,8 +312,7 @@ after completion, denial or interruption. A held request cannot revive
 when authorization returns.
 
 ```sh
-make -j1 formal-sign-authority formal-auth-fetch
-make -j1 area-pmp-mask
+make -j1 formal-sign-authority formal-pmp-map formal-pmp-lock
 make -j1 test-crypto-sign-soc-auth-fetch-openssl
 make -j1 area-crypto-sign-soc-auth-fetch
 make -j1 timing-auth-fetch
@@ -388,48 +387,11 @@ Across iterations 600 through 697, nets starting with `u_ibex` or
 701, the busiest 20 × 20 window (X98–117, Y60–79) contained 210 of
 374 coordinate counts and 3,015 logic cells.
 
-#### Masked PMP comparison
+#### Stock Ibex timing
 
-The authenticated profile applies a [second patch](../patches/ibex-pmp-mask.patch)
-to the shared TOR build copy. For NA4 and NAPOT the comparison now
-computes the XOR of request and region addresses, masks the differing
-bits once, then checks whether any remain. The mask generation, region
-priority and TOR bounds stay unchanged. The separate build directory
-`build/pmp/auth/` keeps the ULX3S fixture and TOR reference unchanged.
-
-With 16 regions, three request channels and four-byte granularity,
-Yosys proved all 709 equivalence points against upstream Ibex. The
-memory map, lock proof and lock coverage passed on the converted core.
-The integrated simulation passed OpenSSL verification and retirement
-during a stalled response.
-
-| Standalone ECP5 PMP | Packed logic cells |
-|---|---:|
-| Upstream Ibex | 10,920 |
-| Shared TOR bounds | 9,804 |
-| Shared TOR bounds and masked XOR | 8,838 |
-
-The full authenticated SoC **passed 25 MHz out of context**. With the
-same device, seed and router settings as above, the integrated design
-used 364 more logic cells than the previous placement. The placement
-estimate rose from 18.84 to 23.17 MHz and 464 of 75,480 setup pins
-exceeded 40 ns. Router2 cleared all conflicts on pass 165.
-
-| Authenticated Crypto SoC, ECP5-85K | Seed 1 |
-|---|---:|
-| Packed logic cells | 68,231 / 83,640 (81.6%) |
-| Flip-flops | 25,979 |
-| DP16KD / MULT18X18D | 94 / 32 |
-| Routed clock | 27.09 MHz |
-| Critical path | 36.919 ns |
-| Setup slack at 25 MHz | +3.081 ns |
-
-The critical path starts in Ibex instruction decode and ends at the
-data request capture register. This result covers one out-of-context
-placement. The [authenticated ULX3S image](guides/ulx3s-crypto.md#authenticated-image-results)
-uses lifecycle completion and error outputs to wait for Locked before
-requesting access. Its separate board route reached 26.31 MHz.
-Physical testing remains open.
+Quarc builds only the unmodified Ibex release. Earlier measurements of
+this profile used a modified PMP comparator and no longer apply. Routed
+timing with stock Ibex has not been measured.
 
 Run `make timing-auth-fetch` for the 25 MHz out-of-context check.
 Only a successful route publishes `build/route2/auth/report.json`.
@@ -1221,100 +1183,3 @@ held 3,040 TRELLIS_COMB cells and 787 flip-flops. Source attributes
 linked 764 cells to the two Ibex PMP range comparisons. This identifies
 a candidate for reducing local density. Only a fresh route can show the
 effect on congestion.
-
-The [optional SystemVerilog patch](../patches/ibex-pmp-tor.patch) uses
-the previous region's upper comparison to test the inclusive lower
-bound of a top-of-range (TOR) entry. Entry zero always passes its lower
-bound. NA4 and NAPOT still use the current address and mask. All 16
-regions, three channels and four-byte granularity remain in place.
-The patch applies to a build copy. Default SoC and board builds still
-use the pinned Ibex submodule.
-
-Run `make -j1 area-pmp-tor` to prove combinational equivalence and pack
-both standalone blocks. `make -j1 formal-pmp-tor` runs only the proof.
-Yosys proved all 709 equivalence points, including the three fault
-outputs. The standalone ECP5-85K pack used 10,920 TRELLIS_COMB cells
-upstream and 9,804 with shared comparisons, saving 1,116 (10.2%).
-Full-SoC synthesis can remove more logic through constant propagation.
-Measure the integrated design before projecting any savings or adopting
-the patch. Recheck locked PMP boot, grant ordering and clock timing.
-
-### Shared TOR bounds in the combined Crypto SoC
-
-The opt-in `crypto-sign-soc-tor-fetch` profile replaces only the PMP
-source in the Ibex conversion. Its generated core lives in
-`build/pmp/ibex.v`. The lane-serial signer, registered instruction fetch,
-Ibex configuration, firmware, 32 KiB data RAM and both private random
-generators match `crypto-sign-soc-fetch`. The board build remains unchanged.
-
-```sh
-make -j1 test-tor-fetch
-make -j1 area-crypto-sign-soc-tor-fetch
-for run in quick parallel; do
-    profile=crypto-sign-soc-tor-fetch-$run
-    make -j1 place-$profile path-$profile
-done
-```
-
-The test reruns the PMP equivalence proof, memory map proof, lock proof
-and lock coverage against the experimental sources. The integrated
-simulation checks locked boot, canceled and consecutive fetches, APB
-key provisioning, signing and RMA wipe. Both profiles passed OpenSSL
-verification and produced identical 5,261-byte public key and signature
-packets. A second experimental run revoked policy with a live key and
-confirmed slot erasure.
-
-| ECP5-85K resource | Registered fetch | Shared TOR bounds |
-|---|---:|---:|
-| LUT4 before packing | 57,519 | 54,740 |
-| CCU2C before packing | 4,466 | 3,731 |
-| Packed TRELLIS_COMB | 69,935 | 65,502 |
-| Logic utilization | 83.6% | 78.3% |
-| Flip-flops | 24,488 | 24,488 |
-| DP16KD | 94 | 94 |
-| MULT18X18D | 32 | 32 |
-
-The integrated pack saved 4,433 cells (6.34%). Flattening and mapping
-optimize across block boundaries, so this difference applies to the
-entire build. The standalone PMP measurement remains separate.
-
-| Seed 1 placement estimate | Registered fetch | Shared TOR bounds |
-|---|---:|---:|
-| Unrefined | 20.53 MHz | 19.58 MHz |
-| Parallel refinement | 23.41 MHz | 23.63 MHz |
-| Refined setup pins over 40 ns | 17 | 119 |
-| Refined Ibex data request capture | 42.721 ns | 42.242 ns |
-| Refined key generation state clear | 40.669 ns | 39.318 ns |
-
-The shared design's longest refined path took 42.322 ns, including
-34.240 ns of interconnect. The placed source attributes map the launch
-to the Ibex instruction stage register bank and the destination to the
-load/store control register bank. Of 71,863 clocked setup pins, 113
-late pins shared one Ibex launch and six came from the policy selector.
-The signer state clear still took 40.718 ns. The higher peak estimate
-therefore comes with more late endpoints. Treat the result as a single
-placement sample. Keep policy revocation immediate.
-
-### Combined routed timing
-
-`make -j1 timing-tor-fetch` uses the parallel-refined checkpoint and
-router2 with alternate weights. It checks the sole timed clock
-`clk_25mhz` against 25 MHz. The plain `timing-crypto-sign-soc-tor-fetch-parallel`
-target uses router1 and has separate artifacts.
-
-On nextpnr 0.11.1-218-g0989c9d4, ECP5-85K CABGA381 speed grade 6,
-two threads and seed 1, pass 18 had 212 overused wires versus 1,132
-on the baseline. Pass 113 finished with zero overused wires and zero
-architecture failures. The routed report gave **25.09 MHz** with
-**0.148 ns setup slack** against 40 ns. See `build/route2/tor/report.json`
-and `build/route2/tor/route.log` after running the target.
-
-The critical path ran from signer polynomial RAM output DOB6 to the
-signer's rejection flag. Its 39.852 ns comprised 5.830 ns of RAM
-clock-to-output, 13.258 ns of logic and 20.764 ns of routing. The
-pre-route Ibex path did not determine the routed maximum.
-
-This is a single out-of-context result. It excludes board I/O timing
-and the future authenticated supervisor. The subsequent [ULX3S lab build](guides/ulx3s-crypto.md#signing-image-timing)
-uses the revised signer and a fixed internal client. Repeat timing with
-the authenticated supervisor before deployment.

@@ -1,0 +1,29 @@
+# Production plan
+
+How Quarc moves from a simulated prototype to production-ready chips.
+Quarc RoT and Quarc Crypto are cores without a CPU. Quarc SE is the only
+product with one: an unmodified Ibex, configured through its official
+parameters.
+
+| Phase | Work | Done when |
+|---|---|---|
+| 0. Trustworthy baseline | Pinned tools, stock Ibex, every test runs even after a failure, correct docs | CI is green from a clean clone |
+| 1. Block review | Line-by-line review against the specs: RoT and boot, keys, ML-KEM, ML-DSA, AES/X25519/DRBG, SE and bus | Every requirement maps to a test or proof |
+| 2. Deeper verification | Random tests against independent models, coverage, edge-case vectors, larger bug-injection runs, random resets and aborts | Coverage targets are met and every missed bug is explained |
+| 3. Security hardening | Fault injection, hardened state machines, duplicated critical checks, masking for ML-DSA, AES and X25519, SE on `SecureIbex` | No single fault bypasses boot or releases a key |
+| 4. FPGA | Board bring-up, long soak tests, power cuts, entropy capture, power-trace measurements | Results match simulation and no leakage is found at an agreed trace count |
+| 5. Chip readiness | Process, memory, OTP and entropy IP, scan and self-test, timing and routing, gate-level simulation | Full-chip signoff is clean |
+| 6. Independent proof | Outside security review, test chip, lab evaluation | Measured silicon passes |
+
+## Open items
+
+- **SE reset residue.** Ibex clears its pipeline data registers on reset only
+  with `SecureIbex`. The SE must move to it, with lockstep and bus
+  integrity. See [SE integration](se-integration.md).
+- **Signing FPGA timing.** The 25 MHz signing routes used a modified PMP
+  comparator that has been removed. They must be measured again.
+- **Bugs that tests missed.** A random run injected 60 RTL bugs in 10
+  modules and the tests caught 54. `tb_mldsa_edges` now covers the two in
+  the ML-DSA verifier. Still to explain or cover: the reset value of
+  `pending` in `policy_store.sv`, the enable write decode in `trng.sv`,
+  `in_ready` in `range_masked.sv` and the clear value in `quarc_x25519.sv`.

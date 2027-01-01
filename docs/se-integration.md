@@ -259,15 +259,15 @@ reboots and distinguish session cleanup from permanent retirement.
 The lab profile cannot serve as a durable identity store. A backend
 adapter must implement the [storage handshake](#storage-cleanup-interface).
 
-Only the SE host build enables Ibex's existing `ResetAll` logic for
-fetch, prefetch, FIFO and writeback registers. The [build adapter](../scripts/se_ibex.py)
-exposes this option in a generated copy of `ibex_top.sv` before conversion.
-It checks the two upstream declarations it changes. The upstream checkout,
-default FPGA image and APB profile remain unchanged. Lockstep and bus
-integrity are disabled in this configuration.
+The SE uses the unmodified Ibex release. **Known gap:** in this
+configuration reset clears the register file, but not the data held in
+Ibex's fetch, prefetch, FIFO and writeback registers. Old instruction or
+data words can remain there until new ones replace them. Ibex clears them
+only with its official `SecureIbex` parameter, which also adds lockstep
+and bus integrity. Moving the SE to `SecureIbex` is the planned fix.
 
-Simulation checks the flip-flop register file and writeback data during
-reset and the PMP policy after boot. These checks cover selected registers
+Simulation checks the flip-flop register file during reset and the PMP
+policy after boot. These checks cover selected registers
 and the listed memories. Public SPI buffers are invalidated logically.
 Whole-chip physical erasure and external NVM remain unverified.
 

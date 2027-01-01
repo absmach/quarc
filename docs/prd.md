@@ -8,8 +8,6 @@
 > in section 8 and legacy build examples, has been superseded. New Quarc RTL
 > uses SystemVerilog. See the [SE roadmap](roadmap.md) for migration status.
 
-### PROPRIETARY & CONFIDENTIAL
-
 ---
 
 > **"Quarc is a post-quantum Secure Element with hardware-accelerated ML-KEM and ML-DSA, securing IoT devices today and anchoring trust for TEEs tomorrow."**

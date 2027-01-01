@@ -138,11 +138,13 @@ SRC_mldsa-recovery := $(MLDSA_BOOT) tb/tb_mldsa_recovery.sv
 test-mldsa-rotation sim-mldsa-rotation test-mldsa-boot sim-mldsa-boot test-mldsa-recovery sim-mldsa-recovery: tb/mldsa_boot_fixture.svh tb/vectors/mldsa-boot.bin rtl/crypto/mldsa_zetas.mem
 SRC_mldsa-verify := rtl/keccak.v $(MLDSA_SV) tb/tb_mldsa_verify.sv
 test-mldsa-verify sim-mldsa-verify: tb/vectors/mldsa65.bin rtl/crypto/mldsa_zetas.mem
+SRC_mldsa-edges := rtl/keccak.v $(MLDSA_SV) tb/tb_mldsa_edges.sv
+test-mldsa-edges sim-mldsa-edges: rtl/crypto/mldsa_zetas.mem
 SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify mldsa-edges managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -184,7 +186,8 @@ $(SOC_CHECKS): test-%-soc: $(SOC_SIM) | build
 
 # First-order leakage of the masked firmware steps, seen from the CPU's registers
 # and buses. STEP:RUNS, see fw/boot_leak.c; the last one is a control.
-LEAK_FW_RUNS := 0:1000 1:600 2:1000 3:1000 4:500 5:1000 6:150 1:300:unshared
+# The control must exceed |t| 14. Unmasked bits reach about 0.6*sqrt(RUNS).
+LEAK_FW_RUNS := 0:1000 1:600 2:1000 3:1000 4:500 5:1000 6:150 1:1000:unshared
 LEAK_FW      := build/vl/leakage-fw/leak
 $(LEAK_FW): $(SOC_SIM) tb/leak_soc.cpp tb/leak.vlt | build
 	@mkdir -p $(@D)
@@ -235,20 +238,13 @@ test-se-status: $(SE_STATUS_SIM)
 	verilator --lint-only -Wall --top-module quarc_se_status $(SE_STATUS_RTL)
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_STATUS_SIM)
 
-# Keep the upstream checkout and the standard Ibex conversion unchanged.
-SE_IBEX_SV := $(filter-out $(IBEX_DIR)/rtl/ibex_top.sv,$(IBEX_SV)) build/se_ibex_top.sv
-build/se_ibex_top.sv: $(IBEX_DIR)/rtl/ibex_top.sv scripts/se_ibex.py | build
-	python3 scripts/se_ibex.py $< $@
-build/se-ibex.v: $(SE_IBEX_SV) $(IBEX_PKG) $(IBEX_TECH)
-	$(call convert_ibex,$(SE_IBEX_SV))
-
 SE_HOST_RTL := $(SE_STATUS_RTL) rtl/se/quarc_se_peripheral_scrub.sv \
 	rtl/se/quarc_se_ram.sv rtl/se/quarc_se_alert.sv \
 	rtl/se/quarc_se_enrollment.sv rtl/se/quarc_se_host.sv
-SE_HOST_SOC := build/se-ibex.v $(filter-out $(KEM_SV),$(SYS_SV))
+SE_HOST_SOC := $(IBEX_V) $(filter-out $(KEM_SV),$(SYS_SV))
 SE_HOST_FLAGS := -DQUARC_SE_HOST -DQUARC_SE_ADMISSION -Irtl -f $(CHANNEL_FILELIST)
 .PHONY: lint-se-host
-lint-se-host: build/se-ibex.v
+lint-se-host: $(IBEX_V)
 	verilator --lint-only -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD --top-module quarc_se_host \
 		-DQUARC_SIM $(SE_HOST_FLAGS) $(SE_HOST_SOC) $(SE_HOST_RTL)
 
@@ -346,10 +342,7 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-se_alert formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard
-	sby -f formal/request.sby
-	sby -f formal/keccak.sby
-	sby -f formal/trng_health.sby
+formal: formal-se_alert formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard formal-request formal-keccak formal-trng_health
 
 kat: $(KAT_VEC)
 	python3 scripts/run_kat.py
@@ -366,8 +359,19 @@ CAPE_HDL   := $(CAPE_GW)/sources/FPGA-design/script_support/components/CAPE/QUAR
 test-pack-boot:
 	python3 tb/test_pack_boot.py
 
+# Ibex is never patched. Only official parameters may be set.
+.PHONY: check-ibex
+check-ibex:
+	@scripts/check_ibex.sh
+
 test: test-host test-pack-boot $(addprefix test-,$(UNIT_TESTS)) test-cape kat $(if $(filter verilator,$(SIM)),test-leakage)
 	@echo "ALL TESTS PASSED"
+
+# Run one part of the unit tests, for example SHARD=0/4 to SHARD=3/4.
+SHARD ?= 0/1
+UNIT_SHARD = $(shell echo $(UNIT_TESTS) | tr ' ' '\n' | awk -v s=$(SHARD) 'BEGIN {split(s,p,"/")} NR%p[2]==p[1]')
+.PHONY: test-units
+test-units: $$(addprefix test-,$$(UNIT_SHARD))
 
 $(addprefix test-,$(UNIT_TESTS)): test-%: $(KAT_VEC) $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM)
 	@scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
@@ -473,35 +477,15 @@ include ip/crypto/core.mk
 # Optional full Crypto reference SoC, including both private generators.
 SIGN_SOC_RTL := $(filter-out $(RANDOM_SV),$(MANAGED_SIGN))
 SIGN_SOC_FLAGS := -DQUARC_CRYPTO -DQUARC_CRYPTO_DRBG -DQUARC_CRYPTO_SIGN
-TOR_PROFILE := crypto-sign-soc-tor-fetch
 AUTH_PROFILE := crypto-sign-soc-auth-fetch
 AUTH_RTL := rtl/crypto/quarc_sign_authority.sv rtl/crypto/quarc_sign_supervisor.sv
-SIGN_SOC_PROFILES := crypto-sign-soc crypto-sign-soc-lane crypto-sign-soc-fetch $(TOR_PROFILE) $(AUTH_PROFILE)
+SIGN_SOC_PROFILES := crypto-sign-soc crypto-sign-soc-lane crypto-sign-soc-fetch $(AUTH_PROFILE)
 build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): $(AUTH_RTL)
 build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): private SIGN_SOC_RTL += $(AUTH_RTL)
 build/$(AUTH_PROFILE).json sim-$(AUTH_PROFILE): private SIGN_SOC_FLAGS += -DQUARC_SIGN_AUTH
 sim-$(AUTH_PROFILE): tb/crypto_auth_soc.svh build/soc-request.bin
 build/soc-request.bin: scripts/sign_supervisor.py scripts/mldsa_boot.py | build
 	python3 scripts/sign_supervisor.py --soc
-TOR_SV := $(subst $(IBEX_DIR)/rtl/ibex_pmp.sv,build/pmp/ibex_pmp.sv,$(IBEX_SV))
-build/pmp/ibex.v: $(TOR_SV) $(IBEX_PKG) $(IBEX_TECH)
-	$(call convert_ibex,$(TOR_SV))
-
-# Keep the masked comparison local to the authenticated profile.
-AUTH_IBEX_SV := $(subst build/pmp/ibex_pmp.sv,build/pmp/auth/ibex_pmp.sv,$(TOR_SV))
-build/pmp/auth/ibex_pmp.sv: build/pmp/ibex_pmp.sv patches/ibex-pmp-mask.patch
-	mkdir -p $(@D)
-	patch --batch --forward --fuzz=0 -o $@.tmp $< < $(word 2,$^)
-	mv $@.tmp $@
-
-build/pmp/auth/ibex.v: $(AUTH_IBEX_SV) $(IBEX_PKG) $(IBEX_TECH)
-	$(call convert_ibex,$(AUTH_IBEX_SV))
-
-# Keep the reference and experiment independent even in the same make invocation.
-SIGN_IBEX = $(or $(SIGN_IBEX_$(1)),$(IBEX_V))
-SIGN_IBEX_$(TOR_PROFILE) := build/pmp/ibex.v
-SIGN_IBEX_$(AUTH_PROFILE) := build/pmp/auth/ibex.v
-$(foreach p,$(SIGN_SOC_PROFILES),$(eval build/$(p).json sim-$(p): $(call SIGN_IBEX,$(p))))
 
 FETCH_STAGE := rtl/crypto/quarc_fetch_stage.sv
 LANE_XOF := rtl/crypto/quarc_mldsa_lane_xof.sv
@@ -558,24 +542,9 @@ test-fetch-bus: | build
 	@sh scripts/check_sim.sh fetch-bus $(MAKE) --no-print-directory sim-fetch-bus
 
 sign_soc_runner = $(if $(filter verilator,$(SIM)),build/vl/$(1)/Vtb_crypto_soc,vvp build/sim_$(1).vvp)
-.PHONY: test-sign-policy-fault test-tor-fetch formal-tor-fetch
+.PHONY: test-sign-policy-fault
 test-sign-policy-fault: test-crypto-sign-soc-fetch
 	@sh scripts/check_sim.sh sign-policy-fault $(call sign_soc_runner,crypto-sign-soc-fetch) +policy_fault
-
-# Replay the same policy proofs against the generated experimental Ibex.
-.PHONY: formal-auth-fetch
-formal-auth-fetch: build/pmp/auth/ibex.v formal-pmp-mask
-formal-tor-fetch: build/pmp/ibex.v formal-pmp-tor
-formal-auth-fetch formal-tor-fetch:
-	for task in pmp_map pmp_lock; do \
-		sed 's|^build/ibex\.v$$|$<|' formal/$$task.sby >$(<D)/$$task.sby || exit 1; \
-		grep -Fxq $< $(<D)/$$task.sby || exit 1; \
-		sby -f --sequential -j 1 $(<D)/$$task.sby || exit 1; \
-	done
-
-test-tor-fetch: formal-tor-fetch test-$(TOR_PROFILE)-openssl test-crypto-sign-soc-fetch-openssl
-	cmp build/crypto-sign-soc-fetch.bin build/$(TOR_PROFILE).bin
-	@sh scripts/check_sim.sh tor-policy-fault $(call sign_soc_runner,$(TOR_PROFILE)) +policy_fault
 
 test-registered-fetch: formal-fetch-stage test-fetch-bus test-crypto-sign-soc-fetch-openssl test-crypto-sign-soc-lane-openssl
 	cmp build/crypto-sign-soc-lane.bin build/crypto-sign-soc-fetch.bin
@@ -601,8 +570,8 @@ test-sign-lane-equivalence: test-mldsa-lane-xof test-managed-sign-lane test-cryp
 
 SIGN_SOC_DEFINES = $(SIGN_SOC_FLAGS) $(if $(filter %-lane %-fetch,$*),-DQUARC_SIGN_LANE_XOF) $(if $(filter %-fetch,$*),-DQUARC_REGISTER_FETCH)
 .PHONY: $(addprefix area-,$(SIGN_SOC_PROFILES)) $(addprefix sim-,$(SIGN_SOC_PROFILES)) $(addprefix test-,$(SIGN_SOC_PROFILES))
-$(addsuffix .json,$(addprefix build/,$(SIGN_SOC_PROFILES))): build/%.json: $(filter-out $(IBEX_V),$(ALL_SRCS)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
-	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),$(call SIGN_IBEX,$*),$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(SIGN_SOC_DEFINES) -I rtl $(filter %.sv,$(ALL_SRCS)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json $@.tmp; check -assert; stat"
+$(addsuffix .json,$(addprefix build/,$(SIGN_SOC_PROFILES))): build/%.json: $(ALL_SRCS) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) rtl/crypto/quarc_managed_sign.f rtl/crypto/mldsa_zetas.mem fw/boot_crypto.hex fw/boot_crypto.hex.pin | build
+	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv $(SIGN_SOC_DEFINES) -I rtl $(filter %.sv,$(ALL_SRCS)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE); chparam -set IBEX_REGFILE 1 quarc_top; synth_ecp5 -abc9 -top quarc_top -json $@.tmp; check -assert; stat"
 	mv $@.tmp $@
 
 $(addprefix area-,$(SIGN_SOC_PROFILES)): area-%: build/%.json
@@ -611,35 +580,10 @@ $(addprefix area-,$(SIGN_SOC_PROFILES)): area-%: build/%.json
 		--ignore-loops --json $< --report build/$*-pack.json >build/$*-pack.log 2>&1 || { tail -33 build/$*-pack.log; exit 1; }
 	grep -E 'TRELLIS_COMB:|TRELLIS_FF:|DP16KD:|MULT18X18D:' build/$*-pack.log
 
-# Isolate the TOR comparator experiment from the pinned Ibex and board builds.
-build/pmp/ibex_pmp.sv: $(IBEX_DIR)/rtl/ibex_pmp.sv patches/ibex-pmp-tor.patch
-	mkdir -p $(@D)
-	patch --batch --forward --fuzz=0 -o $@.tmp $< < patches/ibex-pmp-tor.patch
-	mv $@.tmp $@
-
-.PHONY: formal-pmp-tor area-pmp-tor
-.PHONY: formal-pmp-mask area-pmp-mask
-formal-pmp-mask: build/pmp/auth/ibex_pmp.sv
-formal-pmp-tor: build/pmp/ibex_pmp.sv
-formal-pmp-tor formal-pmp-mask:
-	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $(IBEX_DIR)/rtl/ibex_pmp.sv >$(<D)/gold.v
-	$(SV2V) -I$(IBEX_DIR)/vendor/lowrisc_ip/dv/sv/dv_utils $(IBEX_DIR)/rtl/ibex_pkg.sv $< >$(<D)/gate.v
-	cd $(<D) && yosys -ql equiv.log -s $(abspath formal/pmp_tor.ys)
-	grep 'Equivalence successfully proven' $(<D)/equiv.log
-
-area-pmp-tor: build/pmp/ibex_pmp.sv formal-pmp-tor
-area-pmp-mask: build/pmp/auth/ibex_pmp.sv formal-pmp-mask
-area-pmp-tor area-pmp-mask:
-	cd $(<D) && for v in gold gate; do \
-		yosys -ql $$v.log -p "read_verilog $$v.v; chparam -set PMPNumChan 3 -set PMPNumRegions 16 ibex_pmp; synth_ecp5 -top ibex_pmp -json $$v.json; check -assert" || exit 1; \
-		nextpnr-ecp5 $(SIGN_ECP5) --pack-only --json $$v.json >$$v-pack.log 2>&1 || { tail $$v-pack.log; exit 1; }; \
-		grep -H TRELLIS_COMB: $$v-pack.log || exit 1; \
-	done
-
 # nextpnr saves router settings in each checkpoint. Keep the unrefined
 # router2 congestion experiment separate from the refined router1 flow.
 SIGN_ECP5 := --85k --package CABGA381 --speed 6 --out-of-context --threads 1 --router router1 --freq 25 --seed 1
-SIGN_PARALLEL_PROFILES := crypto-sign-soc-fetch $(TOR_PROFILE) $(AUTH_PROFILE)
+SIGN_PARALLEL_PROFILES := crypto-sign-soc-fetch $(AUTH_PROFILE)
 SIGN_SOC_RUNS := $(SIGN_SOC_PROFILES) $(addsuffix -quick,$(SIGN_SOC_PROFILES)) $(addsuffix -parallel,$(SIGN_PARALLEL_PROFILES))
 SIGN_SOC_QUICK := $(subst router1,router2,$(SIGN_ECP5))
 SIGN_SOC_PARALLEL := $(subst --threads 1,--threads 2,$(SIGN_ECP5))
@@ -685,8 +629,8 @@ build/route2/%/report.json: build/crypto-sign-soc-%-fetch-parallel-placed.json
 		>$(@D)/route.log 2>&1 || { tail -20 $(@D)/route.log; exit 1; }
 	mv $@.tmp $@
 
-.PHONY: timing-tor-fetch timing-auth-fetch
-timing-tor-fetch timing-auth-fetch: timing-%-fetch: build/route2/%/report.json
+.PHONY: timing-auth-fetch
+timing-auth-fetch: timing-%-fetch: build/route2/%/report.json
 	python3 scripts/rot_ecp5.py --clock clk_25mhz $<
 
 # Inspect the placed design even if routing has not finished.
@@ -744,8 +688,8 @@ locality-lane locality-fetch: locality-%: build/locality/%-region.json build/loc
 	grep 'Estimated post-place' build/crypto-sign-soc-$*-quick-placement.log $(patsubst %.json,%.log,$(filter-out %-region.json,$^))
 
 $(addprefix sim-,$(SIGN_SOC_PROFILES)): SIM_OPT = -O2
-$(addprefix sim-,$(SIGN_SOC_PROFILES)): sim-%: tb/crypto_fetch.svh tb/crypto_sign_soc.svh $(filter-out $(IBEX_V),$(SOC_SIM)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
-	$(call run-sim,$*,tb_crypto_soc,$(SIGN_SOC_DEFINES) $(if $(filter $(TOR_PROFILE),$*),-DQUARC_TEST_TOR) $(subst $(IBEX_V),$(call SIGN_IBEX,$*),$(SOC_SIM)) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv)
+$(addprefix sim-,$(SIGN_SOC_PROFILES)): sim-%: tb/crypto_fetch.svh tb/crypto_sign_soc.svh $(SOC_SIM) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv fw/boot_crypto.hex fw/boot_crypto.hex.pin rtl/crypto/mldsa_zetas.mem
+	$(call run-sim,$*,tb_crypto_soc,$(SIGN_SOC_DEFINES) $(SOC_SIM) $(CRYPTO_SV) $(SIGN_SOC_RTL) $(LANE_XOF) $(FETCH_STAGE) tb/tb_crypto_soc.sv)
 
 $(addprefix test-,$(SIGN_SOC_PROFILES)): test-%: check-pmp-boot | build
 	@sh scripts/check_sim.sh $* $(MAKE) --no-print-directory sim-$*
@@ -870,22 +814,21 @@ build/ulx3s-anchor.mem build/ulx3s-proof.mem &: build/soc-request.bin scripts/si
 
 ULX_SIGN_TESTS := test-ulx3s-crypto-sign test-ulx3s-crypto-auth
 ULX_SIGN_NETLISTS := build/ulx3s-crypto-sign.json build/ulx3s-crypto-auth.json
-test-ulx3s-crypto-sign build/ulx3s-crypto-sign.json: build/pmp/ibex.v
-test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: build/pmp/auth/ibex.v $(AUTH_RTL) build/ulx3s-anchor.mem build/ulx3s-proof.mem
+test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: $(AUTH_RTL) build/ulx3s-anchor.mem build/ulx3s-proof.mem
 test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: private ULX_SIGN_FLAGS += -DQUARC_SIGN_AUTH
 test-ulx3s-crypto-auth build/ulx3s-crypto-auth.json: private ULX_SIGN_RTL += $(AUTH_RTL)
 
 .PHONY: $(ULX_SIGN_TESTS)
 $(ULX_SIGN_TESTS): SIM_OPT = -O2
-$(ULX_SIGN_TESTS): test-%: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(SOC_SIM)) tb/tb_ulx3s_crypto.sv
-	$(call run-sim,$*,tb_ulx3s_crypto,$(ULX_SIGN_FLAGS) $(subst $(IBEX_V),$(filter %/ibex.v,$^),$(SOC_SIM)) $(ULX_SIGN_RTL) tb/tb_ulx3s_crypto.sv)
+$(ULX_SIGN_TESTS): test-%: $(ULX_SIGN_DEPS) $(SOC_SIM) tb/tb_ulx3s_crypto.sv
+	$(call run-sim,$*,tb_ulx3s_crypto,$(ULX_SIGN_FLAGS) $(SOC_SIM) $(ULX_SIGN_RTL) tb/tb_ulx3s_crypto.sv)
 	$(if $(filter ulx3s-crypto-auth,$*),python3 scripts/sign_supervisor.py --board --check)
 	set -e; for fault in sign_fault $(if $(filter ulx3s-crypto-auth,$*),sign_alarm); do \
 		$(if $(filter verilator,$(SIM)),build/vl/$*/Vtb_ulx3s_crypto,vvp build/sim_$*.vvp) +$$fault; \
 	done
 
-$(ULX_SIGN_NETLISTS): build/%.json: $(ULX_SIGN_DEPS) $(filter-out $(IBEX_V),$(ALL_SRCS))
-	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(subst $(IBEX_V),$(filter %/ibex.v,$^),$(filter %.v,$(ALL_SRCS))); read_verilog -sv $(ULX_SIGN_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SIGN_RTL); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp; check -assert"
+$(ULX_SIGN_NETLISTS): build/%.json: $(ULX_SIGN_DEPS) $(ALL_SRCS)
+	yosys -ql build/$*-synth.log -p "read_verilog -I rtl $(filter %.v,$(ALL_SRCS)); read_verilog -sv $(ULX_SIGN_FLAGS) -I rtl $(filter %.sv,$(ALL_SRCS)) $(ULX_SIGN_RTL); synth_ecp5 -abc9 -top ulx3s_crypto -json $@.tmp; check -assert"
 	mv $@.tmp $@
 
 ULX_PROFILES := ulx3s-crypto ulx3s-crypto-drbg ulx3s-crypto-retained ulx3s-crypto-fram

@@ -2,8 +2,6 @@
 
 ## For Automated Coding Agent Execution
 
-### PROPRIETARY & CONFIDENTIAL
-
 ---
 
 ## How to Use This Document
