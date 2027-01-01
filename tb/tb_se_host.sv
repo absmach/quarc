@@ -11,6 +11,7 @@ module tb_se_host;
     wire enrolled, connected, key_valid, fault, wiped, generate_ready, enroll_ready;
     wire raw_ready, sign_raw_ready, entropy_ready;
     logic [31:0] raw_word=1000, sign_raw_word=0, entropy_word=370;
+    logic raw_fail=0, sign_raw_fail=0, entropy_fail=0;
     logic generate_i=0, enroll_i=1, negotiation_i=0, status_grant=1;
     logic [255:0] device_i=0, signer_i=0;
     logic record_valid_i=0;
@@ -42,7 +43,7 @@ module tb_se_host;
         .uart_rx(1'b1), .uart_tx(), .led(),
         .authorized, .owner_i(32'd7), .generate_grant_i(1'b1),
         .raw_valid(1'b1), .sign_raw_valid(1'b1), .entropy_valid(1'b1),
-        .raw_fail(1'b0), .sign_raw_fail(1'b0), .entropy_fail(1'b0), .*
+        .raw_fail, .sign_raw_fail, .entropy_fail, .*
     );
     wire expect_oe = enrolled && negotiation_i && (!connected || status_grant);
     always @(posedge clk) begin
@@ -166,6 +167,22 @@ module tb_se_host;
             tick();
         end
         saved_policy={dut.soc.bank0,dut.soc.bank1,dut.soc.selector};
+        if ($value$plusargs("entropy-fault=%d",n)) begin
+            // Any one noise source reports for a single cycle.
+            authorized=1;
+            while (!dut.grant) tick();
+            {entropy_fail,sign_raw_fail,raw_fail} = 3'b001 << n;
+            #1;
+            if (!fatal || dut.grant) $fatal(1,"entropy source %0d ignored",n);
+            tick();
+            {entropy_fail,sign_raw_fail,raw_fail} = 0;
+            repeat (40000) tick();
+            authorized=0; repeat (4) tick(); authorized=1; repeat (40) tick();
+            if (!fatal || dut.grant || !cleanup_done || enrolled || key_valid)
+                $fatal(1,"entropy source %0d reopened",n);
+            $display("PASS entropy source %0d failure closes the SE until cold reset",n);
+            $finish; tick();
+        end
         if ($value$plusargs("cpu-fault=%d",n)) begin
             // One flipped bit inside or at the processor must close the SE.
             authorized=0; wait(cleanup_done); repeat (2) tick(); authorized=1;

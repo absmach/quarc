@@ -54,9 +54,15 @@
         wait(dut.u_bus.lc_done);
         @(negedge clk);
         if (dut.policy_state!=2 || !dut.u_bus.slot_valid) $fatal(1,"Locked");
+        // Withdraw access from a signer that is ready, so the denial is real.
+        while (!sign_generate_ready && !sign_fault) @(negedge clk);
         sign_access=0;
-        @(negedge clk);
+        #1;
         if (sign_generate_ready) $fatal(1,"no access");
+        sign_generate=1;
+        repeat (8) @(negedge clk);
+        sign_generate=0;
+        if (sign_generate_ready || sign_key_valid || sign_raw_count!=0) $fatal(1,"denied generation started");
         sign_access=1;
         while (!sign_generate_ready && !sign_fault) @(negedge clk);
         if (sign_fault) $fatal(1,"startup");

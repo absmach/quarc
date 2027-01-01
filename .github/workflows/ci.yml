@@ -70,12 +70,28 @@ jobs:
             tests: >-
               test-ulx3s-crypto test-ulx3s-crypto-drbg test-ulx3s-crypto-retained test-ulx3s-crypto-fram
               test-ulx3s-crypto-sign test-ulx3s-managed-kem test-ulx3s-entropy
+          - name: signing
+            jobs: 3
+            tests: >-
+              test-crypto-sign-soc test-crypto-sign-soc-auth-fetch test-sign-policy-fault
+              test-sign-supervisor test-managed-sign-lane test-mldsa-lane-xof test-fetch-bus test-se-crypto
+          - name: rot-boot
+            jobs: 4
+            tests: >-
+              test-rot-update test-rot-rom test-rot-rom-ibex test-rot-boot test-rot-confirm test-rot-restore
+              test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-otp-boot
     name: soc (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
       - run: sudo apt-get update && sudo apt-get install -y gcc-riscv64-unknown-elf
+        timeout-minutes: 10
+      - if: matrix.name == 'rot-boot'
+        run: |
+          rustup target add riscv32imc-unknown-none-elf
+          python3 -m venv build/rot-env
+          build/rot-env/bin/python -m pip install -r fw/rot-rom/requirements.txt
       - if: matrix.name == 'se'
         run: pip install --break-system-packages cryptography==51.0.1
       - uses: ./.github/actions/tools

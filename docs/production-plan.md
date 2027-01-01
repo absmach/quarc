@@ -21,7 +21,8 @@ parameters.
 |---|---|
 | RoT and boot | Reviewed. See the [review record](rot-verification.md) |
 | Keys | Reviewed. See the [review record](key-verification.md) |
-| ML-KEM, ML-DSA, AES/X25519/DRBG, SE and bus | Read line by line. Bug injection and missing tests in progress |
+| ML-KEM, ML-DSA, AES/X25519/DRBG | Reviewed. See the [review record](crypto-verification.md) |
+| SE and bus | Reviewed. See the [review record](se-verification.md) |
 
 ## Open items
 

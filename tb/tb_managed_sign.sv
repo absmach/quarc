@@ -132,6 +132,33 @@ module tb_managed_sign #(parameter bit SharedXof = 0);
         while (!signature_valid && !fault) tick();
         if (fault || checks!=1 || words!=16) $fatal(1,"verification");
         repeat(5) tick();
+        // Losing any permission hides a live key and signature at once. Each
+        // pulse ends before the clock edge, so it must leave no trace.
+        for (integer n=0;n<11;n++) begin
+            case (n)
+                0: policy_valid_i=0;
+                1: policy_fault_i=1;
+                2: lifecycle_fault_i=1;
+                3: policy_state_i=3;
+                4: lifecycle_i=3;
+                5: transition_i=1;
+                6: boot_confirmed_i=0;
+                7: grant_i=0;
+                8: owner_i=8;
+                9: wipe_i=1;
+                default: raw_fail=1;
+            endcase
+            #1;
+            if ({key_valid,signature_valid,signature_last,signature_byte,public_byte,
+                 sign_ready,generate_ready,message_ready} !== 0)
+                $fatal(1,"late revocation %0d",n);
+            policy_valid_i=1; policy_fault_i=0; lifecycle_fault_i=0; policy_state_i=2;
+            lifecycle_i=2; transition_i=0; boot_confirmed_i=1; grant_i=1; owner_i=7;
+            wipe_i=0; raw_fail=0;
+            #1;
+            if (!key_valid || !signature_valid) $fatal(1,"lost permission %0d",n);
+            tick();
+        end
         signature_ready=1;
         for (integer n=0;n<3309;n++) begin
             while (!signature_valid && !fault) tick();

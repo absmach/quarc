@@ -114,6 +114,22 @@ module tb_mldsa_keygen;
             erased();
         end
         $fclose(fd);
+        // Matrix sampling must reject Q itself. Random seeds almost never
+        // reach this value. Bit 23 of each sample is discarded.
+        for (integer n=0;n<4;n++) begin
+            force dut.impl.valid = 1'b1;
+            force dut.impl.octet = n[1] ? 8'hff : 8'h7f;
+            dut.impl.sample = n[0] ? 16'he001 : 16'he000;
+            dut.impl.part = 2;
+            dut.impl.phase = dut.impl.Matrix;
+            tick();
+            if (dut.impl.phase !== (n[0] ? dut.impl.Matrix : dut.impl.Product))
+                $fatal(1,"matrix sample boundary %0d",n);
+            release dut.impl.valid;
+            release dut.impl.octet;
+            rst_n=0; tick(); rst_n=1;
+            erased();
+        end
         $display("PASS ML-DSA-65 OpenSSL keygen, entropy failure and erasure");
         $finish;
     end

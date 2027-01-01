@@ -62,6 +62,20 @@ module tb_se_alert;
             authorized=0; repeat (4) tick(); authorized=1; tick();
             if (!fatal || grant || escalated || !cleanup_done) $fatal(1,"fatal reopened");
         end
+        // Released but not yet authorized: a fault, RMA or a client that
+        // becomes dirty must hold the processor again.
+        for (int i=0;i<3;i++) begin
+            authorized=0; por_n=0; tick();
+            clean='1; por_n=1; repeat (3) tick();
+            if (hold || grant || fatal) $fatal(1,"ready without a request");
+            platform_fault=i==0; rma=i==1; if (i==2) clean[3]=0;
+            tick();
+            if (!hold || grant || fatal !== (i==0)) $fatal(1,"ready state ignored event %0d",i);
+            platform_fault=0; clean='1; repeat (6) tick();
+            if (hold !== (i!=2)) $fatal(1,"wrong release after event %0d",i);
+            rma=0;
+        end
+        authorized=1;
         boot();
         rma=1; #1;
         if (grant) $fatal(1,"RMA grant");

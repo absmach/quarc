@@ -89,6 +89,31 @@ module tb_mldsa_edges;
                     if (k*Alpha+Alpha/2+d < Q) check(k*Alpha+Alpha/2+d,h[0]);
                 end
         release dut.impl.poly_result;
+        // Sums and products must be canonical, so Q itself becomes zero.
+        for (int n=-2;n<=2;n++) begin
+            if (dut.impl.poly.addq(23'(Q-5),23'(n+5)) !== 23'(n<0 ? Q+n : n))
+                $fatal(1,"FAIL: sum boundary %0d",n);
+            force dut.impl.poly.product = 46'(Q)+46'(n);
+            #1;
+            if (dut.impl.poly.canonical !== 24'(n<0 ? Q+n : n))
+                $fatal(1,"FAIL: reduction boundary %0d",n);
+            release dut.impl.poly.product;
+        end
+        // Matrix sampling must reject Q itself and accept Q-1.
+        for (int n=0;n<4;n++) begin
+            force dut.impl.output_valid = 1'b1;
+            force dut.impl.squeezed = n[1] ? 8'hff : 8'h7f;
+            dut.impl.buffer = n[0] ? 28'h0e00100 : 28'h0e00000;
+            dut.impl.bits = 2;
+            dut.impl.state = dut.impl.Sample;
+            tick();
+            if (dut.impl.state !== (n[0] ? dut.impl.Sample : dut.impl.AddProduct))
+                $fatal(1,"FAIL: matrix sample boundary %0d",n);
+            release dut.impl.output_valid;
+            release dut.impl.squeezed;
+            rst_n=0; tick(); rst_n=1;
+            while (!idle) tick();
+        end
         // Both verdicts must erase everything, starting from address zero.
         fill(); dut.impl.pos = 99; dut.impl.state = dut.impl.Accept; tick(); check_erased();
         fill(); dut.impl.pos = 99; dut.impl.state = dut.impl.Reject; tick(); check_erased();

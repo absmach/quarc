@@ -185,6 +185,21 @@ module tb_mldsa_sign;
         while (!generate_ready) tick();
         check_clean();
         for (integer n=0;n<4032;n++) if (dut.impl.slot.sk[n]!==0) $fatal(1,"key %d",n);
+        // Matrix sampling must reject Q itself and accept Q-1.
+        for (integer n=0;n<4;n++) begin
+            force dut.impl.valid = 1'b1;
+            force dut.impl.octet = n[1] ? 8'hff : 8'h7f;
+            dut.impl.buffer = n[0] ? 28'h0e00100 : 28'h0e00000;
+            dut.impl.bits = 2;
+            dut.impl.phase = dut.impl.Sample;
+            tick();
+            if (dut.impl.phase !== (n[0] ? dut.impl.Sample : dut.impl.Multiply))
+                $fatal(1,"matrix sample boundary %0d",n);
+            release dut.impl.valid;
+            release dut.impl.octet;
+            rst_n=0; tick(); rst_n=1;
+            while (!generate_ready) tick();
+        end
         $display("PASS ML-DSA signing and verification, %d attempts, framing and wipe",tries);
         $finish;
     end

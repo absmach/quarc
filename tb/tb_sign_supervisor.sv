@@ -24,6 +24,7 @@ module tb_sign_supervisor;
         if (dut.auth_use && (dut.service.generate_start || dut.service.sign_start))
             $fatal(1,"verifier overlap");
         if (!valid_o && (last_o || byte_o!==0)) $fatal(1,"output leak");
+        if (done_o && dut.state!=dut.Done) $fatal(1,"early completion");
         if (valid_o && (!grant_i || fault_o || !boot_confirmed_i)) $fatal(1,"unauthorized output");
     end
     task automatic tick;
@@ -71,6 +72,7 @@ module tb_sign_supervisor;
         grant_i=1; rst_n=1; repeat (5400) tick();
         if (ready_o) $fatal(1,"reset rearmed stale grant");
         arm(); anchor_i=0; tick(); if (ready_o) $fatal(1,"empty anchor");
+        arm(); owner_i=0; tick(); if (ready_o) $fatal(1,"empty owner");
         arm(); challenge_i=0; tick(); if (ready_o) $fatal(1,"empty challenge");
         arm(); policy_state_i=1; tick(); if (ready_o) $fatal(1,"unlocked"); policy_state_i=2;
         arm(); send(4,0); denied();

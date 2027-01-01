@@ -269,7 +269,7 @@ test-se-host: $(SE_HOST_SIM) $(FW_HEX) $(FW_HEX).pin
 	$(SE_HOST_SIM) +rma
 	$(SE_HOST_SIM) +mfg
 	$(SE_HOST_SIM) +restart
-	set -e; for fault in 0 1 2; do $(SE_HOST_SIM) +cpu-fault=$$fault; done
+	set -e; for fault in 0 1 2; do $(SE_HOST_SIM) +cpu-fault=$$fault; $(SE_HOST_SIM) +entropy-fault=$$fault; done
 	PYTHONPATH=drivers/crypto:drivers/se python3 tb/test_se_status.py $(SE_HOST_SIM) --soc
 
 .PHONY: test-se-peripheral-scrub
@@ -1025,16 +1025,16 @@ test-rot-nor-boot: ROT_BOOT_ARGS = +repair-nor
 test-rot-repair-boot: ROT_BOOT_ARGS = +repair
 .PHONY: test-rot-otp-boot test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot
 test-rot-otp-boot test-rot-boot test-rot-confirm test-rot-restore test-rot-repair-boot test-rot-nor-boot test-rot-combined-boot test-rot-sram-boot: rot-boot-rom $(IBEX_V)
-	@mkdir -p build/vl/rot-boot
+	@mkdir -p build/vl/$(@:test-%=%)
 	verilator --binary --timing -j 1 -Wno-fatal -Wno-lint -Wno-style \
 		-Wno-PINMISSING -Wno-TIMESCALEMOD -DQUARC_SIM \
-		$(ROT_BOOT_FLAGS) --top-module tb_rot_boot -Mdir build/vl/rot-boot \
+		$(ROT_BOOT_FLAGS) --top-module tb_rot_boot -Mdir build/vl/$(@:test-%=%) \
 		-f rtl/rot/quarc_rot_managed.f -f rtl/rot/quarc_rot_slots.f \
 		-f rtl/rot/quarc_rot_image.f rtl/rot/quarc_rom_response.sv \
 		rtl/rot/quarc_rot_recovery.sv rtl/rot/quarc_rot_health.sv rtl/rot/quarc_rot_fallback.sv rtl/rot/quarc_rot_repair.sv \
 		-f rtl/rot/quarc_rot_flash.f -f rtl/rot/quarc_rot_nor.f rtl/rot/quarc_rot_boot.sv tb/rot_nor_device.sv \
 		$(IBEX_V) tb/rot_rom_cpu.sv tb/tb_rot_boot.sv
-	build/vl/rot-boot/Vtb_rot_boot $(ROT_BOOT_ARGS)
+	build/vl/$(@:test-%=%)/Vtb_rot_boot $(ROT_BOOT_ARGS)
 
 .PHONY: rot-boot-rom
 rot-boot-rom: | build
