@@ -3,13 +3,17 @@
 #include "pmp.h"
     .section .text.init
     .globl _start
-    TRAP_VECTORS halt
+    TRAP_VECTORS stopped
     .org 0x80
 _start:
     PMP_LOCK halt
     li s0, 0x10000400
     li s1, 0x10000900
+    li s4, 0x20000200
+    li t0, 1
+    sw t0, 0x14(s4)       // Watchdog, 100 ms. It cannot be turned off again.
 poll:
+    sw zero, 0x10(s4)     // A command finishes well within one period.
     lw s2, 0(s1)          // Claim once, zero when no command is offered.
     beqz s2, poll
     sw zero, 0x28(s0)     // Discard any public upload from a denied command.
@@ -63,3 +67,9 @@ report:
 halt:
     wfi
     j halt
+// A trap is a deliberate stop, such as an entropy alarm or RMA. It must last
+// until an external reset, so the watchdog may not restart the service.
+stopped:
+    li s4, 0x20000200
+1:  sw zero, 0x10(s4)
+    j 1b

@@ -131,6 +131,9 @@ module quarc_bus #(
     output logic        irq_timer,
     output logic        irq_external,
 
+    // Firmware watchdog expired. The top level resets the system.
+    output logic        wdt_rst,
+
     // Pins
     output logic        uart_tx,
     input  wire         uart_rx,
@@ -291,7 +294,6 @@ module quarc_bus #(
     logic        timer_ack;
     logic [31:0] timer_rdata;
     logic        timer_irq;
-    logic        wdt_rst;
 
     timer #(.CLK_FREQ(CLK_FREQ), .WDT_DEFAULT(CLK_FREQ / 10)) u_timer (
         .clk       (clk),

@@ -115,6 +115,18 @@ module tb_kem_private;
             if (bus_rdata!==run+1) $fatal(1,"FAIL: wrong count");
             $display("session %d verified in %d cycles",run,duration);
         end
+        // One word short, with partial and unrelated writes that do not count.
+        for (i=0;i<295;i=i+1) write_reg(48,expected[i]);
+        bus_be=7; write_reg(48,expected[295]); bus_be=15;
+        write_reg(0,5); wait_status(5);
+        write_reg(40,0); // discard the short upload
+        for (i=0;i<295;i=i+1) write_reg(48,expected[i]);
+        write_reg(28,0);
+        write_reg(0,5); wait_status(5);
+        // The denied command leaves the last session alone.
+        if (!session_valid || (session0[31:0]^session1[31:0]) !== expected[584])
+            $fatal(1,"short public key changed the session");
+        write_reg(40,0); // discard the short upload
         for (i=0;i<296;i=i+1) write_reg(48,expected[i]);
         start_cycle=cycles;
         write_reg(0,5); wait_status(3);

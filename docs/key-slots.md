@@ -132,10 +132,12 @@ Reset cannot preserve keys, counters or locks across power cycles.
    `engine_abort` cancels the operation. On `wipe_req`, clear private engine
    state and acknowledge with `engine_clean`. The enforcer trusts that signal.
    Failed generation scrubs the slot, including any previous unlocked key.
-4. Only successful cleanup commits a generated key or increments the use
-   count. Zero limit means unlimited and the counter saturates at 65535.
-   The engine must withhold usable results until commit. Aborted attempts
-   do not count. A missing acknowledgement stalls completion until reset.
+4. Only successful cleanup commits a generated key. A decapsulation is
+   counted when it is accepted, before the first key word is read. Aborted
+   attempts count too, so starting and aborting cannot give an attacker
+   unlimited observations of a limited key. Zero limit means unlimited and
+   the counter saturates at 65535. The engine must withhold usable results
+   until commit. A missing acknowledgement stalls completion until reset.
 
 ## RTL cleanup guarantees
 

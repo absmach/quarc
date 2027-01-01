@@ -3,7 +3,7 @@
 //
 // Registers (8-bit local offset):
 //   0x00  TX_DATA   WO  write byte to transmit
-//   0x04  STATUS    RO  [0]=tx_busy [1]=rx_ready [2]=rx_overflow
+//   0x04  STATUS    RO  [0]=tx_busy [1]=rx_ready [2]=rx_overflow (until reset)
 //   0x08  RX_DATA   RO  read received byte (clears rx_ready)
 //   0x0C  BAUD_DIV  WO  baud rate divisor (clk_freq / baud_rate)
 //                       default: CLK_FREQ / BAUD_RATE (130 at 15 MHz)
@@ -98,6 +98,13 @@ module uart #(
     logic [7:0]  rx_data;
     logic        rx_ready;
     logic        rx_overflow;
+    // Hold the byte being read. The next one may arrive on the same edge.
+    wire         rx_read = bus_req && !bus_we && bus_addr == 8'h08;
+    logic [7:0]  rx_read_data;
+    always_ff @(posedge clk) begin
+        if (!rst_n)       rx_read_data <= 8'h0;
+        else if (rx_read) rx_read_data <= rx_data;
+    end
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -110,9 +117,7 @@ module uart #(
             rx_overflow <= 1'b0;
         end else begin
             // rx_ready cleared by reading RX_DATA
-            if (bus_req && !bus_we && bus_addr[7:0] == 8'h08) begin
-                rx_ready <= 1'b0;
-            end
+            if (rx_read) rx_ready <= 1'b0;
 
             if (!rx_busy) begin
                 if (!rx_in) begin
@@ -139,7 +144,8 @@ module uart #(
                         if (rx_in) begin
                             // Frame OK
                             rx_data <= rx_shift;
-                            if (rx_ready)
+                            // A byte read in this same cycle is not lost.
+                            if (rx_ready && !rx_read)
                                 rx_overflow <= 1'b1;
                             rx_ready <= 1'b1;
                         end
@@ -179,7 +185,7 @@ module uart #(
         bus_rdata = 32'h0;
         case (raddr_q)
             8'h04: bus_rdata = {29'b0, rx_overflow, rx_ready, tx_busy};
-            8'h08: bus_rdata = {24'b0, rx_data};
+            8'h08: bus_rdata = {24'b0, rx_read_data};
             8'h0C: bus_rdata = {16'b0, baud_div};
             default: bus_rdata = 32'h0;
         endcase

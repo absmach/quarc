@@ -58,6 +58,8 @@ module tb_retained_kue;
     endtask
     task automatic reset;
         rst_ni = 0;
+        #1;
+        if ({ready_o,start_o,pair_ready_o,key_valid_o,usable_o} !== 0) $fatal(1,"active in reset");
         tick();
         rst_ni = 1;
         tick();

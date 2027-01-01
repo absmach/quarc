@@ -58,7 +58,7 @@ module kem_private #(
 `endif
     logic session_live;
 `ifdef QUARC_CRYPTO_RETAIN
-    assign session_valid = rst_n && retain_grant && !wipe_all && engine_rst_n && session_live;
+    assign session_valid = rst_n && !entropy_fail && retain_grant && !wipe_all && engine_rst_n && session_live;
 `else
     assign session_valid = rst_n && !entropy_fail && session_live;
 `endif

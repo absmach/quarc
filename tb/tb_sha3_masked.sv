@@ -35,8 +35,21 @@ module tb_sha3_masked;
     reg [31:0] dummy;
     task wr(input [7:0] addr, input [31:0] data); xfer(1'b1, addr, data, dummy); endtask
 
+    // Every write into the state needs fresh mask bits for the next one.
+    reg [63:0] last_rnd;
+    reg        wrote = 0;
+    integer    refreshes = 0, errors = 0;
+    always @(posedge clk) begin
+        if (wrote) begin
+            refreshes = refreshes + 1;
+            if (dut.rnd === last_rnd) begin errors = errors + 1; $display("FAIL: mask reused"); end
+        end
+        wrote    = rst_n && dut.s_we && dut.rnd_valid;
+        last_rnd = dut.rnd;
+    end
+
     reg [31:0] vec [0:131071];
-    integer    p, i, mode, len, out_len, cases = 0, errors = 0, bad, clear = 0;
+    integer    p, i, mode, len, out_len, cases = 0, bad, clear = 0;
     reg [31:0] v, v1, mask, r;
 
     task wait_out;
@@ -47,7 +60,7 @@ module tb_sha3_masked;
                 if (waited != 0) errors = errors + 1;    // STATUS never waits
                 i = i + 1;
             end
-            if (!v[1] || !v[2] || !v[4]) begin $display("FAIL: status %h", v); $finish; end
+            if (!v[0] || !v[1] || !v[2] || !v[4]) begin $display("FAIL: status %h", v); $finish; end
         end
     endtask
 
@@ -63,6 +76,12 @@ module tb_sha3_masked;
         if (v !== 0) errors = errors + 1;
         xfer(0, 8'h30, 0, v);                       // no random words either
         if (v !== 0) begin errors = errors + 1; $display("FAIL: unseeded RANDOM %h", v); end
+        // Software clear removes the error
+        wr(8'h00, 4);
+        xfer(0, 8'h04, 0, v);
+        if (v[3:0] !== 4'b0000) begin errors = errors + 1; $display("FAIL: status %h while clearing", v); end
+        for (i = 0; i < 200 && !v[0]; i = i + 1) xfer(0, 8'h04, 0, v);
+        if (v[4:0] !== 5'b00001) begin errors = errors + 1; $display("FAIL: status %h after clear", v); end
         for (i = 0; i < 5; i = i + 1) wr(8'h2C, $random);
         xfer(0, 8'h30, 0, v);
         for (i = 0; i < 64; i = i + 1) begin
@@ -125,7 +144,7 @@ module tb_sha3_masked;
         wr(8'h00, 4);
         xfer(0, 8'h10, 0, v);
         if (v !== 0) errors = errors + 1;
-        if (clear != 0) errors = errors + 1;
+        if (clear != 0 || refreshes < 1000) errors = errors + 1;
         if (errors == 0 && cases > 0) $display("PASS: %0d masked SHA-3/SHAKE cases", cases);
         else                          $display("FAIL: %0d errors in %0d cases", errors, cases);
         $finish;

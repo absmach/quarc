@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Generate public packet test vectors independently of the RTL."""
 import argparse
+import random
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -21,13 +22,31 @@ def vectors():
             yield sealed[offset:min(offset+16, size)].ljust(16, b"\0").hex()
 
 
+def random_vectors(count=40, seed=1):
+    # Independent keys reach every S-box and key schedule path.
+    rng = random.Random(seed)
+    yield str(count)
+    for i in range(count):
+        alen, size = rng.choice([0, 1, 15, 16, 17, 40, 255]), rng.choice([0, 1, 15, 16, 17, 64, 500])
+        key = b"\xff" * 32 if i == 1 else rng.randbytes(32)
+        iv = b"\xff" * 12 if i == 2 else rng.randbytes(12)
+        aad, data = rng.randbytes(alen), rng.randbytes(size)
+        sealed = AESGCM(key).encrypt(iv, data, aad)
+        yield f"{alen} {size} {key.hex()} {iv.hex()} {sealed[size:].hex()}"
+        for o in range(0, alen, 16):
+            yield aad[o:o+16].ljust(16, b"\0").hex()
+        for o in range(0, size, 16):
+            yield " ".join(x[o:min(o+16, size)].ljust(16, b"\0").hex() for x in (sealed, data))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    path = Path(__file__).resolve().parents[1] / "tb/vectors/gcm.mem"
-    content = "".join(line + "\n" for line in vectors())
-    if parser.parse_args().check:
-        if path.read_text() != content:
-            raise SystemExit("AES-GCM packet vector mismatch")
-    else:
-        path.write_text(content)
+    check = parser.parse_args().check
+    folder = Path(__file__).resolve().parents[1] / "tb/vectors"
+    for name, lines in (("gcm.mem", vectors()), ("gcm_random.mem", random_vectors())):
+        content = "".join(line + "\n" for line in lines)
+        if not check:
+            (folder / name).write_text(content)
+        elif (folder / name).read_text() != content:
+            raise SystemExit(f"{name} mismatch")

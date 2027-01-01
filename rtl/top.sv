@@ -365,9 +365,19 @@ module quarc_top #(
 
 `endif
 
+    // A firmware hang restarts the processor domain from ROM measurement.
+    // Cold-only state, such as a latched alarm, is not cleared.
+    wire wdt_rst;
+    logic [3:0] wdt_hold;
+    always_ff @(posedge clk) begin
+        if (!por_n) wdt_hold <= 0;
+        else if (wdt_rst) wdt_hold <= 4'd15;
+        else if (wdt_hold != 0) wdt_hold <= wdt_hold - 1'b1;
+    end
+
     logic recovered, confirming;
     logic [31:0] measured_version;
-    wire system_n = por_n && owner_live && recovered && !policy_error
+    wire system_n = por_n && owner_live && recovered && !policy_error && wdt_hold == 0
 `ifdef QUARC_SE_HOST
                     && !se_hold
 `endif
@@ -538,6 +548,7 @@ module quarc_top #(
         // Interrupts back to Ibex
         .irq_timer    (irq_timer),
         .irq_external (irq_external),
+        .wdt_rst      (wdt_rst),
         // External pins
         .uart_tx      (uart_tx),
         .uart_rx      (uart_rx),

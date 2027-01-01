@@ -57,7 +57,7 @@ module tb_bus;
 `endif
         .data_req(req), .data_we(we), .data_be(be), .data_addr(addr), .data_wdata(wdata),
         .data_gnt(gnt), .data_rvalid(rvalid), .data_rdata(rdata), .data_err(err),
-        .irq_timer(), .irq_external(), .uart_tx(), .uart_rx(1'b1),
+        .irq_timer(), .irq_external(), .wdt_rst(), .uart_tx(), .uart_rx(1'b1),
         .spi_sck(1'b0), .spi_mosi(1'b0), .spi_miso(), .spi_cs_n(1'b1), .led());
 
     // Devices may only see a request in the cycle it is granted

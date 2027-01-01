@@ -40,6 +40,7 @@ module tb_kem_sponge;
         end
     endtask
     localparam logic [255:0] Abc = 256'h3215431145e2bf465b529d3e6e085f85bd90d36b2d175c04b225e24fa75d983a;
+    localparam logic [255:0] Long = 256'h41edbadec68bd6b4d86e60e1a327553792b685b8dbfe23ea31de9c55ad404005;
     initial begin
         repeat (3) @(negedge clk);
         rst_n=1;
@@ -53,6 +54,21 @@ module tb_kem_sponge;
             absorb(34,32'h06636261); // SHA3-256("abc")
             for (int i=0;i<8;i++) take_word(1,Abc[i*32+:32]);
         end
+        // SHA3-256 of 140 letters "a": a full block, then one word and padding.
+        rate=34;
+        start=1;
+        @(negedge clk);
+        start=0;
+        for (int i=0;i<36;i++) begin
+            while (!ready) @(negedge clk);
+            din={32'h5a5a1234,(i==35 ? 32'h06 : 32'h61616161) ^ 32'h5a5a1234};
+            push=1;
+            last=i==35;
+            @(negedge clk);
+            push=0;
+            last=0;
+        end
+        for (int i=0;i<8;i++) take_word(1,Long[i*32+:32]);
         wipe=1;
         @(negedge clk);
         wipe=0;

@@ -20,6 +20,7 @@ module tb_key_anchor;
     logic [63:0] ticket = 0;
     logic [31:0] commit_owner = 0;
     quarc_key_anchor #(.TimeoutBits(5)) dut (.*);
+    logic [63:0] saved [0:7];
     always #5 clk = !clk;
     initial #150000 $fatal(1,"TIMEOUT");
     `include "tb/key_otp_model.svh"
@@ -91,10 +92,16 @@ module tb_key_anchor;
         factory_key_i = 0;
         reset(1); fail_closed();
         if (burns != 0) $fatal(1,"zero key burned");
+        factory_key_i = '1;
+        reset(1); fail_closed();
         factory_key_i = Key;
+        program_i = 0;
+        reset(1); fail_closed();
+        if (burns != 0) $fatal(1,"burned an erased key or without permission");
+        program_i = 1;
         reset(1);
         while (!factory_done_o) tick();
-        if (burns != 9) $fatal(1,"factory word count");
+        if (burns != 9 || dut.root !== 0) $fatal(1,"factory word count or root kept");
         reset(1); fail_closed();
         if (burns != 9) $fatal(1,"reprovisioned");
         factory_key_i = 0;
@@ -129,6 +136,15 @@ module tb_key_anchor;
         tick();
         access_i = 1;
         boot();
+        // A request that changes before its pulse burns nothing.
+        ticket = high_water + 1;
+        reserve_req = 1;
+        burns = 0;
+        tick();
+        ticket = ticket + 1;
+        fail_closed();
+        if (burns != 0) $fatal(1,"burned a changed ticket");
+        boot();
         while (!full) reserve();
         boot();
         if (!full || epoch != 4 || high_water != 16 || saved_owner != 42) $fatal(1,"full");
@@ -151,6 +167,18 @@ module tb_key_anchor;
         cells[8] = 0;
         reset(0); fail_closed(); // provisioning seal missing
         cells[8] = {~32'h514b3031,32'h514b3031};
+        cells[8] = {~32'd1,32'd1};
+        reset(0); fail_closed(); // intact word, but not the seal
+        cells[8] = {~32'h514b3031,32'h514b3031};
+        // A sealed but trivial root, as left by a stuck OTP read path.
+        for (integer v=0;v<2;v++) begin
+            for (integer n=0;n<8;n++) begin
+                saved[n] = cells[n];
+                cells[n] = v ? 64'h00000000ffffffff : 64'hffffffff00000000;
+            end
+            reset(0); fail_closed();
+            for (integer n=0;n<8;n++) cells[n] = saved[n];
+        end
         stall = 1;
         reset(0); fail_closed();
         stall = 0;

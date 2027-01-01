@@ -20,7 +20,8 @@ parameters.
 | Block | State |
 |---|---|
 | RoT and boot | Reviewed. See the [review record](rot-verification.md) |
-| Keys, ML-KEM, ML-DSA, AES/X25519/DRBG, SE and bus | Not started |
+| Keys | Reviewed. See the [review record](key-verification.md) |
+| ML-KEM, ML-DSA, AES/X25519/DRBG, SE and bus | Read line by line. Bug injection and missing tests in progress |
 
 ## Open items
 
@@ -31,7 +32,7 @@ parameters.
   comparator that has been removed. They must be measured again.
 - **Bugs that tests missed.** A random run injected 60 RTL bugs in 10
   modules and the tests caught 54. `tb_mldsa_edges` now covers the two in
-  the ML-DSA verifier. The reset value of `pending` in
-  `policy_store.sv` is harmless, since it is always written before use.
-  Still to explain or cover: the enable write decode in `trng.sv`,
-  `in_ready` in `range_masked.sv` and the clear value in `quarc_x25519.sv`.
+  the ML-DSA verifier, and the TRNG and masked sampler tests cover theirs.
+  The reset value of `pending` in `policy_store.sv` is harmless, since it is
+  always written before use.
+  The clear value in `quarc_x25519.sv` is in an unreachable default branch.

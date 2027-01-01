@@ -28,6 +28,10 @@ module tb_persistent_kem;
     logic [31:0] vector [0:871];
     integer cycles = 0, writes = 0, delivered = 0;
     logic hold_commit = 0;
+    integer lie = 0; // anchor acknowledges but stores one field wrongly
+    logic keep_occupied, keep_bank;
+    logic [31:0] keep_owner;
+    logic [63:0] keep_epoch, keep_high;
     quarc_persistent_kem dut (.*);
     always #5 clk = !clk;
 
@@ -35,7 +39,7 @@ module tb_persistent_kem;
     // are registered, and publication and reservation are separate writes.
     always @(posedge clk) begin
         cycles <= cycles + 1;
-        if (cycles > 1700000) $fatal(1,"TIMEOUT phase %d record %d",dut.controller.phase,dut.controller.record.phase);
+        if (cycles > 4000000) $fatal(1,"TIMEOUT phase %d record %d",dut.controller.phase,dut.controller.record.phase);
         if (entropy_valid && entropy_ready) entropy_word <= entropy_word + 1;
         anchor_ack <= (reserve_req || (commit_req && !hold_commit)) && !anchor_ack;
         if (reserve_req && anchor_ack) begin
@@ -45,12 +49,12 @@ module tb_persistent_kem;
         if (commit_req && anchor_ack) begin
             if (ticket !== high_water || epoch >= ticket || bank == commit_bank)
                 $fatal(1,"publication");
-            if (commit_occupied && (!dut.controller.populated || writes != 273))
+            if (commit_occupied && (!dut.controller.populated || writes % 273 != 0))
                 $fatal(1,"published incomplete key");
-            occupied <= commit_occupied;
-            saved_owner <= commit_owner;
-            epoch <= ticket;
-            bank <= commit_bank;
+            occupied <= commit_occupied && lie != 4;
+            saved_owner <= lie == 3 ? 99 : commit_owner;
+            if (lie != 1) epoch <= ticket;
+            if (lie != 2) bank <= commit_bank;
         end
         media_done <= 0;
         if (media_req && !media_done) begin
@@ -169,9 +173,45 @@ module tb_persistent_kem;
         grant = 1;
         result(1);
         check_empty();
+`ifdef VERILATOR // Icarus takes minutes for these
+        // The anchor must keep matching for the whole restore.
+        for (integer n=0;n<5;n++) begin
+            launch(0);
+            wait (delivered == 100);
+            @(negedge clk);
+            {keep_occupied,keep_bank,keep_owner,keep_epoch,keep_high} =
+                {occupied,bank,saved_owner,epoch,high_water};
+            case (n)
+                0: saved_owner = 18;
+                1: epoch = 0;
+                2: bank = !bank;
+                3: occupied = 0;
+                default: high_water = 0;
+            endcase
+            tick();
+            {occupied,bank,saved_owner,epoch,high_water} =
+                {keep_occupied,keep_bank,keep_owner,keep_epoch,keep_high};
+            result(1);
+            check_empty();
+        end
+        // A loaded key is dropped when the anchor moves.
+        for (integer n=0;n<2;n++) begin
+            launch(0); result(0);
+            {keep_bank,keep_owner} = {bank,saved_owner};
+            if (n==0) saved_owner = 18; else bank = !bank;
+            #1;
+            if (ready) $fatal(1,"loaded key kept after anchor change %0d",n);
+            tick();
+            {bank,saved_owner} = {keep_bank,keep_owner};
+            check_empty();
+        end
+`endif
         launch(0); result(0);
         if (delivered != 544 || !usable || pk_valid) $fatal(1,"restore");
         launch(3); result(1); // no ciphertext
+        upload();
+        launch(3); result(0);
+        launch(3); result(1); // each ciphertext is used once
         upload();
         launch(3); result(0);
         if (!session_valid) $fatal(1,"no session");
@@ -218,6 +258,20 @@ module tb_persistent_kem;
         if (occupied || epoch != 3 || high_water != 4)
             $fatal(1,"unpublished candidate became active");
         launch(0); result(1);
+        hold_commit = 0;
+`ifdef VERILATOR
+        for (integer n=1;n<5;n++) begin
+            lie = n;
+            expected_epoch = epoch;
+            writes = 0;
+            launch(1); result(1);
+            if (usable || pk_valid) $fatal(1,"key released on bad anchor state %0d",n);
+            lie = 0;
+            occupied = 0;
+            saved_owner = 0;
+            power_cycle();
+        end
+`endif
         $display("PASS persistent ML-KEM generation, authenticated recovery, decapsulation and retirement");
         $finish;
     end

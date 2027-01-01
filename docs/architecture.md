@@ -134,6 +134,13 @@ fetches to ROM and rejects unmapped pages inside the two MMIO windows.
 
 Each listed MMIO device occupies 256 bytes. The KUE page carries the hardware ML-KEM commands. The [boot page](boot.md) exposes the version floor, measured version and one-shot confirmation. SPI has no CPU mapping.
 
+Firmware that enables the watchdog must write `WDT_LOAD` (0x2000_0210) at least
+every 100 ms. Otherwise the processor and bus are reset and the ROM is measured
+again. Once enabled it stays on and its period is locked until the next reset.
+It does not clear cold-only state such as a latched alarm. The crypto service
+firmware enables it. After a trap, such as an entropy alarm, it keeps servicing
+the watchdog so that the stop lasts until an external reset. The other ROM images do not.
+
 ---
 
 ## Proposed SPI Command Set

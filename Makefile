@@ -68,6 +68,8 @@ test-gcm sim-gcm: tb/vectors/gcm.mem
 build/gcm.json: $(GCM_SV) rtl/crypto/quarc_gcm.sv | build
 	yosys -ql build/gcm-synth.log -p "read_verilog -sv $^; synth_ecp5 -top quarc_gcm -json $@.tmp; check -assert"
 	mv $@.tmp $@
+SRC_gcm-random    := $(GCM_PACKETS_SV) tb/tb_gcm_random.sv
+test-gcm-random sim-gcm-random: tb/vectors/gcm_random.mem
 SRC_key-record    := $(KEY_RECORD_SV) tb/tb_key_record.sv
 SRC_key-fram      := rtl/crypto/quarc_key_fram.sv tb/tb_key_fram.sv
 FRAM_KUE_SV := $(KEY_RECORD_SV) rtl/crypto/quarc_persistent_kue.sv rtl/crypto/quarc_key_fram.sv rtl/crypto/quarc_fram_kue.sv
@@ -93,6 +95,10 @@ SRC_sha3          := $(KECCAK) rtl/sha3.v tb/tb_sha3.sv
 SRC_sha3-sweep    := $(KECCAK) rtl/sha3.v tb/tb_sha3_sweep.sv
 SRC_drbg          := $(KECCAK) rtl/drbg.sv tb/tb_drbg.sv
 SRC_trng          := rtl/trng.sv tb/tb_trng.sv
+SRC_timer         := rtl/timer.sv tb/tb_timer.sv
+SRC_uart          := rtl/uart.sv tb/tb_uart.sv
+sim-kem-gate: UNIT_FLAGS += -DQUARC_CRYPTO_RETAIN
+SRC_kem-gate      := $(NTT_SIM) $(KEM_NTT_SIM) $(KMASK_SIM) $(KEM_SV) rtl/crypto/quarc_retained_slot.sv rtl/crypto/quarc_retained_kue.sv tb/tb_kem_gate.sv
 SRC_ntt           := $(NTT_SIM) tb/tb_ntt.sv
 SRC_ntt-c         := $(NTT_SIM) tb/tb_ntt_c.sv
 SRC_ntt-rand      := $(if $(filter icarus,$(SIM)),build/v/tb_ntt_rand.v,$(NTT_SV) tb/tb_ntt_rand.sv)
@@ -144,7 +150,7 @@ SRC_mlkem-util    := rtl/mlkem_codec.v rtl/mlkem_compress.v tb/tb_mlkem_util.sv
 SRC_mlkem         := $(KECCAK) rtl/sha3.v rtl/shake_sampler.v rtl/sampling.v $(NTT_SIM) rtl/mlkem.v tb/tb_mlkem.v
 SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 
-UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify mldsa-edges managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng ntt ntt-c ntt-rand sampling \
+UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify mldsa-edges managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm gcm-random x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng timer uart kem-gate ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
 .SECONDEXPANSION:
@@ -175,11 +181,11 @@ sp80022: drbg-collect
 # target: the current bus does not include the DRBG.
 # ---------------------------------------------------------------------------
 SOC_TESTS := sha3 ntt ram pmp mlkem mlkem-sw
-SOC_CHECKS := test-policy-soc test-boot-soc test-boot-fail-soc $(addprefix test-,$(addsuffix -soc,$(SOC_TESTS)))
+SOC_CHECKS := test-policy-soc test-boot-soc test-boot-fail-soc test-watchdog-soc $(addprefix test-,$(addsuffix -soc,$(SOC_TESTS)))
 test-soc: $(SOC_CHECKS) test-se-admission test-se-crypto test-leakage-fw
 	@echo "ALL SOC TESTS PASSED"
 # The positive and rejection benches both boot the default image.
-test-boot-soc test-boot-fail-soc: $(FW_HEX) $(FW_HEX).pin
+test-boot-soc test-boot-fail-soc test-watchdog-soc: $(FW_HEX) $(FW_HEX).pin
 # Each check runs a sub-make, so shared generated files are built here first.
 $(SOC_CHECKS): test-%-soc: $(SOC_SIM) | build
 	@scripts/check_sim.sh $*-soc $(MAKE) --no-print-directory $(if $(filter boot,$*),sim,sim-$*-soc)
@@ -311,6 +317,9 @@ sim-policy-soc: $(SOC_SIM) build/boot-v2.hex.pin
 
 sim-boot-fail-soc: $(SOC_SIM) $(FW_HEX) $(FW_HEX).pin
 	$(call run-sim,boot-fail-soc,tb_boot_fail_soc,$(SOC_SIM) tb/tb_boot_fail_soc.sv)
+
+sim-watchdog-soc: $(SOC_SIM) $(FW_HEX) $(FW_HEX).pin
+	$(call run-sim,watchdog-soc,tb_watchdog_soc,$(SOC_SIM) tb/tb_watchdog_soc.sv)
 
 sim-mlkem-soc sim-mlkem-sw-soc: SIM_OPT = -O2
 $(addprefix sim-,$(addsuffix -soc,$(SOC_TESTS))): sim-%-soc: $(SOC_SIM) fw/boot_$$(subst -,_,$$*).hex fw/boot_$$(subst -,_,$$*).hex.pin

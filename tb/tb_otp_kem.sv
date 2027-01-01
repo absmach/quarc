@@ -98,6 +98,13 @@ module tb_otp_kem;
             if ({dut.kem.controller.slots.bank0.mem[n],dut.kem.controller.slots.bank1.mem[n]} !== 0)
                 $fatal(1,"slot residue");
     endtask
+    task automatic boot_no_access;
+        rst_n = 0; repeat (2) tick(); rst_n = 1;
+        repeat (200) tick();
+        if (ready || dut.anchor_valid) $fatal(1,"opened without access");
+        access_i = 1;
+        boot();
+    endtask
     task automatic command(input logic [1:0] cmd, input logic deny);
         while (!ready) tick();
         op = cmd;
@@ -153,6 +160,21 @@ module tb_otp_kem;
         for (integer j=0;j<8;j++)
             if ((session0[j*32+:32]^session1[j*32+:32]) !== vector[568+j])
                 $fatal(1,"session mismatch %d",j);
+        // Loss of access and a processor reset each close every output at once.
+        access_i = 0;
+        #1;
+        if ({ready,usable,session_valid,pk_valid,done} !== 0 || dut.root_key !== 0 || {session0,session1} !== 0)
+            $fatal(1,"access isolation");
+        boot_no_access();
+        command(0,0);
+        rst_n = 0;
+        #1;
+        if ({ready,usable,session_valid,pk_valid,done} !== 0) $fatal(1,"reset isolation");
+        repeat (2) tick();
+        if (dut.anchor.root !== 0) $fatal(1,"root survived processor reset");
+        boot();
+        command(0,0);
+        reads = 819; // the totals below leave out these two restores
         // A persistent macro fault must not pin the volatile banks in reset.
         otp_error_i = 1;
         #1;

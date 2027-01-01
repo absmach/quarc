@@ -24,13 +24,20 @@ module tb_mlkem_masked;
         compress = (((v << dd) + 1664) / 3329) % (1 << dd);
     endfunction
 
+    // Intermediate sums are reduced too, not only the result.
+    always @(posedge clk)
+        if (rst_n && (u_cbd.coef0 >= 3329 || u_cbd.coef1 >= 3329)) errors = errors + 1;
+
     task check_cbd(input [3:0] bits);
         begin
             @(negedge clk);
             b1 = $random; b0 = bits ^ b1; cv = 1;
             @(negedge clk);
             cv = 0; t = 0;
-            while (!co && t < 20) begin @(negedge clk); t = t + 1; end
+            while (!co && t < 20) begin
+                if (cr) errors = errors + 1;            // busy until the result
+                @(negedge clk); t = t + 1;
+            end
             want = (bits[0] + bits[1] - bits[2] - bits[3] + 3329) % 3329;
             if (!co || c0 >= 3329 || c1 >= 3329 || (c0 + c1) % 3329 != want) begin
                 errors = errors + 1;
@@ -54,7 +61,10 @@ module tb_mlkem_masked;
             lo = a % 3329; width = b - a; rv = 1;
             @(negedge clk);
             rv = 0; t = 0;
-            while (!ro && t < 60) begin @(negedge clk); t = t + 1; end
+            while (!ro && t < 60) begin
+                if (rr) errors = errors + 1;
+                @(negedge clk); t = t + 1;
+            end
             if (!ro || (in0 ^ in1) !== (compress(v, dd) == cv_)) begin
                 errors = errors + 1;
                 if (errors < 5) $display("FAIL: range w=%0d y=%0d d=%0d", v, cv_, dd);
@@ -70,8 +80,10 @@ module tb_mlkem_masked;
         step = 13;      // Icarus is slow
 `endif
         repeat (3) @(negedge clk);
+        if (co || ro) errors = errors + 1;
         rst_n = 1;
-        for (i = 0; i < 1600; i = i + 1) check_cbd(i[3:0]);
+        // Many masks per input: a sum of exactly q is rare
+        for (i = 0; i < 16000; i = i + 1) check_cbd(i[3:0]);
         // d = 1: message decoding. d = 4, 10: own value and both neighbours
         for (x = 0; x < 3329; x = x + step) begin
             check_range(x, 0, 1);

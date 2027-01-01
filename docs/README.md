@@ -10,6 +10,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [crypto-core.md](crypto-core.md) | CPU-independent APB4 ML-KEM service and integration contract |
 | [crypto-layout.md](crypto-layout.md) | SE development reference with Ibex, SRAM placement and timing limits on SKY130 HD |
 | [key-record.md](key-record.md) | Encrypted ML-KEM key records, protected metadata and power-loss tests |
+| [key-verification.md](key-verification.md) | Key storage review record |
 | [crypto-random.md](crypto-random.md) | Private SHA-256 conditioner, HMAC_DRBG and FPGA evaluation |
 | [crypto-first.md](crypto-first.md) | RoT, Crypto and software work without hardware, then physical qualification |
 | [managed-sign.md](managed-sign.md) | Volatile ML-DSA-65 signing, one-shot request authentication, FPGA measurements and optional Crypto SoC integration |
@@ -37,6 +38,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [rot-repair.md](rot-repair.md) | Privileged repair, selector recovery and return to normal boot |
 | [rot-fallback.md](rot-fallback.md) | Cold-boot fallback and recovery attempt limits |
 | [rot-health.md](rot-health.md) | Trial watchdog and independent supervisor decisions |
+| [rot-verification.md](rot-verification.md) | RoT and boot review record |
 | [rot-recovery.md](rot-recovery.md) | Binding a verified recovery image to the current update |
 | [rot-asic.md](rot-asic.md) | OpenROAD flow, timing assumptions and physical design scope |
 | [rot-nor-asic.md](rot-nor-asic.md) | SPI NOR controller layout, reset proof and gate simulation |

@@ -106,6 +106,8 @@ module tb_crypto_soc;
             // RMA revokes the ROM's polling read and sends Ibex to halt.
             if (!rma_poll_q || !dut.u_bus.unmapped_q || dut.data_rdata!==0)
 `endif
+            // An entropy alarm closes the mailbox and stops the service.
+            if (!dut.u_bus.kem_fail || !dut.u_bus.service_err)
                 $fatal(1,"private bus error");
         end
         if (dut.boot_failed) $fatal(1,"boot failure");
@@ -230,6 +232,16 @@ module tb_crypto_soc;
             $fatal(1,"entropy alarm did not clear private state");
         release dut.u_bus.private_entropy.noise;
         apb(1,0,'h11,1);
+        // The stop must outlast the watchdog. Shorten one period to see it.
+        repeat (200) @(negedge clk);
+        if (!dut.u_bus.u_timer.wdt_enable) $fatal(1,"watchdog not enabled");
+        force dut.u_bus.u_timer.wdt_count = 40;
+        @(negedge clk);
+        release dut.u_bus.u_timer.wdt_count;
+        repeat (5000) begin
+            @(negedge clk);
+            if (!dut.rst_n || dut.wdt_hold != 0) $fatal(1,"watchdog cleared an alarm");
+        end
         if (!dut.u_bus.kem_fail || starts != 3) $fatal(1,"alarm lost before reset");
         $display("PASS: private HMAC_DRBG path and live session revocation on entropy alarm");
 `else

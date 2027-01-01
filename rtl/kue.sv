@@ -167,6 +167,9 @@ module kue #(
                                     denied <= 1;
                                 else if (limited) exhausted <= 1;
                                 else begin
+                                    // Charge the use before the key moves. An abort
+                                    // must not buy another observation of the key.
+                                    if (count[target] != 16'hffff) count[target] <= count[target] + 1'b1;
                                     engine_start <= 1;
                                     engine_encaps <= 0;
                                     engine_keygen <= 0;
@@ -220,7 +223,6 @@ module kue #(
                         end
                     end else begin
                         if (engine_keygen) valid[slot] <= 1;
-                        else if (!engine_encaps && count[slot] != 16'hffff) count[slot] <= count[slot] + 1'b1;
                         done <= 1;
                         state <= Idle;
                     end
@@ -248,8 +250,8 @@ module kue #(
     wire watch_write = write_en && slot == watch;
     wire watched_valid = valid[watch];
     wire [15:0] watched_count = count[watch];
-    wire commit_use = state == Clean && engine_clean && !failed && !engine_abort &&
-                      !engine_keygen && !engine_encaps && slot == watch;
+    wire start_use = state == Idle && cmd && full && op == Decap && target == watch &&
+                     !reserved && allowed && !limited && engine_ready && !engine_abort && !engine_done;
     wire commit_key = state == Clean && engine_clean && !failed && !engine_abort &&
                       engine_keygen && slot == watch;
     always @(posedge clk) begin
@@ -275,14 +277,18 @@ module kue #(
             if ((active || state == Clean) && !engine_encaps) begin
                 assert(flags[slot][2:0] == 3'b110);
                 assert(valid[slot] == !engine_keygen);
-                if (!engine_keygen) assert(lim[slot] == 0 || count[slot] < lim[slot]);
+                if (!engine_keygen) assert(lim[slot] == 0 || count[slot] <= lim[slot]);
             end
+            // An abort is remembered until the command has ended in a denial.
+            if ($past(rst_n && (active || state == Clean) && engine_abort))
+                assert(failed || denied);
+            if ($past(rst_n && failed && state == Clean)) assert(failed && !(done && !$past(done)));
             if (locked) assert(!watch_write);
             if ($past(locked && rst_n && !erase_watch)) assert(locked);
             if (watched_valid && !$past(watched_valid))
                 assert($past(rst_n && commit_key));
             if (watched_valid && $past(watched_valid)) begin
-                if ($past(commit_use && watched_count != 16'hffff))
+                if ($past(rst_n && start_use && watched_count != 16'hffff))
                     assert(watched_count == $past(watched_count) + 1'b1);
                 else assert(watched_count == $past(watched_count));
             end
@@ -300,7 +306,7 @@ module kue #(
                 else assert($past(op == Decap && allowed && !limited));
             end
             if (!key_valid) assert({out0,out1} == 0);
-            if (read_en || key_valid) assert(valid[slot] && !engine_keygen);
+            if (read_en || key_valid) assert(valid[slot] && !engine_keygen && count[slot] != 0);
             if (write_en) assert(!valid[slot]);
             if (done) assert(state == Idle);
             if (done && !$past(done)) begin

@@ -181,8 +181,15 @@ module tb_kue;
         command(First*16+1,1); tick();
         engine_abort = 1; tick(); engine_abort = 0;
         engine_clean = 1; tick(); engine_clean = 0;
-        access_bus(0,4,5); access_bus(0,24,0);
-        use_key(First); use_key(First); access_bus(0,24,2);
+        access_bus(0,4,5); access_bus(0,24,1); // an aborted use still counts
+        use_key(First); use_key(First); access_bus(0,24,3);
+        // A limited key cannot be read again after its last use aborts.
+        use_limit = 1; generate_key(First,Pairs); complete_op();
+        command(First*16+1,1); tick();
+        engine_abort = 1; tick(); engine_abort = 0;
+        engine_clean = 1; tick(); engine_clean = 0;
+        access_bus(0,24,1); command(First*16+1,0); access_bus(0,4,9);
+        use_limit = 0; generate_key(First,Pairs); complete_op();
         command(First*16+1,1); tick();
         boot();
         reject_cmd(First*16+1); reject_cmd(32'h71);

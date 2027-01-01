@@ -12,12 +12,25 @@ module tb_trng;
     trng #(.SAMPLE_DIV(1)) dut (.clk(clk), .rst_n(rst_n), .noise_en(noise_en), .noise(noise),
         .bus_req(req), .bus_we(we), .bus_addr(addr), .bus_wdata(wdata), .bus_rdata(rdata), .irq_health(irq));
 
+    // The product divider. Samples must stay that far apart.
+    wire slow_en;
+    trng #(.SAMPLE_DIV(5)) slow (.clk(clk), .rst_n(rst_n), .noise_en(slow_en), .noise(noise),
+        .bus_req(req), .bus_we(we), .bus_addr(addr), .bus_wdata(wdata), .bus_rdata(), .irq_health());
+    integer gap = 0, ticks = 0, errors = 0;
+    always @(posedge clk) begin
+        gap <= (!slow_en || slow.tick) ? 1 : gap + 1;
+        if (slow.tick) begin
+            ticks <= ticks + 1;
+            if (!slow_en || gap != 5) begin errors = errors + 1; $display("FAIL: sample after %0d clocks", gap); end
+        end
+    end
+
     // Every sample the TRNG takes, to check the words against
     reg     hist [0:262143];
     integer n = 0;
     always @(posedge clk) if (rst_n && dut.tick) begin hist[n] = dut.sample; n = n + 1; end
 
-    integer errors = 0, i, k, ptr, words, zeros;
+    integer i, k, ptr, words, zeros;
     reg [31:0] v;
     reg        ok;
 
@@ -41,6 +54,13 @@ module tb_trng;
     endtask
 
     initial begin
+        // Only a write to CTRL starts the source
+        rst_n = 1;
+        bus(1, 8'h04, 1); bus(1, 8'h08, 1); bus(0, 8'h00, 1);
+        addr = 0; wdata = 1; repeat (3) @(negedge clk);
+        we = 1; repeat (3) @(negedge clk); we = 0;
+        check(!noise_en && !slow_en, "started without a CTRL write");
+
         // Good source: no alarm, nothing before the startup test, fresh bits only
         restart;
         ptr = 1024; words = 0;
@@ -65,6 +85,7 @@ module tb_trng;
             end else @(negedge clk);
         end
         check(words > 1500, "too few words");
+        check(ticks > 39000, "slow source missed samples");
 
         // Run of 60 equal samples passes, 61 fails
         restart;
