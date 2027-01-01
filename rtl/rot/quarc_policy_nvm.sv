@@ -158,7 +158,7 @@ module quarc_policy_nvm #(
                 if (phase != LoadBank && phase != Program && phase != Verify) assert(index == 0);
             end
             if (write_o) begin
-                assert(storage_valid_o && req_o);
+                assert(storage_valid_o && req_o && bank_data_i == pending);
                 if (addr_o == 6) begin
                     assert(staged && selector_we_i && !bank_we_i);
                     assert(wdata_o == {30'b0,~selector_o});

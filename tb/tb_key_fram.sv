@@ -9,7 +9,12 @@ module tb_key_fram;
     wire [127:0] rdata;
     quarc_key_fram dut (.*);
     always #20 clk = !clk;
-    initial #3000000 $fatal(1,"TIMEOUT");
+    initial #4000000 $fatal(1,"TIMEOUT");
+
+    // Four clocks deselected between commands: 160 ns in this 25 MHz bench.
+    realtime released = 0;
+    always @(posedge cs_n) released = $realtime;
+    always @(negedge cs_n) if ($realtime - released < 159.0) $fatal(1,"deselect time");
 
     // Check complete MSB-first frames, including the two address bytes.
     task automatic frame(input integer length, input logic [151:0] expected,
@@ -29,7 +34,7 @@ module tb_key_fram;
         por_n = 0;
         repeat (2) @(negedge clk);
         por_n = 1;
-        repeat (8192) begin
+        repeat (16384) begin
             @(negedge clk);
             if (!cs_n || idle) $fatal(1,"startup delay");
         end

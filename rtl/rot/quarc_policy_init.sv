@@ -116,6 +116,10 @@ module quarc_policy_init #(
             if ($past(fault_o)) assert(fault_o);
             if (phase == Idle || phase == Drain) assert(index == 0 && prefix == 0);
             if (phase == Scan) assert(index <= 6 && {1'b0,prefix} <= index);
+            // Neither the second bank nor the selector may hold data, whatever it is.
+            if ($past(req_o && phase == Scan && complete_i && addr_o >= 3 && !(&rdata_i)))
+                assert(phase == Fault);
+            if (phase == Drain && $past(live && phase == Drain)) assert(elapsed == $past(elapsed) + 1'b1);
             if (phase == Program) assert(index <= 2 && index >= {1'b0,prefix});
             if (phase == Verify) assert(index <= 2);
             if (write_o) begin

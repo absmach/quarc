@@ -127,6 +127,10 @@ module quarc_rot_flash #(
             if (done_o) assert(live && done_i && !error_i && req_i && !changed && !launch_o);
             if ($past(!live)) assert(!sensed && !erased && !sealed && !switched);
             if ($past(done_o && !sensed)) assert(sensed && target == ($past(data_i) != 2));
+            if (!cold_ni || !rst_ni || abort_i) assert(!(idle_o || launch_o || done_o || error_o));
+            if (state == Ready && $past(state == Drain)) assert($past(idle_i && !done_i && !error_i));
+            if ($past(done_o && writing && address == 0) && live) assert(switched);
+            if (done_o) assert({addr_i,write_i} == {address,writing} && (!writing || wdata_i == payload));
             if ($past(live && sensed)) assert(sensed && target == $past(target));
             if ($past(live && state == Fault)) assert(state == Fault);
             cover(erase_o && bank_o);

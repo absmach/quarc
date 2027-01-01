@@ -3,7 +3,10 @@
 // accepted transfer independently of a client abort or warm reboot.
 `timescale 1ns/1ps
 `default_nettype none
-module quarc_key_fram (
+module quarc_key_fram #(
+    // The device needs 250 us after power-up. 14 bits give 328 us at 50 MHz.
+    parameter integer StartupBits = 14
+) (
     input wire clk, por_n, req, write, bank,
     input wire [8:0] index,
     input wire [127:0] wdata,
@@ -15,7 +18,9 @@ module quarc_key_fram (
     typedef enum logic [3:0] {Delay, Disable, CheckOff, Idle, Enable, CheckOn,
                               Write, CheckWrite, Read, Reply, Failed} phase_t;
     phase_t phase;
-    logic [12:0] delay_count;
+    logic [StartupBits-1:0] delay_count;
+    // FM25V02A needs 60 ns deselected at low supply. Hold four clocks, 80 ns at 50 MHz.
+    logic [1:0] rest;
     logic [15:0] address;
     logic [127:0] payload, rx;
     logic [151:0] tx;
@@ -29,6 +34,7 @@ module quarc_key_fram (
     assign fault = por_n && phase == Failed;
     assign rdata = done && !writing ? rx : 0;
     always_ff @(posedge clk) begin
+        if (!por_n || active) rest <= 3; else if (rest != 0) rest <= rest - 1'b1;
         if (!por_n) begin
             phase <= Delay;
             delay_count <= 0;
@@ -79,7 +85,7 @@ module quarc_key_fram (
                 else phase <= Read;
             end
         end else if (phase == Reply) phase <= Idle;
-        else if (phase != Failed) begin
+        else if (phase != Failed && rest == 0) begin
             active <= 1;
             case (phase)
                 Disable: begin tx <= {8'h04,144'b0}; left <= 8; end

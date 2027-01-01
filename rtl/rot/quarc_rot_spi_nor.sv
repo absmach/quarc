@@ -17,7 +17,9 @@ module quarc_rot_spi_nor #(
     typedef enum logic [3:0] {Idle, Poll, Enable, Check, Command, Finish, Reply, Fault} state_t;
     state_t state;
     logic [TimeoutBits-1:0] elapsed;
-    logic erase, program_word, high, shifting, gap;
+    logic erase, program_word, high, shifting;
+    // W25Q needs 50 ns deselected after a write. Hold four clocks, 80 ns at 50 MHz.
+    logic [1:0] rest;
     logic [23:0] address;
     logic [31:0] payload, rx;
     logic [63:0] tx;
@@ -35,7 +37,7 @@ module quarc_rot_spi_nor #(
     always_ff @(posedge clk_i) begin
         if (!live) begin
             state <= Idle;
-            gap <= 0;
+            rest <= 3;
             shifting <= 0;
             high <= 0;
             elapsed <= 0;
@@ -53,7 +55,7 @@ module quarc_rot_spi_nor #(
         end else begin
             if (state == Idle || state == Reply) elapsed <= 0;
             else elapsed <= elapsed + 1'b1;
-            gap <= 0;
+            if (shifting) rest <= 3; else if (rest != 0) rest <= rest - 1'b1;
             if (shifting) begin
                 high <= !high;
                 if (!high) rx <= {rx[30:0],miso_i};
@@ -61,7 +63,6 @@ module quarc_rot_spi_nor #(
                     tx <= {tx[62:0],1'b0};
                     remaining <= remaining - 1'b1;
                     if (remaining == 1) begin
-                        gap <= 1;
                         shifting <= 0;
                         case (state)
                             Poll: if (!rx[0]) begin
@@ -80,7 +81,7 @@ module quarc_rot_spi_nor #(
                         endcase
                     end
                 end
-            end else if (!gap || state == Reply) case (state)
+            end else if (rest == 0 || state == Idle || state == Reply) case (state)
                 Idle: if (start_i) begin
                     erase <= erase_i;
                     program_word <= program_i;
@@ -111,5 +112,42 @@ module quarc_rot_spi_nor #(
             endcase
         end
     end
+`ifdef FORMAL
+    logic past_valid = 0;
+    logic [2:0] deselected = 0;
+    wire down = !cold_ni || !rst_ni || abort_i;
+    wire change = erase || program_word;
+    always_ff @(posedge clk_i) begin
+        past_valid <= 1;
+        if (!cs_no) deselected <= 0;
+        else if (deselected != 4) deselected <= deselected + 1'b1;
+        if (past_valid && $past(cs_no) && !cs_no) assert(deselected == 4);
+        if (!past_valid) assume(!cold_ni);
+        if (past_valid) begin
+            if (down) assert(cs_no && !sck_o && !mosi_o && !idle_o && !done_o && !error_o);
+            if (idle_o || done_o || error_o) assert(cs_no && !sck_o);
+            if (cs_no) assert(!sck_o && !mosi_o);
+            if (shifting) assert(remaining != 0 && state != Idle && state != Reply && state != Fault);
+            // A data command follows a ready device and, for writes, a set enable latch.
+            if (state == Enable && $past(state) != Enable)
+                assert($past(state == Poll && shifting && !rx[0]) && change);
+            if (state == Check && $past(state) != Check) assert($past(state) == Enable);
+            if (state == Command && $past(state) != Command)
+                assert(change ? $past(state == Check && rx[1:0] == 2) : $past(state == Poll && !rx[0]));
+            if (!cs_no && state != Command) assert(!(tx[63:56] == 8'h20 && remaining > 16));
+            // Writes reply only after the device reports idle with its latch cleared.
+            if (done_o) assert($past(change) ? $past(state == Finish && rx[1:0] == 0) :
+                                               $past(state == Command));
+            if (response_o != 0) assert(done_o && !change);
+            if (state != Idle && $past(state) != Idle)
+                assert({erase,program_word,address,payload} == $past({erase,program_word,address,payload}));
+            if ($past(!down && state == Idle && start_i && ((erase_i && program_i) ||
+                      address_i[1:0] != 0 || (erase_i && address_i[11:0] != 0))) && !down) assert(error_o);
+            if ($past(!down && start_i && state != Idle) && !down) assert(error_o);
+            if ($past(!down && error_o) && !down) assert(error_o);
+            cover(state == Enable);
+        end
+    end
+`endif
 endmodule
 `default_nettype wire

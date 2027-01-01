@@ -144,6 +144,9 @@ module lifecycle #(parameter bit Managed = 0, parameter bit ColdReset = 0) (
             if ($past(wipe_req && !wipe_done)) assert(wipe_req);
             if ($past(!rst_n) && state == Rma) assert(wipe_req);
             if ($past(bus_req && bus_we && rst_n)) assert(bus_ack && bus_err && bus_rdata == 0);
+            assert(bus_ack == $past(rst_n && bus_req));
+            if (!$past(rst_n && transition && accept)) assert(!transition_done);
+            if (!$past(rst_n && transition)) assert(!transition_err);
             if (advance) begin
                 assert(rst_n && transition && authorized && clients_idle && legal && !fault);
                 if (state == Mfg) assert(root_valid && slot_valid);

@@ -16,8 +16,9 @@ Compile `rtl/rot/quarc_policy_fram.f` and `rtl/rot/quarc_policy_media.f`
 alongside the managed or combined boot file list. Connect the media
 controller's start, program, index and code outputs to the F-RAM backend.
 Return quiet, complete, fault and code. Use one clock. At 25 MHz the
-master generates 12.5 MHz mode-0 SCK. Check board delays and pad timing
-before use. Keep HOLD and WP high and CS pulled high during power-up.
+master generates 12.5 MHz mode-0 SCK. Chip select stays high for at
+least four clocks between commands, 80 ns at 50 MHz. The device needs 40 ns,
+or 60 ns below 2.7 V. Check board delays and pad timing before use. Keep HOLD and WP high and CS pulled high during power-up.
 Reserve the device for this controller and use the all-zero nonvolatile
 status configuration. No status programming or sleep commands are issued.
 

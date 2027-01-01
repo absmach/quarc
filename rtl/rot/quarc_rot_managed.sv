@@ -98,6 +98,10 @@ module quarc_rot_managed #(
             if ($past(cold_ni && (invalid || owner == Halt))) assert(owner == Halt);
             assert(!(init_req && run_req));
             if (!live || fault_o) assert(!(req_o || write_o || rom_enable_o || app_enable_o));
+            // Written from the pins, so a fault in the local live term cannot hide.
+            if (!cold_ni || !rst_ni || abort_i)
+                assert(!(req_o || write_o || rom_enable_o || app_enable_o || start_ready_o ||
+                         verify_ready_o || trial_o || healthy_o || confirmed_o || init_ready_o || init_done_o));
             if (!runtime) assert(!(rom_enable_o || app_enable_o || confirmed_o || run_req));
             if (!factory) assert(!(init_req || init_done_o || init_ready_o));
             if (req_o) assert(addr_o < 7 && (factory || runtime));

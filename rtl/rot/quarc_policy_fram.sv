@@ -20,6 +20,8 @@ module quarc_policy_fram (
     phase_t phase;
     logic [2:0] index;
     logic writing, active, high, finish;
+    // FM25V02A needs 60 ns deselected at low supply. Hold four clocks, 80 ns at 50 MHz.
+    logic [1:0] rest;
     logic [6:0] left;
     logic [71:0] tx;
     logic [47:0] rx, expected;
@@ -42,6 +44,7 @@ module quarc_policy_fram (
                     token == TokenA ? SelectA : token == TokenB ? SelectB : '1;
 
     always_ff @(posedge clk_i) begin
+        if (!por_ni || active) rest <= 3; else if (rest != 0) rest <= rest - 1'b1;
         if (!por_ni) begin
             phase <= Disable;
             active <= 0;
@@ -93,7 +96,7 @@ module quarc_policy_fram (
                 if (program_i) phase <= Enable; else phase <= Read;
             end
         end else if (phase == Reply) phase <= Idle;
-        else if (phase != Failed) begin
+        else if (phase != Failed && rest == 0) begin
             active <= 1;
             case (phase)
                 Disable, Enable: begin
@@ -116,5 +119,36 @@ module quarc_policy_fram (
             endcase
         end
     end
+`ifdef FORMAL
+    logic past_valid = 0;
+    logic [2:0] deselected = 0;
+    always_ff @(posedge clk_i) begin
+        past_valid <= 1;
+        if (!cs_no) deselected <= 0;
+        else if (deselected != 4) deselected <= deselected + 1'b1;
+        if (past_valid && $past(cs_no) && !cs_no) assert(deselected == 4);
+        if (!past_valid) assume(!por_ni);
+        if (past_valid) begin
+            if (!por_ni) assert(cs_no && !sck_o && !mosi_o && !quiet_o && !complete_o && !fault_o);
+            if (quiet_o || complete_o || fault_o) assert(cs_no && !sck_o);
+            if (cs_no) assert(!sck_o && !mosi_o);
+            if ($past(!por_ni)) assert(phase == Disable && !active && !finish);
+            if ($past(por_ni && start_i && (phase != Idle || index_i == 7 ||
+                      (program_i && index_i == 6 && code_i != SelectA && code_i != SelectB))) && por_ni)
+                assert(fault_o && cs_no);
+            if ($past(por_ni && fault_o) && por_ni) assert(fault_o);
+            if (phase == Write && $past(phase) != Write)
+                assert(writing && $past(phase == CheckOn && rx[7:0] == 2));
+            if (phase == Read && $past(phase) != Read)
+                assert($past(writing ? phase == CheckWrite && rx[7:0] == 0 : phase == Idle) || !writing);
+            if (phase == Idle && ($past(phase) == CheckOff)) assert($past(rx[7:0]) == 0);
+            // A write completes only on a full, matching readback.
+            if (complete_o && writing)
+                assert($past(phase == Read) && (selector ? rx[7:0] == expected[47:40] : rx == expected));
+            if (!complete_o || writing) assert(code_o == 0);
+            cover(phase == Idle);
+        end
+    end
+`endif
 endmodule
 `default_nettype wire

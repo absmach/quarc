@@ -57,5 +57,29 @@ module quarc_rot_nor_storage #(
         .error_o(spi_error), .response_o(word_in),
         .cs_no(cs_no), .sck_o(sck_o), .mosi_o(mosi_o), .miso_i(miso_i)
     );
+`ifdef FORMAL
+    // Record each accepted job from the pins, independently of writing and repairing.
+    logic past_valid = 0;
+    logic busy, job_write, job_repair;
+    wire down = !cold_ni || !rst_ni || abort_i;
+    wire revoked = busy && job_write && (!grant_i || (job_repair && !repair_i));
+    always_ff @(posedge clk_i) begin
+        past_valid <= 1;
+        if (!past_valid) assume(!cold_ni);
+        if (down || error_o || done_o) busy <= 0;
+        else if (launch) busy <= 1;
+        if (launch) {job_write,job_repair} <= {write_i,repair_i};
+        if (past_valid) begin
+            // The device sees no clock or select once authority is gone.
+            if (down || error_o || revoked) assert(cs_no && !sck_o && !mosi_o && !go);
+            if (down) assert(!(idle_o || done_o || error_o));
+            if (wipe || store) assert(go && busy && job_write && grant_i);
+            if (!cs_no) assert(busy);
+            if (!down && $past(!down && revoked)) assert(error_o);
+            if (!down && $past(!down && error_o)) assert(error_o);
+            cover(go && busy && !job_write);
+        end
+    end
+`endif
 endmodule
 `default_nettype wire

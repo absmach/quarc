@@ -104,6 +104,11 @@ module quarc_rot_fallback #(
                     ((state == Sense || state == Issue || state == Load) &&
                      slot_fault_i && failure_i == 0)));
             end
+            if ($past(live && !rescue && !expired && !policy_fault_i && !image_fault_i && slot_fault_i &&
+                      failure_i == 0 && (state == Sense || state == Issue || state == Load)))
+                assert(state == Flush);
+            if ($past(live && state == Running && (policy_fault_i || image_fault_i || failure_i != 0 ||
+                      (!rescue && slot_fault_i)))) assert(halt_o);
             if ($past(live && state == Running)) assert(state == Running || halt_o);
             cover(state == Running && rescue);
             cover(state == Running && !rescue);

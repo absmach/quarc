@@ -33,7 +33,7 @@ FILES = """
 LICENSE LICENSE-HARDWARE
 rtl/rot/quarc_rot_boot.sv tb/tb_rot_combined.sv docs/rot-combined.md
 rtl/rot/quarc_rot_nor.sv rtl/rot/quarc_rot_spi_nor.sv rtl/rot/quarc_rot_nor_storage.sv
-formal/rot_nor.sby tb/rot_nor_device.sv tb/tb_rot_nor.sv docs/rot-nor.md
+formal/rot_nor.sby formal/rot_nor_storage.sby formal/rot_spi_nor.sby tb/rot_nor_device.sv tb/tb_rot_nor.sv docs/rot-nor.md
 rtl/rot/quarc_rot_flash.sv formal/rot_flash.sby tb/tb_rot_platform.sv docs/rot-platform.md
 rtl/rot/quarc_rot_supervisor.sv formal/rot_supervisor.sby
 rtl/rot/quarc_rot_repair.sv formal/rot_repair.sby tb/tb_rot_repair.sv docs/rot-repair.md
@@ -46,7 +46,7 @@ rtl/rot/quarc_rot_recovery.sv formal/rot_recovery.sby docs/rot-recovery.md
 rtl/rot/quarc_policy_init.sv tb/tb_policy_init.sv formal/policy_init.sby
 rtl/rot/quarc_policy_otp.sv formal/policy_otp.sby tb/tb_policy_otp.sv
 rtl/rot/quarc_policy_counter.sv formal/policy_counter.sby docs/policy-counter.md
-rtl/rot/quarc_policy_fram.sv tb/tb_policy_fram.sv tb/policy_fram_device.svh docs/policy-fram.md
+rtl/rot/quarc_policy_fram.sv tb/tb_policy_fram.sv tb/policy_fram_device.svh formal/policy_fram.sby docs/policy-fram.md
 rtl/rot/quarc_policy_media.sv tb/tb_policy_media.sv formal/policy_media.sby
 rtl/rot/quarc_policy_nvm.sv tb/tb_policy_nvm.sv formal/policy_nvm.sby
 rtl/policy_store.sv rtl/lifecycle.sv rtl/rollback.sv rtl/rot/quarc_rot_v1.sv

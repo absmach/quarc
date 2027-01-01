@@ -116,6 +116,11 @@ module quarc_rot_maintenance (
             if (start_o) assert(enable_o && sense_valid_i && revoked_i == 0);
             if (done_o) assert(enable_o && storage_done_i && !storage_fault_i && revoked_i == target);
             if ($past(live && state == Run && !safe)) assert(state == Halt);
+            if (!cold_ni || !rst_ni || abort_i) assert(!(isolate_o || enable_o || start_o || done_o || fault_o));
+            if (state == Idle || state == Drain) assert(!isolate_o);
+            if (state == Idle && $past(state) != Idle) assert($past(!capture_i && !grant_i));
+            if ($past(live && state == Sense && (storage_fault_i || storage_done_i))) assert(state == Halt);
+            cover(done_o && recovery_version_o == floor_i);
             cover(done_o && target == 1);
             cover(done_o && target == 2);
             cover(fault_o && $past(state == Run && media_epoch_i != epoch));

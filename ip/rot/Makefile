@@ -3,7 +3,7 @@
 ROT_MAKEFILE := $(lastword $(MAKEFILE_LIST))
 .PHONY: check-rot prove-rot
 check-rot: test-rot-combined test-rot-nor test-rot-platform test-rot-repair test-rot-powercut test-rot-fallback test-rot-health test-rot-managed test-rot-slots test-rot-image lint-rot-recovery test-policy-init test-policy-otp test-policy-counter test-policy-fram test-policy-media test-policy-nvm test-rot-isolated test-rot-anchors test-rot-provision test-rot-retire test-rot-storage test-rot-maintenance lint-rot-extended
-prove-rot: formal-rot_nor formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_maintenance formal-rot_freeze formal-rot_anchors formal-rot_provision formal-rot_retire \
+prove-rot: formal-rot_nor formal-rot_nor_storage formal-rot_spi_nor formal-policy_fram formal-rot_flash formal-rot_supervisor formal-rot_repair formal-rot_fallback formal-rot_health formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-rot formal-rot_storage formal-rot_maintenance formal-rot_freeze formal-rot_anchors formal-rot_provision formal-rot_retire \
            formal-policy_store formal-lifecycle_fsm formal-rollback
 
 build:

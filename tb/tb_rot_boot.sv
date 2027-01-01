@@ -114,7 +114,11 @@ module tb_rot_boot;
         .mosi_o(mosi), .miso_i(miso)
     );
 `endif
+`ifdef QUARC_ROT_STAGING_MACRO
     rot_nor_device #(.A(2048)) device (
+`else
+    rot_nor_device #(.A(2048), .Deselect(39.0)) device (
+`endif
         .cold(cold && nor_test), .abort_read(policy_error), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso)
     );
 

@@ -74,6 +74,16 @@ module quarc_rot_freeze (
                 assert(capture_o ? (verdict && retire_o == verified_retire_i) :
                        (state == Granted && retire_o == target && verified_retire_i == 0));
             end else assert(retire_o == 0);
+            if (!cold_ni || !rst_ni || abort_i)
+                assert(!(|write_o || protected_o || capture_o || grant_o || failed_o));
+            assert(failed_o == (cold_ni && rst_ni && !abort_i && state == Halt));
+            if (state == Open && $past(state) != Open)
+                assert($past(!freeze_i && quiet && !done_i && verified_retire_i == 0));
+            if ($past(live && state == Open && (done_i || verified_retire_i != 0)))
+                assert(state == Halt);
+            if ($past(live && state == Frozen && (done_i || &verified_retire_i)))
+                assert(state == Halt);
+            if ($past(live && (media_error_i || fault_i))) assert(state == Halt);
             if ($past(!live)) assert(state == Drain);
             if ($past(live && (state == Halt || state == Complete)))
                 assert(state == Halt || state == Complete);

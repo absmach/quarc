@@ -15,6 +15,13 @@ parameters.
 | 5. Chip readiness | Process, memory, OTP and entropy IP, scan and self-test, timing and routing, gate-level simulation | Full-chip signoff is clean |
 | 6. Independent proof | Outside security review, test chip, lab evaluation | Measured silicon passes |
 
+## Phase 1 progress
+
+| Block | State |
+|---|---|
+| RoT and boot | Reviewed. See the [review record](rot-verification.md) |
+| Keys, ML-KEM, ML-DSA, AES/X25519/DRBG, SE and bus | Not started |
+
 ## Open items
 
 - **SE reset residue.** Ibex clears its pipeline data registers on reset only
@@ -24,6 +31,7 @@ parameters.
   comparator that has been removed. They must be measured again.
 - **Bugs that tests missed.** A random run injected 60 RTL bugs in 10
   modules and the tests caught 54. `tb_mldsa_edges` now covers the two in
-  the ML-DSA verifier. Still to explain or cover: the reset value of
-  `pending` in `policy_store.sv`, the enable write decode in `trng.sv`,
+  the ML-DSA verifier. The reset value of `pending` in
+  `policy_store.sv` is harmless, since it is always written before use.
+  Still to explain or cover: the enable write decode in `trng.sv`,
   `in_ready` in `range_masked.sv` and the clear value in `quarc_x25519.sv`.

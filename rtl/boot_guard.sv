@@ -98,7 +98,7 @@ module boot_guard (
     // of the control FSM and require all eight comparisons before execution.
     logic past_valid = 0;
     logic [13:0] reads, writes;
-    logic [3:0] comparisons;
+    logic [3:0] comparisons, seeds;
     logic accepted;
     always @(posedge clk) begin
         past_valid <= 1;
@@ -107,8 +107,10 @@ module boot_guard (
             reads <= 0;
             writes <= 0;
             comparisons <= 0;
+            seeds <= 0;
             accepted <= 0;
         end else begin
+            if (pending && rvalid && !err && phase == Seed) seeds <= seeds + 1;
             if (pending && rvalid && !err && phase == ReadRom) reads <= reads + 1;
             if (pending && rvalid && !err && phase == Absorb) writes <= writes + 1;
             if (pending && rvalid && !err && phase == Digest) comparisons <= comparisons + 1;
@@ -117,6 +119,8 @@ module boot_guard (
         if (past_valid) begin
             if (phase != Halt) begin
                 assert(phase <= Execute);
+                assert(seeds == (phase == Seed ? {1'b0,idx} : 4'd5));
+                if (phase == Seed) assert(idx <= 4);
                 if (phase < Digest) begin
                     assert(writes == {1'b0,pos});
                     assert(reads == writes + (phase == Absorb));
@@ -130,7 +134,21 @@ module boot_guard (
                 if (phase >= Await) assert(accepted && !mismatch);
             end
             if (run) assert(accepted && boot_allowed && !rejected && !req);
+            assert(verdict == (rst_n && phase == Check));
+            if (verified) assert(verdict && !mismatch && version != 0 && expected != 0);
+            assert(clear_bus == (phase == Clear || phase == Halt));
+            if ($past(!rst_n)) assert(phase == Seed && !pending && !mismatch && cycles == 0);
+            if (phase >= Check) assert(!pending);
+            if (phase == Halt) assert(!pending && !req && !run && failed);
+            if ($past(rst_n && phase == Execute && (!boot_allowed || rejected))) assert(phase == Halt);
+            if ($past(rst_n && phase == Execute && boot_allowed && !rejected)) assert(phase == Execute);
+            if ($past(rst_n && phase < Execute)) begin
+                assert(cycles == $past(cycles) + 1'b1);
+                if ($past((&cycles) || rejected)) assert(phase == Halt);
+            end
             if (req && !we && phase == ReadRom) assert(addr == reads * 4);
+            if (phase == Seed && req) assert(addr == Sha+44 && wdata == {29'd1,idx});
+            cover(phase == Absorb && pos == 1);
             if (req && we) assert(addr == Sha+44 || addr == Sha+20 || addr == Sha+12);
             if ($past(rst_n && phase == Halt)) assert(phase == Halt);
             if ($past(rst_n && phase < Execute && (err || (rvalid && !pending))))

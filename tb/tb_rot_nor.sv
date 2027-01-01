@@ -7,7 +7,7 @@ module tb_rot_nor;
     wire idle, done, fault, cs, sck, mosi;
     wire [31:0] readback;
     wire miso;
-    logic grant=1;
+    logic grant=1, abort_req=0;
     always #20 clk=!clk;
 `ifdef ROT_MAPPED
     localparam integer AddrBits=12;
@@ -16,7 +16,7 @@ module tb_rot_nor;
     localparam integer AddrBits=10;
     quarc_rot_nor_storage #(.AddrBits(AddrBits), .SpiTimeoutBits(11)) storage (
 `endif
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(abort_req),
         .grant_i(grant), .repair_i(repair), .req_i(req), .write_i(wr),
         .addr_i(addr), .wdata_i(data), .idle_o(idle), .done_o(done), .error_o(fault),
         .rdata_o(readback), .cs_no(cs), .sck_o(sck), .mosi_o(mosi), .miso_i(miso)
@@ -26,6 +26,8 @@ module tb_rot_nor;
     localparam integer Stride=(1<<AddrBits)+1024;
     localparam integer A=2*Stride, B=A+1024;
     rot_nor_device #(.A(A)) device (.cold(cold), .abort_read(1'b0), .cs(cs), .sck(sck), .mosi(mosi), .miso(miso));
+    // A reply to a write means the device has finished, not merely accepted it.
+    always @(posedge clk) if (cold && done && wr && device.busy!=0) $fatal(1,"reply before durable write");
     task automatic tick;
         @(negedge clk);
     endtask
@@ -86,11 +88,26 @@ module tb_rot_nor;
         grant=0; repeat(12) tick();
         if (!fault || !cs || device.mem[Stride+1024]!==0) $fatal(1,"erase continued after revocation");
         grant=1;
+        // Abort at the same point, then withdraw only the repair permission.
+        restart(); access(0,0,1,0); device.mem[Stride]=0; device.mem[Stride+1024]=0;
+        req=1; wr=1; addr=BaseB; data=0;
+        while (device.mem[Stride]!=='1) tick();
+        device.abort_cut=1; abort_req=1; #1;
+        if (!cs || sck || done || fault) $fatal(1,"abort did not release the device");
+        repeat(12) tick(); req=0; wr=0;
+        if (device.mem[Stride+1024]!==0) $fatal(1,"erase continued after abort");
+        abort_req=0; device.abort_cut=0; while (!idle) tick();
+        access(0,0,1,0);
+        repair=1; restart(); access(0,0,1,0); device.mem[Stride]=0; device.mem[Stride+1024]=0;
+        req=1; wr=1; addr=BaseB; data=0;
+        while (device.mem[Stride]!=='1) tick();
+        repair=0; repeat(12) tick();
+        if (!fault || !cs || device.mem[Stride+1024]!==0) $fatal(1,"erase continued after repair loss");
 `ifndef ROT_MAPPED
         restart(); device.stuck=1; access(0,0,0,1);
         $display("PASS: busy timeout");
 `endif
-        $display("PASS: conflicting records, blank media, exhaustion, denied enable, dropped write and revocation");
+        $display("PASS: conflicting records, blank media, exhaustion, denied enable, dropped write, revocation and abort");
         $finish;
     end
     initial #10000000 $fatal(1,"NOR timeout");

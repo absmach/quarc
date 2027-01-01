@@ -93,6 +93,7 @@ module quarc_policy_counter #(
             if (!$past(live)) assert(phase == Drain);
             if (otp_program_o) begin
                 assert(program_i && access_i && otp_quiet_i && commit_req && !full);
+                assert(req_i && write_i && addr_i == 6 && wdata_i == (bank ? 2 : 1));
                 assert(candidate > floor_q && otp_data_o == {~candidate,candidate});
                 assert(otp_slot_o != 0 && otp_slot_o[0] != bank);
             end

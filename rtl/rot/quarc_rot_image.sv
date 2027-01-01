@@ -125,6 +125,9 @@ module quarc_rot_image #(
                 assert(locked_o && words_o == $past(words_o) && source_o == $past(source_o));
             end
             if ($past(fault_o)) assert(fault_o);
+            if (read_i && rom_enable_i == app_enable_i) assert(error_o);
+            if (read_i && !locked_o) assert(error_o);
+            if (valid_o) assert(rom_enable_i != app_enable_i && app_enable_i == $past(fetch_i));
             if (valid_o) begin
                 assert($past(accept) && $past(offset_i) < words_o);
                 assert($past(fetch_i) ? execution : verifier);

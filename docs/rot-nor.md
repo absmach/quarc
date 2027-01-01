@@ -68,7 +68,9 @@ checks WEL before writing, waits for completion and checks WEL cleared.
 Each programmed word is read back. Erase completion relies on device
 status. Only the journal blank word is explicitly checked after erase.
 
-At 25 MHz the serial clock is 12.5 MHz. Ensure pin timing, power-up
+At 25 MHz the serial clock is 12.5 MHz. Chip select stays high for at
+least four clocks between commands, 80 ns at 50 MHz. The device needs 50 ns
+after a write. Ensure pin timing, power-up
 delay, chip-select pull-up, device identity, wake state, protection,
 write endurance and exclusive pin ownership at the platform boundary.
 Provide an awake device in standard SPI mode. There is no automatic
@@ -87,7 +89,10 @@ Reset all clients together and allow device recovery before reuse.
 with two-sector banks. It checks both publication directions, partial
 and complete erase and program before acknowledgement, restart while
 busy, generation exhaustion, conflicting and absent records, denied
-write enable, lost program, grant removal and busy timeout.
+write enable, lost program, grant removal, abort and busy timeout.
+`make formal-rot_nor_storage` proves that the device sees no select or
+clock after reset, abort, a fault or loss of permission. `make
+formal-rot_spi_nor` checks command order, completion and deselect time.
 
 `make formal-rot_nor` checks the default address bounds, journal target,
 blank check and complementary encoding under arbitrary subsets of

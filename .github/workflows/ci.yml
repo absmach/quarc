@@ -64,7 +64,7 @@ jobs:
               test-rot-managed test-rot-combined
           - name: se
             jobs: 4
-            tests: test-se-host test-se-status
+            tests: test-se-host test-se-status test-se-fram
           - name: boards
             jobs: 4
             tests: >-
@@ -91,4 +91,5 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/tools
-      - run: make -k formal
+      - run: make check-formal
+      - run: make -k -j$(nproc) formal

@@ -97,6 +97,8 @@ module quarc_rot_anchor_reader (
         if (!past_valid) assume(!cold_ni);
         if (past_valid && $past(cold_ni)) begin
             assert((retired & $past(retired)) == $past(retired));
+            if (retired != $past(retired))
+                assert($past(sense_req_o && sense_valid_i && !sense_error_i && sealed_i));
             if ($past(pinned)) assert(pinned && {primary,backup} == $past({primary,backup}));
         end
         if (past_valid && $past(fault_o) && live) assert(fault_o);

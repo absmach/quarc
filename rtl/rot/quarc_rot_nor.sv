@@ -152,6 +152,14 @@ module quarc_rot_nor #(
                 assert(address >= Base && address < Journal[23:0]);
             if (state == WriteRecord && $past(state) != WriteRecord)
                 assert($past(state == Blank && done_i && response_i == 32'hffffffff));
+            if (!cold_ni || !rst_ni || abort_i) assert(!(start_o || idle_o || done_o || error_o));
+            if ($past(!live)) assert(!update_allowed);
+            if (state == EraseBank || state == WriteWord || (state == Verify && address < Journal[23:0]))
+                assert(update_allowed && address < Journal[23:0]);
+            if (update_allowed && !$past(update_allowed))
+                assert($past(state == Decode && !writing && usable && !(&generation)));
+            if (idle_o) assert(state == Ready && idle_i && !error_i && !done_i);
+            if ($past(live && launch_i && state != Ready)) assert(state == Fault);
             if (start_o) assert(live && idle_i && !waiting && !done_i && !error_i);
             if (state == Fault) assert(!start_o && !done_o);
             cover(program_o && state == WriteRecord && latest_b);

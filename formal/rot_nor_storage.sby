@@ -1,0 +1,19 @@
+[options]
+mode prove
+
+[engines]
+abc pdr
+
+[script]
+read_verilog -formal -sv quarc_rot_flash.sv
+read_verilog -sv quarc_rot_nor.sv quarc_rot_spi_nor.sv
+read_verilog -formal -sv quarc_rot_nor_storage.sv
+chparam -set AddrBits 2 -set TimeoutBits 6 -set SpiTimeoutBits 5 quarc_rot_nor_storage
+prep -top quarc_rot_nor_storage
+select -assert-any quarc_rot_nor_storage/t:$check
+
+[files]
+rtl/rot/quarc_rot_flash.sv
+rtl/rot/quarc_rot_nor.sv
+rtl/rot/quarc_rot_spi_nor.sv
+rtl/rot/quarc_rot_nor_storage.sv

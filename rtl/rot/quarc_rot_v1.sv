@@ -218,6 +218,11 @@ module quarc_rot_v1 #(
             if ($past(live && phase == Halt))
                 assert(phase == Halt && failure_o == $past(failure_o));
 
+            if ($past(live && phase >= Verify && phase <= Run && (!pmp_locked_i || !ram_locked_i)))
+                assert(phase == Halt);
+            if (phase == Idle && $past(phase) != Idle)
+                assert($past(phase == Restore && store_ready && lifecycle_o == 2 && stored_state == 2));
+
             // Check every incoming edge to the authorization sequence.
             if (phase >= Verify && phase <= Run) begin
                 assert(attempt == last_attempt && attempt != 0 && source != 3 && image != 0);

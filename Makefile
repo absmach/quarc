@@ -342,7 +342,16 @@ prog: bitstream
 	openFPGALoader -b ulx3s build/quarc.bit
 
 # The integrated boot ordering proof is tracked in the roadmap.
-formal: formal-se_alert formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard formal-request formal-keccak formal-trng_health
+formal: formal-se_alert formal-se_admission formal-se_enrollment formal-x25519 formal-channel_sign formal-channel_kem formal-channel formal-handshake formal-session_packets formal-session formal-gcm formal-gcm_packets formal-kem_entropy formal-rot_managed formal-rot_slots formal-rot_image formal-rot_recovery formal-policy_init formal-policy_otp formal-policy_counter formal-policy_media formal-policy_nvm formal-pmp-map formal-pmp-lock formal-keccak_schedule formal-crypto-cleanup formal-crypto_watchdog formal-crypto_service formal-crypto_mailbox formal-rot_storage formal-rot_retire formal-rot_provision formal-rot_anchors formal-rot formal-boot_policy formal-policy_store formal-kue_policy formal-lifecycle_fsm formal-rollback formal-bus_decoder formal-boot_guard formal-request formal-keccak formal-trng_health prove-rot formal-kue_compact formal-fetch-stage formal-sign-authority
+
+# Every proof file must be reachable from make formal.
+.PHONY: check-formal
+check-formal:
+	@$(MAKE) -nk formal 2>/dev/null | grep -o 'formal/[a-z0-9_]*[.]sby' | sort -u > build/formal-run.txt; \
+	ls formal/*.sby | sort | comm -13 build/formal-run.txt - > build/formal-missing.txt; \
+	if [ -s build/formal-missing.txt ]; then echo "proofs not run by make formal:"; cat build/formal-missing.txt; exit 1; fi; \
+	echo "ok    every proof runs in make formal"
+check-formal: | build
 
 kat: $(KAT_VEC)
 	python3 scripts/run_kat.py

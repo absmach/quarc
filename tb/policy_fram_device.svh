@@ -4,6 +4,10 @@
     logic [15:0] base;
     logic wel=1,deny=0,drop_write=0;
     integer bits=0;
+    // Four clocks deselected between commands: 160 ns in these 25 MHz benches.
+    realtime released = 0;
+    always @(posedge cs_n) released = $realtime;
+    always @(negedge cs_n) if (por && $realtime - released < 159.0) $fatal(1,"deselect time");
     always @(negedge cs_n) begin
         if (sck!==0) $fatal(1,"SPI mode");
         bits=0; base=0; opcode=0;

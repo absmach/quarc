@@ -115,6 +115,7 @@ module quarc_policy_media (
             if ($past(state == Busy && live && !complete_i))
                 assert(state == Busy || state == Failed);
             if (done_o) begin
+                assert(access_i && !fault_i && (!writing || program_i));
                 assert(!start_o && !error_o);
                 assert($past(state == Busy && complete_i && held && live && !error_o));
                 assert(address == $past(addr_i) && writing == $past(write_i));

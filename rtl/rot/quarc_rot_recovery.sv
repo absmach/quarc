@@ -67,7 +67,25 @@ module quarc_rot_recovery (
         past_valid <= 1;
         if (!past_valid) assume(!live);
         if (!live || fault_o) assert(!ready_o && !recovery_ok_o && recovery_version_o == 0);
+        if (!cold_ni || !rst_ni || abort_i) assert(!ready_o && !recovery_ok_o && !fault_o);
+        if (past_valid && $past(!cold_ni || !rst_ni || abort_i)) assert(phase == Idle);
         if (past_valid && live) begin
+            if (ready_o || recovery_ok_o)
+                assert(locked_i && recovery_source_i == source && recovery_image_i == image);
+            if (phase == Verify && $past(phase) != Verify) begin
+                assert($past(start_i && locked_i && attempt_i != 0));
+                assert($past(candidate_source_i != 3 && recovery_source_i != 3 &&
+                             candidate_source_i != recovery_source_i));
+                assert({attempt,source,image} ==
+                       $past({attempt_i,recovery_source_i,recovery_image_i}));
+            end
+            if (phase == Bound && $past(phase) != Bound) begin
+                assert($past(verdict_valid_i && signature_ok_i && key_allowed_i && version_i != 0));
+                assert($past({verdict_attempt_i,verdict_source_i,verdict_image_i}) ==
+                       {attempt,source,image});
+            end
+            if (phase == Bound || (phase == Verify && $past(phase) == Verify))
+                assert({attempt,source,image} == $past({attempt,source,image}));
             if ($past(fault_o)) assert(fault_o);
             if (phase == Bound) assert(version != 0 && attempt != 0 && source != 3);
             if (phase == Verify) assert(attempt != 0 && source != 3);

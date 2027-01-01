@@ -85,6 +85,14 @@ module rollback #(parameter logic [31:0] MinimumVersion = 0, parameter bit ColdR
             if ($past(rst_n && verdict && (!image_verified || image_version < counter)))
                 assert(phase == Blocked);
             if ($past(rst_n && bus_req && bus_we)) assert(bus_ack && bus_err && bus_rdata == 0);
+            // Confirming the running version again succeeds without moving the floor.
+            if ($past(rst_n && phase == Trial && confirm && !confirm_q && !verdict))
+                assert(phase == Committed);
+            assert(bus_ack == $past(rst_n && bus_req));
+            if ($past(rst_n && bus_req && !bus_we && bus_addr == 0)) assert(bus_rdata == $past(counter));
+            else if ($past(rst_n && bus_req && !bus_we && bus_addr == 4 && boot_allowed))
+                assert(bus_rdata == $past(candidate));
+            else assert(bus_rdata == 0);
             if (phase == Trial && $past(phase) != Trial) begin
                 assert($past(rst_n && phase == Waiting && verdict && image_verified));
                 assert(candidate == $past(image_version));

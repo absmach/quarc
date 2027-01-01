@@ -149,6 +149,17 @@ module quarc_rot_slots #(
                 assert($past(state == CheckSelect && done_i && rdata_i == selector));
             if (state == Publish && $past(state) != Publish)
                 assert($past(staged_o && publish_i && authorized));
+            if (!cold_ni || !rst_ni || abort_i)
+                assert(!(req_o || staged_o || published_o || push_o || load_o || ready_o || fault_o));
+            if ($past(live && done_i && !req_o && state != Drain)) assert(state == Fault || !live);
+            if ($past(live && state == Idle && start_i && (!grant_i || locked_i || image_fault_i)))
+                assert(state == Fault);
+            if (live && (staged_o || state == Publish || state == CheckSelect || state == Finished) &&
+                (!locked_i || !grant_i || image_fault_i)) assert(fault_o);
+            if (state == Sense && $past(state) != Sense) assert($past(idle_i && !done_i));
+            if (ready_o) assert(preferred_o == active);
+            if (published_o) assert(preferred_o == source_o[0] && preferred_o != active);
+            if (live && state == Sense && !error_i && !start_i && !publish_i) assert(!fault_o);
             if (!live || fault_o) assert(!(req_o || staged_o || published_o || push_o));
             cover(published_o && preferred_o);
             cover(published_o && !preferred_o);

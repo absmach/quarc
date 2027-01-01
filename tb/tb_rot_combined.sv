@@ -3,7 +3,7 @@
 `default_nettype none
 module tb_rot_combined;
     logic clk=0, cold=0, grant=1, rescue=0, factory=0, install=0, load=0, publish=0;
-    logic start=0, verdict=0, health=0, commit_req=0, read_req=0, fetch=0, pmp=1;
+    logic start=0, verdict=0, health=0, commit_req=0, read_req=0, fetch=0, pmp=1, abort_req=0, warm=1, trust=1, bad_last=0;
     logic [31:0] mem[0:6], offset=0, version=5;
     logic [1:0] reply_source=0;
     logic ack=0;
@@ -29,19 +29,19 @@ module tb_rot_combined;
 `else
     quarc_rot_boot dut (
 `endif
-        .clk_i(clk), .cold_ni(cold), .rst_ni(1'b1), .abort_i(1'b0),
+        .clk_i(clk), .cold_ni(cold), .rst_ni(warm), .abort_i(abort_req),
         .factory_i(factory), .factory_grant_i(factory), .eligible_i(factory),
         .isolated_i(factory), .init_start_i(1'b0), .init_floor_i(3),
         .req_o(req), .write_o(wr), .addr_o(addr), .wdata_o(wd),
         .idle_i(1'b1), .done_i(ack), .error_i(1'b0), .rdata_i(mem[addr]),
         .load_i(load), .recovery_i(rescue), .grant_i(grant), .install_i(install),
-        .publish_i(publish), .words_i(Words), .valid_i(sent<Words), .last_i(sent==Words-1),
+        .publish_i(publish), .words_i(Words), .valid_i(sent<Words), .last_i((sent==Words-1) ^ bad_last),
         .data_i((rescue ? 32'h3000 : 32'h2000)+sent), .load_ready_o(ready),
         .data_ready_o(take), .staged_o(staged), .published_o(published),
         .source_o(source), .length_o(length), .cs_no(cs), .sck_o(sck),
         .mosi_o(mosi), .miso_i(miso), .read_i(read_req), .fetch_i(fetch),
         .offset_i(offset), .valid_o(valid), .denied_o(denied), .data_o(word_out),
-        .trust_valid_i(1'b1), .pmp_locked_i(pmp), .wipe_done_i(1'b0),
+        .trust_valid_i(trust), .pmp_locked_i(pmp), .wipe_done_i(1'b0),
         .debug_enable_o(debug_en), .rom_enable_o(rom), .app_enable_o(app),
         .start_ready_o(can_start), .verify_ready_o(verify), .trial_o(trial),
         .healthy_o(healthy), .confirmed_o(confirmed), .start_i(start),
@@ -54,7 +54,7 @@ module tb_rot_combined;
     );
     always @(posedge clk) begin
         ack <= cold && req && !ack;
-        if (!cold) begin sent<=0; writes<=0; end
+        if (!cold || abort_req || !warm) begin sent<=0; writes<=0; end
         else begin
             if (take && sent<Words) sent<=sent+1;
             if (wr && ack) begin
@@ -64,6 +64,9 @@ module tb_rot_combined;
             end
             if (debug_en || (app && (!staged || rom || fault || !pmp)) ||
                 ((factory || rescue) && !cs)) $fatal(1,"isolation");
+            if ((rom || app || can_start || staged || take || valid) &&
+                (!grant || !trust || factory || abort_req || !warm || fault)) $fatal(1,"permission");
+            if ((trial || healthy || confirmed) && !app) $fatal(1,"status without execution");
         end
     end
     task automatic tick;
@@ -92,12 +95,66 @@ module tb_rot_combined;
     endtask
     task automatic authorize;
         verdict=1; tick(); verdict=0;
-        if (!trial || !app || rom) $fatal(1,"missing trial");
+        if (!trial || !app || rom || healthy || confirmed) $fatal(1,"missing trial");
         fetch=1; read_req=1; offset=Words-1; tick();
         if (!valid || word_out!==(source+1)*4096+Words-1) $fatal(1,"wrong fetch");
         read_req=0; fetch=0; tick();
         health=1; tick(); health=0;
-        if (!healthy) $fatal(1,"missing health");
+        if (!healthy || confirmed) $fatal(1,"missing health");
+    endtask
+    // One rejected request must isolate the session until the next reset.
+    task automatic open(input bit update_slot, recovery);
+        cold=0; install=update_slot; rescue=recovery; factory=0; grant=1; pmp=1; trust=1;
+        tick(); cold=1;
+        while (!ready && !fault) tick();
+        // Readiness persists, and nothing loads before the request.
+        repeat(5) tick();
+        if (fault || !ready || take || staged) $fatal(1,"open");
+    endtask
+    task automatic isolated(input integer id);
+        #1; if (!fault) $fatal(1,"misuse %0d accepted",id);
+        tick(); load=0; publish=0; start=0; rescue=0; install=0; grant=1; trust=1; factory=0; bad_last=0;
+        repeat(3) tick();
+        if (!fault || rom || app || ready || staged || take || !cs) $fatal(1,"misuse %0d not latched",id);
+    endtask
+    task automatic misuse;
+        logic [127:0] saved;
+        saved={mem[6],mem[2],mem[1],mem[0]};
+        open(0,0); rescue=1; isolated(1);               // Source switched mid-session.
+        open(0,0); load=1; tick(); isolated(2);         // Second load.
+        open(0,1); install=1; load=1; isolated(3);      // Install through recovery.
+        open(0,1); publish=1; isolated(4);              // Publish from recovery.
+        open(0,1); load=1; tick(); load=0; trust=0; isolated(5);
+        open(0,1); bad_last=1; load=1; tick(); load=0; tick(); isolated(6);
+        open(0,0); factory=1; load=1; isolated(7);      // Late factory request.
+        open(0,0); load=1; tick(); load=0; start=1; tick(); start=0; #1;
+        if (verify || app || can_start) $fatal(1,"start before staging");
+        // A device that is not Locked reports a fault before any load.
+        {mem[2],mem[1],mem[0]}={28'd0,~34'd3,34'd3}; mem[6]=2;
+        cold=0; tick(); cold=1;
+        while (failure==0) tick();
+        if (!fault || rom || app || ready) $fatal(1,"lifecycle fault");
+        {mem[2],mem[1],mem[0]}=saved[95:0]; mem[6]=saved[127:96];
+        // No permission before loading closes every output without a fault.
+        open(0,0); grant=0; #1;
+        if (rom || ready || fault) $fatal(1,"idle revocation");
+        grant=1;
+    endtask
+    // Abort or warm reset drops a locked image. The next load must replace it.
+    task automatic replace_image(input bit use_abort);
+        stage(0,1,2);
+        if (use_abort) abort_req=1; else warm=0;
+        read_req=1; #1; if (denied) $fatal(1,"denial during reset");
+        read_req=0; #1; if (rom || app || staged || valid || fault) $fatal(1,"abort isolation");
+        tick(); abort_req=0; warm=1; rescue=0;
+        while (!ready && !fault) tick();
+        if (fault || staged || length!==0) $fatal(1,"stale window");
+        load=1; tick(); load=0; #1;
+        while (!staged && !fault) tick();
+        if (fault || source!==1 || length!==Words) $fatal(1,"abort reload");
+        read_req=1; fetch=0; offset=0; tick();
+        if (!valid || word_out!==32'h2000) $fatal(1,"stale image after abort");
+        read_req=0; tick();
     endtask
     initial begin
         mem[6]=2;
@@ -126,9 +183,10 @@ module tb_rot_combined;
         if (minimum!==5 || writes!=0) $fatal(1,"lost policy");
         pmp=0; tick();
         if (app || valid || !fault) $fatal(1,"PMP loss");
+        device.abort_cut=1; misuse(); replace_image(1); replace_image(0); device.abort_cut=0;
         stage(0,0,1); version=3; verdict=1; tick();
         if (app || !fault || failure!=6) $fatal(1,"rollback");
-        $display("PASS: combined factory isolation, recovery, SPI install, policy commit, cold boot, PMP and rollback");
+        $display("PASS: combined factory isolation, recovery, SPI install, policy commit, cold boot, PMP, misuse, abort and rollback");
         $finish;
     end
     initial #10000000 $fatal(1,"combined timeout");

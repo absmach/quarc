@@ -90,6 +90,11 @@ module quarc_policy_otp #(
             if ($past(!por_ni)) assert(phase == Drain);
             if ($past(error_o)) assert(phase == Failed);
             if ($past(!client_live_i)) assert(phase == Drain || phase == Failed);
+            if ($past(!live || (phase == Idle && available))) assert(elapsed == 0);
+            if ($past(live && phase != Idle && phase != Failed)) begin
+                if ($past(&elapsed)) assert(phase == Failed);
+                else if (live && phase != Failed) assert(elapsed == $past(elapsed) + 1'b1);
+            end
             if (active && writing)
                 assert(slot != 0 && payload[31:0] != 0 && payload[63:32] == ~payload[31:0]);
             if (phase == Program || phase == Burn || phase == Verify || phase == Check)
