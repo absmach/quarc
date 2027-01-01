@@ -52,17 +52,16 @@ module ntt
   assign addr  = bus_req ? bus_addr  : c_addr;
   assign wdata = bus_req ? bus_wdata : c_wdata;
 
-  logic ctrl_wr, coeff_wr, coeff_rd;
+  logic ctrl_wr, coeff_wr, coeff_rd, busy;
   assign ctrl_wr  = req &&  we && (addr == RegCtrl);
-  assign coeff_wr = req &&  we && (addr == RegCoeff);
-  assign coeff_rd = req && !we && (addr == RegCoeff);
+  // Ignored while busy, including the cycle in which an operation starts.
+  assign coeff_wr = req &&  we && (addr == RegCoeff) && !busy;
+  assign coeff_rd = req && !we && (addr == RegCoeff) && !busy;
 
-  logic       core_busy, core_done, start_q, done_q, coeff_rd_q;
+  logic       core_busy, core_done, start_q, done_q;
   ntt_op_e    op_q;
   logic [8:0] wr_ptr_q, rd_ptr_q;
   coeff_t     rdata;
-  logic       busy;
-
   assign busy = core_busy | start_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -72,13 +71,12 @@ module ntt
       op_q       <= OpNone;
       wr_ptr_q   <= '0;
       rd_ptr_q   <= '0;
-      coeff_rd_q <= 1'b0;
     end else begin
       start_q    <= 1'b0;
-      coeff_rd_q <= coeff_rd;
       if (core_done)  done_q   <= 1'b1;
       if (coeff_wr)   wr_ptr_q <= wr_ptr_q + 9'd1;
-      if (coeff_rd_q) rd_ptr_q <= rd_ptr_q + 9'd1;
+      // Move with the request. The next read may follow on the next clock.
+      if (coeff_rd)   rd_ptr_q <= rd_ptr_q + 9'd1;
       if (ctrl_wr) begin
         wr_ptr_q <= '0;
         rd_ptr_q <= '0;

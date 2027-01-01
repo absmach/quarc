@@ -153,6 +153,26 @@ SRC_drbg-collect  := $(KECCAK) rtl/drbg.sv tb/tb_drbg_collect.sv
 UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boot mldsa-recovery mldsa-rotation mldsa-verify mldsa-edges managed-kem key-anchor otp-kem key-fram fram-cleanup persistent-kem gcm gcm-random x25519 session packets handshake channel key-record retained-kue retained-slot policy-store lifecycle rollback kem-entropy kem-sponge kem-private kue mlkem-masked keccak keccak-c2 keccak-masked mask-prng sha3-masked bus sha3 sha3-sweep drbg trng timer uart kem-gate ntt ntt-c ntt-rand sampling \
               shake-sampler mlkem-codec mlkem-util mlkem
 
+# Random traffic against independent Python models. cocotb comes with the OSS CAD Suite.
+RANDOM_SEEDS ?= 1 2 3
+RANDOM_RUN = tabbypy3 tb/random/run.py $(1) --top $(1) $(addprefix --seed ,$(RANDOM_SEEDS))
+.PHONY: test-random test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+test-random: test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+test-random-kue: $(KUE_SV)
+	$(call RANDOM_RUN,kue) -GPairs=8 $^
+test-random-kue-compact: $(KUE_SV)
+	$(call RANDOM_RUN,kue) -GPairs=8 -GOmitSlotZero=1 $^
+build/random-rom.hex: | build
+	python3 -c "import random; print(*('%08x' % random.getrandbits(32) for _ in range(8192)), sep='\n')" >$@
+# The fast UART keeps its bytes short. The testbench loops its pins back.
+test-random-bus: export ROM = $(abspath build/random-rom.hex)
+test-random-bus: $(filter-out rtl/top.sv rtl/clock_gen.sv rtl/policy_store.sv rtl/boot_guard.sv rtl/rollback.sv,$(SYS_SV)) $(NTT_SV) rtl/kem_ntt.sv $(KMASK_SV) | rtl/ntt_zetas.vh build/random-rom.hex
+	$(call RANDOM_RUN,quarc_bus) -DQUARC_SIM -GCLK_FREQ=921600 '-GBOOT_ROM_FILE="$(ROM)"' $^
+# Full-size keys: a short run for the addresses.
+test-random-kue-full: export OPERATIONS = 60
+test-random-kue-full: $(KUE_SV)
+	$(call RANDOM_RUN,kue) $^
+
 .SECONDEXPANSION:
 $(addprefix sim-,$(UNIT_TESTS) drbg-collect): sim-%: $$(SRC_$$*) $(KAT_VEC) | build
 	$(call run-sim,$*,tb_$(subst -,_,$*),$(UNIT_FLAGS) $(SRC_$*))

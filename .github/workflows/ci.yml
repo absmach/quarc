@@ -45,7 +45,8 @@ jobs:
       - run: make -k -j$(nproc) test-units SHARD=${{ matrix.shard }}/4 SIM=icarus
 
   soc:
-    runs-on: ubuntu-24.04
+    # The signing checks need ML-DSA, which OpenSSL has from version 3.5.
+    runs-on: ${{ matrix.name == 'signing' && 'ubuntu-26.04' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -98,6 +99,15 @@ jobs:
       - run: make -k -j${{ matrix.jobs }} ${{ matrix.tests }} CROSS=riscv64-unknown-elf-
       - if: ${{ !cancelled() }}
         run: scripts/check_ibex.sh --built
+
+  # New seeds on every run. The log prints each seed, so a failure can be repeated.
+  random:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tools
+      - run: make -k -j$(nproc) test-random RANDOM_SEEDS="1 2 $GITHUB_RUN_NUMBER"
 
   formal:
     runs-on: ubuntu-24.04

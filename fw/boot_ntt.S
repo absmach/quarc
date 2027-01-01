@@ -1,7 +1,7 @@
 // boot_ntt.S - Phase 3 firmware test
-// Fills the NTT engine with all-ones, runs the forward NTT, then the inverse
+// Fills the NTT engine with 0..255, runs the forward NTT, then the inverse
 // NTT in place (the forward result stays in the engine's own RAM), verifies
-// the round-trip restores all-ones, and prints "NTT OK\r\n" or "NTT FAIL\r\n".
+// the round-trip restores every value, and prints "NTT OK\r\n" or "NTT FAIL\r\n".
 
 #include "pmp.h"
 
@@ -25,10 +25,16 @@ _start:
     li      s0, NTT_BASE
     li      s1, UART_BASE
 
-    // ---- load all-ones polynomial (256 coefficients of 1)
-    li      t0, 256
-    li      t1, 1
+    // ---- load coefficients 0, 1, ... 255. Distinct values show a lost
+    // or repeated coefficient. Adjacent stores and loads are the closest
+    // spacing that firmware can request.
+    li      t0, 128
+    li      t1, 0
+    li      t2, 1
 1:  sw      t1, NTT_COEFF(s0)
+    sw      t2, NTT_COEFF(s0)
+    addi    t1, t1, 2
+    addi    t2, t2, 2
     addi    t0, t0, -1
     bnez    t0, 1b
 
@@ -42,14 +48,27 @@ _start:
     sw      a0, NTT_CTRL(s0)
     jal     ra, wait_ntt
 
-    // ---- read back; verify every coefficient == 1
-    li      t0, 256
+    // ---- read back; verify every coefficient
+    li      t0, 0
     li      t4, 0
+    li      a1, 256
 2:  lw      t1, NTT_COEFF(s0)
-    addi    t1, t1, -1
+    lw      t2, NTT_COEFF(s0)
+    lw      t3, NTT_COEFF(s0)
+    lw      t5, NTT_COEFF(s0)
+    sub     t1, t1, t0
+    addi    t2, t2, -1
+    sub     t2, t2, t0
+    addi    t3, t3, -2
+    sub     t3, t3, t0
+    addi    t5, t5, -3
+    sub     t5, t5, t0
     or      t4, t4, t1
-    addi    t0, t0, -1
-    bnez    t0, 2b
+    or      t4, t4, t2
+    or      t4, t4, t3
+    or      t4, t4, t5
+    addi    t0, t0, 4
+    bne     t0, a1, 2b
     beqz    t4, ok
 
     // "NTT FAIL\r\n"

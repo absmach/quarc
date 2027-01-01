@@ -389,7 +389,9 @@ The [security comparison](security-comparison.md) tracks wider design gaps.
 - [x] Move the low-part check to workspace readback in the
   [combined ULX3S fixture](guides/ulx3s-crypto.md#signing-image-timing).
   Explicit wipe, policy revocation and fault tests passed.
-- [ ] Route the combined signing design with stock Ibex at 25 MHz.
+- [x] Route the combined signing board design with stock Ibex at 25 MHz
+  (26.98 MHz, seed 1).
+- [ ] Route the variant with request authentication with stock Ibex.
 - [ ] Run the KEM and signing fixture on a physical ULX3S and record the
   image checksum, board revision, LED sequence and time to completion.
 - [x] Connect a [one-shot authenticated supervisor](managed-sign.md#one-shot-authenticated-signing)

@@ -24,13 +24,18 @@ parameters.
 | ML-KEM, ML-DSA, AES/X25519/DRBG | Reviewed. See the [review record](crypto-verification.md) |
 | SE and bus | Reviewed. See the [review record](se-verification.md) |
 
+## Phase 2 progress
+
+Key slots and the SoC bus have [random tests](random-tests.md). Sessions,
+packets, the command mailbox and the RoT policy are next.
+
 ## Open items
 
 - **SE area with `SecureIbex`.** The SE host build now uses it, which doubles
   the processor. The SKY130 layouts predate this and must be repeated. Memory
   and bus data have no end-to-end integrity yet. That is phase 3.
-- **Signing FPGA timing.** The 25 MHz signing routes used a modified PMP
-  comparator that has been removed. They must be measured again.
+- **Signing FPGA timing.** The signing board design meets 25 MHz with stock
+  Ibex (26.98 MHz). The variant with request authentication is not routed yet.
 - **Bugs that tests missed.** A random run injected 60 RTL bugs in 10
   modules and the tests caught 54. `tb_mldsa_edges` now covers the two in
   the ML-DSA verifier, and the TRNG and masked sampler tests cover theirs.

@@ -59,7 +59,7 @@ reconfiguration clears lifecycle. Persistent storage remains necessary.
 | 0x00 | W | Bits 6–4 select a slot. Bits 3–0 request decapsulation (1), key generation (2) or encapsulation (5, slot field zero). All other bits must be zero. |
 | 0x04 | R | Bits 0–4 are ready, done, rejected, limit reached and busy respectively. |
 | 0x14 | R | Selected slot's limit in bits 31–16 and flags in bits 3–0. Invalid slots read zero. |
-| 0x18 | R | Successful decapsulations for the selected slot. Invalid slots read zero. |
+| 0x18 | R | Accepted decapsulations for the selected slot, including aborted ones. Invalid slots read zero. |
 | 0x1c | W | Bit 0 enables completion interrupts. Bit 1 enables rejection and limit interrupts. |
 | 0x20 | W | Next ciphertext word for decapsulation |
 | 0x24 | R | Next generated public key word |

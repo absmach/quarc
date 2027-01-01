@@ -31,6 +31,7 @@ module tb_ntt;
     );
 
     integer failures = 0;
+    reg     burst = 0;
     integer tests    = 0;
     integer k;
     reg [31:0] status;
@@ -104,6 +105,14 @@ module tb_ntt;
         begin
             bus_write(8'h00, {29'b0, op});                    // set op (go=0)
             bus_write(8'h00, {27'b0, 1'b1, 1'b0, op});         // go [4]
+            // Ignored while busy: on the start clock and later. The result
+            // and both pointers, which start at zero, must not change.
+            bus_req = 1'b1; bus_we = 1'b1; bus_addr = 8'h08; bus_wdata = 32'h5a5;
+            @(negedge clk);
+            bus_we = 1'b0;
+            @(negedge clk);
+            bus_req = 1'b0;
+            bus_write(8'h08, 32'h123);
             wait_done;
         end
     endtask
@@ -112,10 +121,22 @@ module tb_ntt;
         reg [31:0] v;
         integer i;
         begin
+            // Alternate between spaced reads and one read on every clock.
+            burst = !burst;
+            if (burst) @(negedge clk);
             for (i = 0; i < 256; i = i + 1) begin
-                bus_read(8'h08, v);
+                if (!burst) bus_read(8'h08, v);
+                else begin
+                    bus_req = 1'b1; bus_we = 1'b0; bus_addr = 8'h08;
+                    @(negedge clk);
+`ifdef QUARC_SE_SKY130
+                    #4;
+`endif
+                    v = bus_rdata;
+                end
                 got[i] = v[11:0];
             end
+            bus_req = 1'b0;
         end
     endtask
 

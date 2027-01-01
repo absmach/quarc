@@ -10,8 +10,11 @@ uses a fixed internal client. An explicit wipe stops the deadline counter
 and blocks outputs through the service wipe input while retaining the
 owner grant. Independent authorization loss still triggers denial.
 
-The combined Crypto reference SoC has no routed 25 MHz result with the
-unmodified Ibex. Earlier passing routes used a modified PMP comparator.
+The ULX3S signing board design, which contains the combined Crypto SoC, routed
+at **26.98 MHz** with the unmodified Ibex: 2.94 ns of slack at 25 MHz, 69,468
+logic cells (83%), 95 block RAMs and seed 1. Run `make
+timing-ulx3s-crypto-sign` to repeat it. The variant with request
+authentication has not been routed again.
 
 ## SHAKE configurations
 
@@ -390,8 +393,9 @@ Across iterations 600 through 697, nets starting with `u_ibex` or
 #### Stock Ibex timing
 
 Quarc builds only the unmodified Ibex release. Earlier measurements of
-this profile used a modified PMP comparator and no longer apply. Routed
-timing with stock Ibex has not been measured.
+this profile used a modified PMP comparator and no longer apply. This
+authenticated profile has not been routed with stock Ibex. The board design
+without request authentication meets 25 MHz, as stated at the top.
 
 Run `make timing-auth-fetch` for the 25 MHz out-of-context check.
 Only a successful route publishes `build/route2/auth/report.json`.

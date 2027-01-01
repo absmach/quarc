@@ -13,6 +13,7 @@ The [RoT design record](rot-design-record.md) tracks the rationale and recovery 
 | [key-verification.md](key-verification.md) | Key storage review record |
 | [crypto-verification.md](crypto-verification.md) | Crypto review record |
 | [se-verification.md](se-verification.md) | SE and bus review record |
+| [random-tests.md](random-tests.md) | Random tests against Python models |
 | [crypto-random.md](crypto-random.md) | Private SHA-256 conditioner, HMAC_DRBG and FPGA evaluation |
 | [crypto-first.md](crypto-first.md) | RoT, Crypto and software work without hardware, then physical qualification |
 | [managed-sign.md](managed-sign.md) | Volatile ML-DSA-65 signing, one-shot request authentication, FPGA measurements and optional Crypto SoC integration |

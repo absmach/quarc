@@ -1,0 +1,29 @@
+# Random tests
+
+`make test-random` drives blocks with random traffic and compares every reply
+with a Python model written from the documentation. The tests use cocotb on
+Verilator. Both come with the OSS CAD Suite, so nothing else is needed.
+
+| Test | What runs |
+|---|---|
+| `test-random-kue` | Key slot commands, transfers and bus reads. Aborts, early completions, stalls and resets arrive in every phase |
+| `test-random-kue-compact` | The same without slot zero, as the SE uses it |
+| `test-random-kue-full` | A short run with full-size keys |
+| `test-random-bus` | Nine programs share the bus: RAM, ROM, SHA-3, NTT, UART, timer, boot and lifecycle registers, and illegal addresses. Requests arrive back to back. The platform policy and reset change at random |
+
+Each test lists the situations it must reach and fails if one is missing. Set
+`RANDOM_SEEDS="5 6"` to choose seeds. CI uses two fixed seeds and a new one on
+every run. The log names the seed, so a failure can be repeated.
+
+## Found
+
+- **NTT reads on consecutive clocks returned a coefficient twice.** The read
+  position moved one clock late. The bus allows such requests, but four adjacent
+  loads on our Ibex never produced one in simulation, so existing firmware
+  was not affected.
+- **NTT accesses while busy moved the position**, although the data was
+  ignored as documented.
+
+`tb_ntt` now checks both directly. In the key slots, bug injection made 169
+single-operator changes and the random test alone caught 152. The others are
+reset values, redundant conditions and two checks that were added afterwards.

@@ -1,7 +1,7 @@
 // tb_ntt_soc.sv - SoC-level NTT test
 //
 // Boots the full SoC with the boot_ntt firmware (fills the NTT engine with
-// all-ones, runs forward + inverse NTT through the MMIO at 0x1000_0800, and
+// 0..255, runs forward + inverse NTT through the MMIO at 0x1000_0800, and
 // verifies the round-trip) and checks the UART for "NTT OK\r\n".
 
 `timescale 1ns/1ps
