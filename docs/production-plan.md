@@ -26,9 +26,49 @@ parameters.
 
 ## Phase 2 progress
 
-Key slots, sessions, packets, the host mailbox, RoT boot decision, RoT policy
-storage, the DRBG and the SoC bus have [random tests](random-tests.md). The
-signing channel is next.
+Work proceeds in this order.
+
+| Step | Done when | State |
+|---|---|---|
+| Random tests per block | Key slots, sessions and packets, host mailbox, RoT boot decision, RoT policy storage, DRBG, SoC bus and signing channel each run against a model. See [random tests](random-tests.md) | All but the signing channel |
+| Bug injection | Every missed bug in these blocks is caught by another test or proof, or explained | Running |
+| Coverage | Line and branch coverage is measured per block, targets are set and each gap is tested or explained | Open |
+| Edge-case vectors | Our vectors are compared with the public NIST and Wycheproof sets and missing cases are added | Open |
+| Whole-SE resets | Resets, aborts and alarms hit the complete SE with its processor at random times | Open |
+| Closing report | This page links the results and lists what remains | Open |
+
+## Next phases
+
+**3. Security hardening.** Probably the largest design phase. The chip will grow.
+
+- Inject faults into every security decision and duplicate the critical checks.
+- Give state machines encodings that detect a flipped bit.
+- Mask ML-DSA, AES and X25519. ML-KEM is masked already.
+- Protect memory and bus data from end to end.
+- Repeat the SE layouts with `SecureIbex`.
+- Needed: agreement on the extra area.
+
+**4. FPGA.** Needs the signing design with request authentication to route at
+25 MHz first.
+
+- Bring up a board, then run long soak tests and real power cuts.
+- Capture entropy from the real noise source.
+- Measure power traces for leakage at an agreed trace count.
+- Needed: a board and measurement equipment.
+
+**5. Chip readiness.**
+
+- Choose the process, memories, OTP and entropy source.
+- Add scan and memory self-test.
+- Close timing and routing, then run gate-level simulation and full signoff.
+- Needed: foundry and IP choices, and a budget.
+
+**6. Independent proof.**
+
+- Outside security review, test chip and lab evaluation.
+- Needed: a reviewer, a lab and funding.
+
+Choosing the board and measurement equipment early avoids waiting before phase 4.
 
 ## Open items
 
@@ -36,7 +76,9 @@ signing channel is next.
   the processor. The SKY130 layouts predate this and must be repeated. Memory
   and bus data have no end-to-end integrity yet. That is phase 3.
 - **Signing FPGA timing.** The signing board design meets 25 MHz with stock
-  Ibex (26.98 MHz). The variant with request authentication is not routed yet.
+  Ibex (26.98 MHz). The first routing attempt with request
+  authentication is not converging, so that variant may need layout or logic
+  changes before phase 4.
 - **Bugs that tests missed.** A random run injected 60 RTL bugs in 10
   modules and the tests caught 54. `tb_mldsa_edges` now covers the two in
   the ML-DSA verifier, and the TRNG and masked sampler tests cover theirs.
