@@ -188,6 +188,44 @@ test-random-kue-full: export OPERATIONS = 60
 test-random-kue-full: $(KUE_SV)
 	$(call RANDOM_RUN,kue) $^
 
+# Public edge-case vectors. Downloads pinned files only when missing.
+WYCHEPROOF := x25519 gcm verify sign kem
+WTOP_x25519 := tb_x25519
+WTOP_gcm := tb_gcm_random
+WTOP_verify := tb_mldsa_verify
+WTOP_sign := tb_mldsa_sign_vectors
+WTOP_kem := tb_kem_acvp
+WSRC_x25519 = $(SRC_x25519)
+WSRC_gcm = $(SRC_gcm-random)
+WSRC_verify = $(SRC_mldsa-verify)
+WSRC_sign = $(MLDSA_SIGN) tb/tb_mldsa_sign_vectors.sv
+WSRC_kem = $(NTT_SV) rtl/kem_ntt.sv $(KMASK_SV) $(KEM_SV) tb/tb_kem_acvp.sv
+WYCHEPROOF_JOBS ?= 4
+.PHONY: test-wycheproof wycheproof-vectors $(addprefix test-wycheproof-,$(WYCHEPROOF))
+test-wycheproof: $(addprefix test-wycheproof-,$(WYCHEPROOF))
+wycheproof-vectors:
+	python3 scripts/wycheproof.py
+$(addprefix test-wycheproof-,$(WYCHEPROOF)): test-wycheproof-%: wycheproof-vectors rtl/ntt_zetas.vh rtl/crypto/mldsa_zetas.mem
+	@mkdir -p build/vl/wycheproof-$*
+	verilator --binary --timing --assert -j 2 -O3 -Wno-fatal -Wno-lint -Wno-style -CFLAGS -O2 -DQUARC_SIM -Irtl \
+		--top-module $(WTOP_$*) -Mdir build/vl/wycheproof-$* $(WSRC_$*) >build/wycheproof/$*.build.log
+	ls build/wycheproof/$*.[0-9] | xargs -P $(WYCHEPROOF_JOBS) -n 1 scripts/run_vectors.sh build/vl/wycheproof-$*/V$(WTOP_$*)
+
+# Lines and branches of the design that the tests reach. Every test runs as
+# usual, with scripts/coverage ahead of the real simulators. See docs/coverage.md.
+COVERAGE_ROT := $(addprefix test-rot-,anchors provision retire maintenance storage image slots managed health fallback powercut repair platform nor combined) \
+                $(addprefix test-policy-,counter otp fram media nvm init)
+COVERAGE_TESTS ?= $(addprefix test-,$(UNIT_TESTS)) test-random test-rot $(COVERAGE_ROT) test-crypto-mailbox test-crypto-random \
+                  test-se-admission test-se-alert test-sign-supervisor
+.PHONY: coverage coverage-run
+coverage-run: export COVERAGE_DIR = $(abspath build/coverage)
+coverage-run: export PATH := $(abspath scripts/coverage):$(PATH)
+coverage-run:
+	mkdir -p $(COVERAGE_DIR)
+	$(MAKE) -k $(COVERAGE_TESTS) SIM=verilator RANDOM_SEEDS=1
+coverage: coverage-run
+	python3 scripts/coverage_report.py build/coverage
+
 .SECONDEXPANSION:
 $(addprefix sim-,$(UNIT_TESTS) drbg-collect): sim-%: $$(SRC_$$*) $(KAT_VEC) | build
 	$(call run-sim,$*,tb_$(subst -,_,$*),$(UNIT_FLAGS) $(SRC_$*))

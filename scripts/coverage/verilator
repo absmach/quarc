@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Stands in for verilator, iverilog and vvp during `make coverage`.
+
+Complete simulations are built with Verilator and count the lines and branches
+they run. Other calls go to the real tool. The counts land in $COVERAGE_DIR.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+here = Path(__file__).absolute().parent
+tool, args = Path(sys.argv[0]).name, sys.argv[1:]
+path = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if Path(p or ".").absolute() != here)
+real = shutil.which(tool, path=path)
+
+
+def option(name):
+    return args[args.index(name) + 1] if name in args else None
+
+
+def wrap(binary, script):
+    """Write a script that runs the simulation with its own result file."""
+    label = re.sub(r"\W+", "-", str(script))
+    script.write_text(f'#!/bin/sh\nexec "{binary}" "$@" "+verilator+coverage+file+$COVERAGE_DIR/{label}-$$.dat"\n')
+    script.chmod(0o755)
+
+
+if tool == "vvp":
+    target = Path(next(a for a in args if not a.startswith("-")))
+    if target.read_bytes()[:9] == b"#!/bin/sh":
+        os.execv(target.absolute(), [str(target), *args[args.index(str(target)) + 1:]])
+elif tool == "iverilog" and option("-o"):
+    out, top, rest, skip = Path(option("-o")), option("-s"), [], False
+    for i, a in enumerate(args):
+        if skip or a.startswith("-g"):
+            skip = False
+        elif a in ("-o", "-s"):
+            skip = True
+        elif a in ("-D", "-I"):
+            rest.append(a + args[i + 1])
+            skip = True
+        else:
+            rest.append(a)
+    folder = Path("build/coverage-vl") / out.stem
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run([shutil.which("verilator", path=path), "--binary", "--timing", "--assert", "-j", "1", "--coverage-line", "--coverage-branch",
+                    "-Wno-fatal", "-Wno-lint", "-Wno-style", "-Wno-TIMESCALEMOD", "-CFLAGS", "-O1",
+                    "--top-module", top, "-Mdir", str(folder), *rest], check=True)
+    wrap((folder / f"V{top}").absolute(), out)
+    sys.exit()
+elif tool == "verilator" and ("--binary" in args or "--build" in args):
+    subprocess.run([real, "--coverage-line", "--coverage-branch", *args], check=True)
+    binary = Path(option("-Mdir") or "obj_dir") / (option("-o") or "V" + option("--top-module"))
+    if binary.exists():
+        kept = binary.with_name(binary.name + ".real")
+        binary.replace(kept)
+        wrap(kept.absolute(), binary)
+    sys.exit()
+os.execv(real, [tool, *args])

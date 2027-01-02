@@ -17,7 +17,9 @@ module tb_gcm_random;
     integer fd, cases, alen, size, id, n;
     logic [255:0] k;
     logic [95:0] nonce;
-    logic [127:0] tag, first, second, aad [0:15], data [0:31], cipher [0:31];
+    string vectors;
+    logic public_cases;
+    logic [127:0] wrong, tag, first, second, aad [0:255], data [0:255], cipher [0:255];
     task tick; @(negedge clk); endtask
     task feed(input logic header, input integer count, input logic dec, input integer flip);
         for (n=0;n<count;n=n+16) begin
@@ -35,6 +37,7 @@ module tb_gcm_random;
             key=k; iv=nonce; decrypt=dec; aad_bytes=alen[15:0]; data_bytes=size[15:0];
             expected_tag=dec ? tag : 0;
             if (bad==0) expected_tag[id%128]=!expected_tag[id%128];
+            if (bad==2) expected_tag=wrong;
             start=1; tick(); start=0;
             feed(1,alen,dec,-128); feed(0,size,dec,bad==1 ? 127-(id*37)%((size>16 ? 16 : size)*8) : -128);
             out_ready=1; left=size;
@@ -56,11 +59,16 @@ module tb_gcm_random;
         end
     endtask
     initial begin
-        fd=$fopen("tb/vectors/gcm_random.mem","r");
+        // Files of public vectors add a wrong tag, or zero, to each header.
+        public_cases=$value$plusargs("vectors=%s",vectors);
+        if (!public_cases) vectors="tb/vectors/gcm_random.mem";
+        fd=$fopen(vectors,"r");
         if (!fd || $fscanf(fd,"%d",cases)!=1) $fatal(1,"vectors");
         repeat (3) tick(); rst_n=1;
         for (id=0;id<cases;id=id+1) begin
             if ($fscanf(fd,"%d %d %h %h %h",alen,size,k,nonce,tag)!=5) $fatal(1,"header");
+            wrong=0;
+            if (public_cases && $fscanf(fd,"%h",wrong)!=1) $fatal(1,"wrong tag");
             for (n=0;n<alen;n=n+16) begin
                 if ($fscanf(fd,"%h",first)!=1) $fatal(1,"aad");
                 aad[n/16]=first;
@@ -71,8 +79,9 @@ module tb_gcm_random;
             end
             run(0,-1); run(1,-1); run(1,0);
             if (size>0) run(1,1);
+            if (wrong!=0) run(1,2);
         end
-        $display("PASS: %0d random AES-256-GCM cases",cases);
+        $display("PASS: %0d AES-256-GCM cases from %s",cases,vectors);
         $finish;
     end
     initial #400000000 $fatal(1,"TIMEOUT");

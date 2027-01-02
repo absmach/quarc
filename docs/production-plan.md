@@ -31,9 +31,9 @@ Work proceeds in this order.
 | Step | Done when | State |
 |---|---|---|
 | Random tests per block | Key slots, sessions and packets, host mailbox, RoT boot decision, RoT policy storage, DRBG, SoC bus and signing channel each run against a model. See [random tests](random-tests.md) | Done |
-| Bug injection | Every missed bug in these blocks is caught by another test or proof, or explained | Running |
-| Coverage | Line and branch coverage is measured per block, targets are set and each gap is tested or explained | Open |
-| Edge-case vectors | Our vectors are compared with the public NIST and Wycheproof sets and missing cases are added | Open |
+| Bug injection | Every missed bug in these blocks is caught by another test or proof, or explained. See [results](random-tests.md#bug-injection) | Four handshake changes left |
+| Coverage | Line and branch coverage is measured per block, targets are set and each gap is tested or explained. See [coverage](coverage.md) | Measured in part, gaps open |
+| Edge-case vectors | Our vectors are compared with the public NIST and Wycheproof sets and missing cases are added. See [public vectors](random-tests.md#public-edge-cases) | Done |
 | Whole-SE resets | Resets, aborts and alarms hit the complete SE with its processor at random times | Open |
 | Closing report | This page links the results and lists what remains | Open |
 

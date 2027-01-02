@@ -13,6 +13,7 @@ from hashlib import sha256, shake_256
 
 import cocotb
 from cocotb.clock import Clock
+from cocotb.utils import get_sim_steps, get_sim_time
 from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge
 
 from aesgcm import blocks
@@ -57,6 +58,7 @@ class Bench:
         self.levels = {}
         self.exchange, self.verifier = dut.handshake.agreement, dut.handshake.verifier
         self.flags = dut.status.flags
+        self.clock, self.started = get_sim_steps(10, "ns"), 0
         self.limit = 2 ** int(dut.TimeoutBits.value) - 1
         self.packet_limit = 2 ** int(dut.PacketTimeoutBits.value) - 1
         self.phase, self.plan, self.todo, self.wrongs, self.silent = "idle", None, [], [], []
@@ -445,6 +447,20 @@ class Bench:
                     self.heard_last = len(self.heard)
                 self.heard.append(int(v.octet.value))
 
+    async def rest(self):
+        """Idle until about the clock where the last packet would have expired."""
+        now = get_sim_time("step") // self.clock
+        left = self.started + self.packet_limit - now + random.choice((-2, -1, 0, 1, 20))
+        if left < 2:
+            return
+        self.drive({"raw_valid": 0})
+        lost = FallingEdge(self.dut.connected)
+        first = await First(ClockCycles(self.dut.clk, left), lost)
+        assert first is not lost and int(self.dut.connected.value), "idle session closed"
+        assert not int(self.dut.error.value), "idle session reported an error"
+        await FallingEdge(self.dut.clk)
+        self.cover["packet", "after a rest"] += 1
+
     async def packet(self, keys):
         """One application packet, its deadline or its cancellation."""
         reading = random.getrandbits(1)
@@ -465,6 +481,7 @@ class Bench:
         handle = self.handles + (kind == "handle")
         s = await self.step(start=1, decrypt=reading, requested_handle=handle, rx_iv=serial, expected_tag=tag,
                             aad_bytes=len(aad), data_bytes=len(body))
+        self.started = get_sim_time("step") // self.clock
         assert s["handle"] == self.handles, "handle"
         denied = kind in ("handle", "replay")
         assert s["issued"] == (not reading and not denied)
@@ -549,6 +566,8 @@ class Bench:
             for _ in range(random.choice((1, 3, 12))):
                 for _ in range(random.choice((0, 5))):
                     await self.step()
+                if self.plan is None and random.random() < 0.6:
+                    await self.rest()
                 await self.packet(keys)
             self.plan = ("connected", "close", 1)
             await self.step()
@@ -565,7 +584,7 @@ class Bench:
 def goals():
     want = {("cut", p, c) for p in PHASES for c in CUTS} | {("wrong", w) for w in WRONG}
     want |= {("silence", p) for p in SILENT} | {("exchange", "connected")}
-    return want | {("packet", k) for k in ("sent", "received", "abort", "deadline", "handle", "replay")}
+    return want | {("packet", k) for k in ("sent", "received", "abort", "deadline", "handle", "replay", "after a rest")}
 
 
 @cocotb.test()

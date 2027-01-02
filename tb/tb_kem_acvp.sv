@@ -4,9 +4,11 @@
 `default_nettype none
 `timescale 1ns/1ps
 module tb_kem_acvp;
-    localparam integer Cases=70, Words=994;
+    localparam integer Words=994;
+    integer cases;
+    string file;
     localparam integer Seed=2, Ek=18, Ct=314, K=586, Coeff=594, Z=978, Hash=986;
-    logic [31:0] vectors[0:Cases*Words-1];
+    logic [31:0] vectors[];
     logic clk=0, rst_n=0, start=0, wipe=0, keygen=0, encaps=0;
     logic pk_we=0, ct_we=0;
     logic [8:0] addr=0;
@@ -64,8 +66,11 @@ module tb_kem_acvp;
     endtask
 
     initial begin
-        $readmemh("build/acvp/kem.mem",vectors);
-        for (int n=0;n<Cases;n++) begin
+        if (!$value$plusargs("vectors=%s",file)) file="build/acvp/kem.mem";
+        if (!$value$plusargs("cases=%d",cases)) cases=70;
+        vectors=new[cases*Words];
+        $readmemh(file,vectors);
+        for (int n=0;n<cases;n++) begin
             logic [31:0] op;
             logic injecting;
             base=n*Words;
@@ -116,9 +121,9 @@ module tb_kem_acvp;
                         if ((session0[32*j+:32]^session1[32*j+:32]) !== vectors[base+K+j])
                             $fatal(1,"session tcId %0d",tc);
             end
-            $display("ACVP %0d/%0d tcId %0d",n+1,Cases,tc);
+            $display("%0d/%0d tcId %0d",n+1,cases,tc);
         end
-        $display("PASS: 70 NIST ML-KEM-768 engine samples");
+        $display("PASS: %0d ML-KEM-768 engine cases from %s",cases,file);
         $finish;
     end
 endmodule

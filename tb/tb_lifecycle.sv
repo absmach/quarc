@@ -126,9 +126,12 @@ module lifecycle_case #(parameter bit DirectRma=0) (output logic done);
         #1;
         if ({fault,allowed,wipe_req} !== 3'b101) $fatal(1,"FAIL: invalid code");
         @(negedge clk);
+        // The fault stays although the code is valid again.
+        force dut.code = 8'haa;
+        #1;
         release dut.code;
         warm_reset(3);
-        if (fault !== 1) $fatal(1,"FAIL: fault not retained");
+        if ({fault,allowed,wipe_req} !== 3'b101) $fatal(1,"FAIL: fault not retained");
         done=1;
     end
 endmodule

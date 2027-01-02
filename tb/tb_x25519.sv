@@ -7,6 +7,7 @@ module tb_x25519;
     logic [255:0] scalar, peer, k, u, expected, alice, alice_public;
     wire ready, done, error;
     wire [255:0] public_key, shared;
+    string vectors;
     integer fd, cycles, tests=0;
     logic mode;
     localparam logic [255:0] P = (256'd1 << 255) - 19;
@@ -53,6 +54,15 @@ module tb_x25519;
     initial begin
         repeat (3) tick();
         rst_n=1; scrub();
+        // A file of public vectors replaces the whole built-in test.
+        if ($value$plusargs("vectors=%s",vectors)) begin
+            fd=$fopen(vectors,"r");
+            if (!fd) $fatal(1,"vectors");
+            while ($fscanf(fd,"%d %h %h %h",mode,k,u,expected)==4) check(mode,k,u,expected);
+            if (!$feof(fd) || tests==0) $fatal(1,"fixture");
+            $display("PASS: %0d X25519 cases from %s",tests,vectors);
+            $finish;
+        end
         fd=$fopen("tb/vectors/x25519.mem","r");
         if (!fd) $fatal(1,"vectors");
         for (integer n=0;n<8;n++) begin

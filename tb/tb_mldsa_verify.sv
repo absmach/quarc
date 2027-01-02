@@ -9,12 +9,12 @@ module tb_mldsa_verify;
     wire [255:0] signer_o;
     logic [7:0] packet[0:13707];
     logic external_cases;
-    integer fd, length, cycles=0, started, verdict, number, value;
+    integer fd, length, cycles=0, started=0, verdict, number, value;
     quarc_mldsa_verify dut (.*);
     always #5 clk = !clk;
     always @(posedge clk) begin
         cycles <= cycles + 1;
-        if (cycles > 9000000) $fatal(1,"timeout");
+        if (cycles-started > 1000000) $fatal(1,"timeout");
         if (!verified && signer_o !== 0) $fatal(1,"unqualified signer");
         if (verified && !done) $fatal(1,"unqualified result");
     end
@@ -55,29 +55,51 @@ module tb_mldsa_verify;
         end
         if (!idle || done || verified) $fatal(1,"stale verdict");
     endtask
+    string vectors;
+    task automatic load;
+        verdict=$fgetc(fd);
+        if (verdict!=0 && verdict!=1) $fatal(1,"header");
+        value=$fgetc(fd);
+        context_bytes=value[7:0];
+        value=$fgetc(fd);
+        message_bytes=(value << 8) | $fgetc(fd);
+        length=5261+int'(context_bytes)+message_bytes;
+        if (length>13708) $fatal(1,"length");
+        for (integer i=0;i<length;i++) begin
+            value=$fgetc(fd);
+            if (value<0) $fatal(1,"truncated fixture");
+            packet[i]=value[7:0];
+        end
+    endtask
     initial begin
+        repeat (3) tick();
+        rst_n=1;
+        tick();
+        // A file of public vectors replaces the whole built-in test.
+        if ($value$plusargs("vectors=%s",vectors)) begin
+            integer count;
+            count=0;
+            fd=$fopen(vectors,"rb");
+            if (!fd) $fatal(1,"no fixture");
+            number=$fgetc(fd);
+            while (number!=-1) begin
+                load();
+                run(verdict[0],0,0);
+                count++;
+                number=$fgetc(fd);
+            end
+            if (count==0) $fatal(1,"empty fixture");
+            $display("PASS: %0d ML-DSA-65 verifications from %s",count,vectors);
+            $finish;
+        end
         external_cases=$test$plusargs("openssl");
         if (external_cases) fd=$fopen("build/mldsa-openssl.bin","rb");
         else fd=$fopen("tb/vectors/mldsa65.bin","rb");
         if (!fd) $fatal(1,"no fixture");
-        repeat (3) tick();
-        rst_n=1;
-        tick();
         for (integer test_id=(external_cases ? 1 : 31);test_id<=(external_cases ? 5 : 45);test_id++) begin
             number=$fgetc(fd);
-            verdict=$fgetc(fd);
-            if (number!=test_id || (verdict!=0 && verdict!=1)) $fatal(1,"header");
-            value=$fgetc(fd);
-            context_bytes=value[7:0];
-            value=$fgetc(fd);
-            message_bytes=(value << 8) | $fgetc(fd);
-            length=5261+int'(context_bytes)+message_bytes;
-            if (length>13708) $fatal(1,"length");
-            for (integer i=0;i<length;i++) begin
-                value=$fgetc(fd);
-                if (value<0) $fatal(1,"truncated fixture");
-                packet[i]=value[7:0];
-            end
+            if (number!=test_id) $fatal(1,"header");
+            load();
             run(verdict[0],0,0);
             if (number==1) begin
                 packet[0] ^= 1;
