@@ -26,9 +26,9 @@ parameters.
 
 ## Phase 2 progress
 
-Key slots, sessions, packets, the host mailbox, RoT policy storage and the SoC
-bus have [random tests](random-tests.md). The RoT boot decision, the DRBG and
-the signing channel are next.
+Key slots, sessions, packets, the host mailbox, RoT boot decision, RoT policy
+storage and the SoC bus have [random tests](random-tests.md). The DRBG and the
+signing channel are next.
 
 ## Open items
 

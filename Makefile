@@ -157,12 +157,14 @@ UNIT_TESTS := managed-sign-shared managed-sign mldsa-sign mldsa-keygen mldsa-boo
 RANDOM_SEEDS ?= 1 2 3
 RANDOM_RUN = tabbypy3 tb/random/run.py $(1) --top $(1) $(addprefix --seed ,$(RANDOM_SEEDS)) \
              $(addprefix --extra-seed ,$(RANDOM_EXTRA))
-.PHONY: test-random test-random-policy test-random-mailbox test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
-test-random: test-random-policy test-random-mailbox test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+.PHONY: test-random test-random-rot test-random-policy test-random-mailbox test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
+test-random: test-random-rot test-random-policy test-random-mailbox test-random-packets test-random-bus test-random-kue test-random-kue-compact test-random-kue-full
 test-random-kue: $(KUE_SV)
 	$(call RANDOM_RUN,kue) -GPairs=8 $^
 test-random-kue-compact: $(KUE_SV)
 	$(call RANDOM_RUN,kue) -GPairs=8 -GOmitSlotZero=1 $^
+test-random-rot: $(shell cat rtl/rot/quarc_rot_v1.f)
+	$(call RANDOM_RUN,quarc_rot_v1) -GMinimumVersion=7 $^
 test-random-policy: rtl/policy_store.sv $(addprefix rtl/rot/quarc_policy_,nvm.sv media.sv fram.sv) tb/random/policy_chain.sv
 	$(call RANDOM_RUN,policy_chain) $^
 test-random-mailbox: rtl/crypto/quarc_crypto_mailbox.sv

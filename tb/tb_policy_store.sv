@@ -116,7 +116,10 @@ module tb_policy_store;
         expect_policy(2,42);
         drop_select=1;
         request(1,0,3,0);
-        repeat(4) tick();
+        repeat(4) begin
+            tick();
+            if (done) $fatal(1,"FAIL: lost selector write reported as done");
+        end
         expect_halt();
         drop_select=0;
         restart();

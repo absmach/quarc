@@ -9,6 +9,7 @@ Verilator. Both come with the OSS CAD Suite, so nothing else is needed.
 | `test-random-kue` | Key slot commands, transfers and bus reads. Aborts, early completions, stalls and resets arrive in every phase |
 | `test-random-kue-compact` | The same without slot zero, as the SE uses it |
 | `test-random-kue-full` | A short run with full-size keys |
+| `test-random-rot` | Boot attempts through the RoT decision, with wrong evidence, lost trust or locks, storage faults and resets in every phase |
 | `test-random-policy` | Policy updates from the policy store to the F-RAM pins. Power cuts, resets, aborts and lost access arrive at any clock, with flipped bits, lost writes and line noise |
 | `test-random-mailbox` | The host mailbox between a random bus master, including illegal and altered transfers, and a service that stalls, fails, answers early or sends too much |
 | `test-random-packets` | Sessions and encrypted packets, with forged, replayed, malformed and oversize ones. Aborts, closes, grant loss and both resets arrive in every phase |
