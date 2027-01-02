@@ -51,5 +51,4 @@ that a second block checks again. None was found to change behavior.
 
 - ML-DSA, AES and X25519 are not masked. Phase 3 decides how to protect them.
 - There is little protection against injected faults outside the processor.
-- The signing design with request authentication must be routed again with
-  unmodified Ibex. The one without it meets 25 MHz.
+- Both signing board designs meet 25 MHz with unmodified Ibex.

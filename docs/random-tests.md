@@ -9,6 +9,7 @@ Verilator. Both come with the OSS CAD Suite, so nothing else is needed.
 | `test-random-kue` | Key slot commands, transfers and bus reads. Aborts, early completions, stalls and resets arrive in every phase |
 | `test-random-kue-compact` | The same without slot zero, as the SE uses it |
 | `test-random-kue-full` | A short run with full-size keys |
+| `test-random-channel` | Whole channel negotiations with a software peer, then application packets. Wrong evidence, lost permissions, alarms, resets and silence hit every phase. X25519 and the ML-DSA verifier are stand-ins that the test answers |
 | `test-random-drbg` | Seed collection and HMAC_DRBG with raw word gaps, consumer stalls, health alarms and resets. Reseeds after three requests so that many happen |
 | `test-random-rot` | Boot attempts through the RoT decision, with wrong evidence, lost trust or locks, storage faults and resets in every phase |
 | `test-random-policy` | Policy updates from the policy store to the F-RAM pins. Power cuts, resets, aborts and lost access arrive at any clock, with flipped bits, lost writes and line noise |

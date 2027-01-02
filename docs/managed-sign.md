@@ -14,7 +14,8 @@ The ULX3S signing board design, which contains the combined Crypto SoC, routed
 at **26.98 MHz** with the unmodified Ibex: 2.94 ns of slack at 25 MHz, 69,468
 logic cells (83%), 95 block RAMs and seed 1. Run `make
 timing-ulx3s-crypto-sign` to repeat it. The variant with request
-authentication has not been routed again.
+authentication (`make timing-ulx3s-crypto-auth`) routed at **27.53 MHz** with
+3.68 ns of slack, 70,550 logic cells (84%) and 98 block RAMs.
 
 ## SHAKE configurations
 
@@ -393,9 +394,9 @@ Across iterations 600 through 697, nets starting with `u_ibex` or
 #### Stock Ibex timing
 
 Quarc builds only the unmodified Ibex release. Earlier measurements of
-this profile used a modified PMP comparator and no longer apply. This
-authenticated profile has not been routed with stock Ibex. The board design
-without request authentication meets 25 MHz, as stated at the top.
+this profile used a modified PMP comparator and no longer apply. Both
+ULX3S board designs meet 25 MHz with stock Ibex, as stated at the top. This
+out-of-context profile has not been measured again.
 
 Run `make timing-auth-fetch` for the 25 MHz out-of-context check.
 Only a successful route publishes `build/route2/auth/report.json`.
